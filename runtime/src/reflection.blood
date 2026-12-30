@@ -31,9 +31,19 @@ fn reflection(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option
     }
     if owner != "Ljava/lang/Class;" { return .None }
     if sig == "forName(Ljava/lang/String;)Ljava/lang/Class;" || sig == "forName(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;" {
+        if args.len() == 3 && args[2] == 0 {
+            let name = vm.text(a)?
+            let ty = if name.starts_with("[") { name.replace(".", "/") } else { descriptor(name) }
+            let n = 0u64
+            while n < ty.len() && ty.byte(n) == 91 { n += 1 }
+            if apk.classes.contains(ty[n..ty.len()]) { fail thrown("ClassNotFoundException", name) }
+        }
         return .Some(single(load_class(apk, mut vm, a, true, args.len() == 1 || args[1] != 0)?))
     }
     let ty = vm.get(a)?.text.clone()
+    if sig.starts_with("get") {
+        if class_members(apk, mut vm, ty, sig, args)? is .Some(v) { return .Some(v) }
+    }
     match sig {
         "newInstance()Ljava/lang/Object;" => return .Some(single(instantiate(apk, mut vm, ty)?))
         "desiredAssertionStatus()Z" => return .Some(truth(false))

@@ -1,0 +1,90 @@
+namespace droidless
+
+fn annotation_value(apk: Apk, mut vm: Vm, module: u64, value: Encoded, ty: str, depth: u64) -> u64 needs { Platform } fails { Error } {
+    if depth >= 32 { fail problem("annotation expansion depth limit") }
+    let d = apk.dex[module]
+    let id = value.bits
+    match value.kind {
+        0 | 2 | 3 | 4 | 6 | 16 | 17 | 30 | 31 => as_kind(ty, id).bits
+        23 => vm.intern(d.strings[id])?
+        24 => vm.class_object(d.types[id])?
+        27 => {
+            let f = d.fields[id]
+            init_class(apk, mut vm, f.owner)?
+            let .Some(v) = vm.statics.lookup("${f.owner}->${f.key}") else { fail problem("unsupported annotation enum ${f.key}") }
+            v
+        }
+        28 => {
+            let t = component(ty)?.to_owned()
+            let h = vm.array(ty, value.items.len().to_i32())?
+            for i in 0..value.items.len() {
+                let item = annotation_value(apk, mut vm, module, value.items[i], t, depth + 1)?
+                array_set(apk, mut vm, h, i, item)?
+            }
+            h
+        }
+        29 => annotation_object(apk, mut vm, module, value, depth + 1)?
+        _ => fail problem("unsupported annotation kind ${value.kind}")
+    }
+}
+
+fn annotation_object(apk: Apk, mut vm: Vm, module: u64, encoded_value: Encoded, depth: u64) -> u64 needs { Platform } fails { Error } {
+    if depth >= 32 || encoded_value.kind != 29 { fail problem("invalid nested annotation") }
+    let ty = apk.dex[module].types[encoded_value.bits]
+    let h = vm.alloc(ty)?
+    vm.set(h, "annotation", 1)?
+    let .Some(loc) = apk.classes.lookup(ty) else { fail problem("unsupported annotation type $ty") }
+    let def = apk.class_at(loc)
+    if def.access & 0x2000 == 0 { fail format_error("not an annotation interface: $ty") }
+    for id in def.methods.values_view() {
+        let m = apk.dex[loc.module].methods[id]
+        if m.access & 0x400 == 0 { continue }
+        let ret = result_type(m.sig)?
+        let found = for n in 0..encoded_value.names.len() {
+            if apk.dex[module].strings[encoded_value.names[n]] != m.name { continue }
+            let v = annotation_value(apk, mut vm, module, encoded_value.items[n], ret, depth + 1)?
+            vm.set(h, m.sig, v)?
+            break true
+        } else { false }
+        if found { continue }
+        for item in def.annotations {
+            let d = apk.dex[loc.module]
+            if d.types[item.bits] != "Ldalvik/annotation/AnnotationDefault;" || item.items.is_empty() { continue }
+            let defaults = item.items[0]
+            for n in 0..defaults.names.len() {
+                if d.strings[defaults.names[n]] != m.name { continue }
+                let v = annotation_value(apk, mut vm, loc.module, defaults.items[n], ret, depth + 1)?
+                vm.set(h, m.sig, v)?
+                break
+            }
+        }
+    }
+    h
+}
+
+fn annotation(apk: Apk, mut vm: Vm, module: u64, annotations: [Encoded], target: str) -> u64 needs { Platform } fails { Error } {
+    for entry in annotations {
+        if entry.visibility == 1 && apk.dex[module].types[entry.bits] == target {
+            return annotation_object(apk, mut vm, module, entry, 0)?
+        }
+    }
+    0
+}
+
+fn class_annotation(apk: Apk, mut vm: Vm, ty: str, target: str) -> u64 needs { Platform } fails { Error } {
+    let inherited = false
+    if apk.classes.lookup(target) is .Some(loc) {
+        for entry in apk.class_at(loc).annotations {
+            if apk.dex[loc.module].types[entry.bits] == "Ljava/lang/annotation/Inherited;" { inherited = true }
+        }
+    }
+    let cursor = ty.clone()
+    for _ in 0..128 {
+        let .Some(loc) = apk.classes.lookup(cursor) else { return 0 }
+        let cls = apk.class_at(loc)
+        let h = annotation(apk, mut vm, loc.module, cls.annotations.view_of(), target)?
+        if h != 0 || !inherited { return h }
+        cursor = cls.parent.clone()
+    }
+    fail problem("annotation parent depth limit")
+}

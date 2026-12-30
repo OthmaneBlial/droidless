@@ -95,7 +95,7 @@ fn platform_parent(ty: str) -> str {
         "Landroid/graphics/drawable/StateListDrawable;" => "Landroid/graphics/drawable/DrawableContainer;"
         "Landroid/animation/ObjectAnimator;" => "Landroid/animation/ValueAnimator;"
         "Landroid/animation/ValueAnimator;" => "Landroid/animation/Animator;"
-        "Ljava/lang/reflect/Constructor;"
+        "Ljava/lang/reflect/Method;" | "Ljava/lang/reflect/Constructor;"
         | "Ljava/lang/reflect/Field;" => "Ljava/lang/reflect/AccessibleObject;"
         "Landroid/view/ViewGroup$$MarginLayoutParams;"
         | "Landroid/view/WindowManager$$LayoutParams;"

@@ -22,6 +22,11 @@ fn view_geometry(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
             }
         }
         "onLayout(ZIIII)V" => {}
+        "computeFitSystemWindows(Landroid/graphics/Rect;Landroid/graphics/Rect;)V" => {
+            vm.copy_edges(c, b, false)?
+            vm.edges(b, [0,0,0,0])?
+        }
+        "makeOptionalFitsSystemWindows()V" => vm.set(h, "optionalFits", 1)?
         "isLaidOut()Z" => return .Some(single(vm.field(h, "laidOut")?))
         "getLeft()I" => return .Some(single(vm.field(h, "left")?))
         "getTop()I" => return .Some(single(vm.field(h, "top")?))

@@ -108,16 +108,20 @@ fn text_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<R
             if b >= chars.len() { fail thrown("StringIndexOutOfBoundsException", "${b.to_i32()}") }
             return .Some(single(chars[b].to_u64()))
         }
-        "indexOf(I)I" | "lastIndexOf(I)I" => {
+        "indexOf(I)I" | "lastIndexOf(I)I" | "indexOf(II)I" | "lastIndexOf(II)I" |
+        "indexOf(Ljava/lang/String;)I" | "lastIndexOf(Ljava/lang/String;)I" |
+        "indexOf(Ljava/lang/String;I)I" | "lastIndexOf(Ljava/lang/String;I)I" => {
             let chars = std.utf16.utf8_to_utf16(text)
-            let idx = -1i32
-            for i in 0..chars.len() {
-                if chars[i].to_u64() == b {
-                    idx = i.to_i32()
-                    if sig == "indexOf(I)I" { break }
-                }
-            }
-            return .Some(integer(idx))
+            let needle: Vec<u16> = []
+            if sig.contains("String;") { needle = std.utf16.utf8_to_utf16(vm.get(b)?.text) }
+            else if b <= 65535 { needle.push(b.to_u16()) }
+            else if b <= 0x10ffff {
+                needle.push((0xd800 + ((b-65536) >> 10)).to_u16())
+                needle.push((0xdc00 + (b & 1023)).to_u16())
+            } else { return .Some(integer(-1)) }
+            let reverse = sig.starts_with("last")
+            let start = if args.len() == 3 { c.to_i32() } else if reverse { chars.len().to_i32() } else { 0i32 }
+            return .Some(integer(java_index(chars.view_of(), needle.view_of(), start, reverse)))
         }
         "substring(I)Ljava/lang/String;" | "substring(II)Ljava/lang/String;" | "subSequence(II)Ljava/lang/CharSequence;" => {
             let chars = std.utf16.utf8_to_utf16(text)
@@ -152,4 +156,33 @@ fn text_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<R
 
 fn vm_reply(mut vm: Vm, move text: str) -> Option<ResultWord> fails { Error } {
     .Some(single(vm.string(move text)?))
+}
+
+// Prefix lengths keep partial matches linear even for repeated UTF-16 input.
+fn java_index(chars: [u16], needle: [u16], start: i32, reverse: bool) -> i32 {
+    if reverse && start < 0 { return -1 }
+    let from = std.num.clamp(start, 0i32, chars.len().to_i32()).to_u64()
+    if needle.len() == 0 { return from.to_i32() }
+    if needle.len() > chars.len() { return -1 }
+    let prefix = Vec.filled<u64>(needle.len(), 0)
+    let k = 0u64
+    for i in 1..needle.len() {
+        while k != 0 && needle[i] != needle[k] { k = prefix[k - 1] }
+        if needle[i] == needle[k] { k += 1 }
+        prefix[i] = k
+    }
+    let result = -1i32
+    let first = if reverse { 0u64 } else { from }
+    let end = if reverse { std.num.min(chars.len(), from + needle.len()) } else { chars.len() }
+    k = 0
+    for i in first..end {
+        while k != 0 && chars[i] != needle[k] { k = prefix[k - 1] }
+        if chars[i] == needle[k] { k += 1 }
+        if k == needle.len() {
+            result = (i + 1 - k).to_i32()
+            if !reverse { break }
+            k = prefix[k - 1]
+        }
+    }
+    result
 }

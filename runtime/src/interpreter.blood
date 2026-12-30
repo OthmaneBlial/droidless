@@ -9,6 +9,10 @@ fn begin(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<Resu
     if apk.resolve(ty, sig) is .Some(loc) {
         let m = apk.method_at(loc)
         if m.access & 8 != 0 && m.name != "<clinit>" { init_class(apk, mut vm, m.owner)? }
+        if m.code.insns.is_empty() && m.access & 0x400 != 0 && args.len() == 1 && vm.field(args[0], "annotation")? == 1 {
+            let .Some(v) = vm.get(args[0])?.fields.lookup(sig) else { fail problem("missing annotation value $ty->$sig") }
+            return .Some(as_kind(result_type(sig)?, v))
+        }
         if m.code.insns.is_empty() { fail problem("unsupported native or abstract method $ty->$sig") }
         if m.code.ins != args.len() { fail problem("argument width mismatch for $ty->$sig") }
         let regs = Vec.filled<u64>(m.code.regs, 0)

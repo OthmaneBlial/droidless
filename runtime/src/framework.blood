@@ -121,6 +121,9 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
         owner == "Ljava/util/concurrent/atomic/AtomicLong;" {
         if atomic_api(mut vm, sig, args)? is .Some(v) { return v }
     }
+    if owner == METHOD || owner == CTOR || owner == "Ljava/lang/reflect/AccessibleObject;" {
+        if member_api(apk, mut vm, sig, args)? is .Some(v) { return v }
+    }
     if owner == "Ljava/lang/Class;" || owner == "Ljava/lang/Package;" || owner == "Ljava/lang/ClassLoader;" {
         if reflection(apk, mut vm, owner, sig, args)? is .Some(v) { return v }
     }

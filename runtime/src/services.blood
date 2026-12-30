@@ -25,6 +25,26 @@ fn service_object(mut vm: Vm, ctx: u64, name: str) -> u64 fails { Error } {
 fn app_service(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
     let h = reg(args, 0) ?? 0
     let b = reg(args, 1) ?? 0
+    if owner == "Landroid/widget/OverScroller;" {
+        match sig {
+            "<init>(Landroid/content/Context;)V" | "<init>(Landroid/content/Context;Landroid/view/animation/Interpolator;)V" => {
+                let _ = vm.get(b)?
+                vm.set(h, "interpolator", reg(args, 2) ?? 0)?
+                vm.set(h, "finished", 1)?
+                return .Some(ResultWord {})
+            }
+            "abortAnimation()V" => {
+                vm.set(h, "finished", 1)?
+                return .Some(ResultWord {})
+            }
+            "isFinished()Z" => return .Some(single(vm.field(h, "finished")?))
+            "computeScrollOffset()Z" => return .Some(truth(vm.field(h, "finished")? == 0))
+            _ => {}
+        }
+    }
+    if owner == "Landroid/text/TextUtils;" && sig == "isEmpty(Ljava/lang/CharSequence;)Z" {
+        return .Some(truth(h == 0 || vm.get(h)?.text.is_empty()))
+    }
     if owner == "Landroid/net/NetworkRequest$$Builder;" {
         match sig {
             "<init>()V" => return .Some(ResultWord {})

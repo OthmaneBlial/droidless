@@ -437,3 +437,18 @@ test "ViewGroup drawable state aggregation, duplicate-parent rules and reentrant
         } }
     }
 }
+
+test "reflection loads runtime annotations, invokes constructors and preserves thrown causes" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/reflection.apk")?)?
+        let vm = Vm {}
+        let ty = "Lorg/droidless/reflection/ConstructorContract;"
+        try {
+            assert call(apk, mut vm, ty, "contract()I", [])?.bits == 1
+            let _ = call(apk, mut vm, ty, "unsupportedPrimitive()V", [])?
+        } catch { e => {
+            std.sys.Stdio.eprintln(describe(e))
+            fail e
+        } }
+    }
+}

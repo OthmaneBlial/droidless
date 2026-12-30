@@ -1,0 +1,211 @@
+namespace droidless
+
+const METHOD: str = "Ljava/lang/reflect/Method;"
+const CTOR: str = "Ljava/lang/reflect/Constructor;"
+
+fn param_types(sig: str) -> Vec<str> fails { Error } {
+    let list: Vec<str> = []
+    let i = 0u64
+    while i < sig.len() && sig.byte(i) != 40 { i += 1 }
+    i += 1
+    while i < sig.len() && sig.byte(i) != 41 {
+        let start = i
+        while i < sig.len() && sig.byte(i) == 91 { i += 1 }
+        if i >= sig.len() { fail format_error("incomplete parameter") }
+        if sig.byte(i) == 76 {
+            while i < sig.len() && sig.byte(i) != 59 { i += 1 }
+        } else if !("BCDFIJSZ".contains(sig[i..i+1])) { fail format_error("invalid primitive type") }
+        if i >= sig.len() { fail format_error("missing parameter terminator") }
+        i += 1
+        list.push(sig[start..i].clone())
+    }
+    if i + 1 >= sig.len() { fail format_error("missing method return type") }
+    list
+}
+
+fn result_type(sig: str) -> str fails { Error } {
+    let parts = sig.split(")")
+    if parts.len() != 2 || parts[1].is_empty() { fail format_error("invalid method signature") }
+    parts[1].clone()
+}
+
+fn Vm.member(mut vm: Vm, ty: str, sig: str, access: u64) -> u64 fails { Error } {
+    let h = boxed(mut vm, if sig.starts_with("<init>") { CTOR } else { METHOD }, access)?
+    let cls = vm.class_object(ty)?
+    vm.set(h, "declaringClass", cls)?
+    vm.set_text(h, sig.clone())?
+    h
+}
+
+fn Vm.parameters(vm: Vm, array: u64) -> str fails { Error } {
+    if array == 0 { return "()" }
+    let list = vm.get(array)?
+    if list.ty != "[Ljava/lang/Class;" || list.items.len() > 255 { fail thrown("IllegalArgumentException", "expected Class[]") }
+    let text = "("
+    for h in list.items {
+        let obj = vm.get(h)?
+        if obj.ty != "Ljava/lang/Class;" { fail problem("invalid parameter class") }
+        text.push(obj.text)
+    }
+    text.push(")")
+    text
+}
+
+fn find_member(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> u64 fails { Error } {
+    let ctor = sig.contains("Constructor")
+    let declared = sig.starts_with("getDeclared")
+    let name = if ctor { "<init>" } else { vm.get(reg(args, 1)?)?.text.clone() }
+    let prefix = "$name${vm.parameters(reg(args, if ctor { 1 } else { 2 })?)?}"
+    let cursor = ty.clone()
+    for _ in 0..64 {
+        if apk.classes.lookup(cursor) is .Some(loc) {
+            for id in apk.class_at(loc).methods.values_view() {
+                let m = apk.dex[loc.module].methods[id]
+                if m.name == name && m.sig.starts_with(prefix) && (declared || m.access & 1 != 0) {
+                    return vm.member(cursor, m.sig, m.access)?
+                }
+            }
+        } else if cursor == "Landroid/view/View;" &&
+            (prefix == "computeFitSystemWindows(Landroid/graphics/Rect;Landroid/graphics/Rect;)" || prefix == "makeOptionalFitsSystemWindows()") {
+            return vm.member(cursor, "${prefix}V", if prefix.starts_with("compute") { 4 } else { 1 })?
+        }
+        if ctor || declared || cursor == "Ljava/lang/Object;" { break }
+        cursor = apk.parent(cursor)
+    }
+    fail thrown("NoSuchMethodException", "$ty->$prefix")
+}
+
+fn class_members(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    match sig {
+        "getDeclaredMethod(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;" |
+        "getMethod(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;" |
+        "getConstructor([Ljava/lang/Class;)Ljava/lang/reflect/Constructor;" |
+        "getDeclaredConstructor([Ljava/lang/Class;)Ljava/lang/reflect/Constructor;" =>
+            .Some(single(find_member(apk, mut vm, ty, sig, args)?))
+        "getDeclaredMethods()[Ljava/lang/reflect/Method;" => {
+            let array = vm.alloc("[Ljava/lang/reflect/Method;")?
+            let i = vm.id(array)?
+            if apk.classes.lookup(ty) is .Some(loc) {
+                let indices: Vec<u64> = []
+                for idx in apk.class_at(loc).methods.values_view() { indices.push(idx) }
+                indices.sort_by { a, b => a.cmp(b) }
+                for idx in indices {
+                    let m = apk.dex[loc.module].methods[idx]
+                    if m.name.starts_with("<") { continue }
+                    let h = vm.member(ty, m.sig, m.access)?
+                    vm.heap[i].items.push(h)
+                }
+            }
+            .Some(single(array))
+        }
+        "getAnnotation(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;" => {
+            let target = vm.get(reg(args, 1)?)?.text.clone()
+            .Some(single(class_annotation(apk, mut vm, ty, target)?))
+        }
+        "getModifiers()I" => {
+            let access = if apk.classes.lookup(ty) is .Some(loc) { apk.class_at(loc).access } else { 1u64 }
+            .Some(single(access))
+        }
+        _ => .None
+    }
+}
+
+fn reflect_args(apk: Apk, vm: Vm, sig: str, array: u64) -> Vec<u64> fails { Error } {
+    let types = param_types(sig)?
+    let list: Vec<u64> = if array == 0 { [] } else { vm.get(array)?.items.clone() }
+    if types.len() != list.len() { fail thrown("IllegalArgumentException", "argument count") }
+    let words: Vec<u64> = []
+    for i in 0..types.len() {
+        let t = types[i]
+        let h = list[i]
+        if is_ref(t) {
+            if h != 0 && !apk.is_a(vm.get(h)?.ty, t) { fail thrown("IllegalArgumentException", "expected $t") }
+            words.push(h)
+        } else {
+            if h == 0 || vm.get(h)?.ty != wrapper_class(t) { fail thrown("IllegalArgumentException", "expected boxed $t") }
+            let v = vm.get(h)?.bits
+            words.push(v & NONE)
+            if is_wide(t) { words.push(v >> 32) }
+        }
+    }
+    words
+}
+
+fn invoke_member(apk: Apk, mut vm: Vm, h: u64, ty: str, sig: str, args: [u64]) -> u64 needs { Platform } fails { Error } {
+    let ctor = vm.get(h)?.ty == CTOR
+    let flags = vm.get(h)?.bits
+    let access = if apk.classes.lookup(ty) is .Some(loc) { apk.class_at(loc).access } else { 1u64 }
+    if ctor && access & 0x600 != 0 { fail thrown("InstantiationException", ty.clone()) }
+    if vm.field(h, "open")? == 0 {
+        let caller = if vm.frames.is_empty() { "" } else { apk.method_at(vm.frames[vm.frames.len()-1].method).owner.clone() }
+        if caller != ty && (flags & 2 != 0 || (flags & access & 1 == 0 && package_name(caller) != package_name(ty))) {
+            fail thrown("IllegalAccessException", java_name(ty))
+        }
+    }
+    let values = reflect_args(apk, vm, sig, reg(args, if ctor { 1 } else { 2 })?)?
+    let receiver = 0u64
+    if ctor {
+        init_class(apk, mut vm, ty)?
+        receiver = vm.alloc(ty)?
+    } else if flags & 8 == 0 {
+        receiver = reg(args, 1)?
+        if !apk.is_a(vm.get(receiver)?.ty, ty) { fail thrown("IllegalArgumentException", "invalid reflection receiver") }
+    }
+    if receiver != 0 { values.insert(0, receiver) ?? fail problem("reflection register limit") }
+    let dispatch = if ctor || flags & 10 != 0 { ty.clone() } else { "" }
+    let result = try { call(apk, mut vm, dispatch, sig, values.view_of())? } catch {
+        err => {
+            if err.exception.is_empty() { fail err }
+            let cause = err.guest
+            if cause == 0 {
+                cause = vm.alloc(err.exception)?
+                vm.set_text(cause, err.message.clone())?
+            }
+            fail caused(mut vm, "reflect/InvocationTargetException", err.message, cause)?
+        }
+    }
+    if ctor { return receiver }
+    let ret = result_type(sig)?
+    if ret == "V" { return 0 }
+    if is_ref(ret) { return result.bits }
+    boxed(mut vm, wrapper_class(ret), result.bits)?
+}
+
+fn member_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    let cls = vm.field(h, "declaringClass")?
+    let ty = vm.get(cls)?.text.clone()
+    let method = vm.get(h)?.text.clone()
+    match sig {
+        "getDeclaringClass()Ljava/lang/Class;" => .Some(single(cls))
+        "getName()Ljava/lang/String;" => {
+            let parts = method.split("(")
+            vm_reply(mut vm, if vm.get(h)?.ty == CTOR { java_name(ty) } else { parts[0].clone() })?
+        }
+        "getModifiers()I" => .Some(single(vm.get(h)?.bits & 0xffff))
+        "isAccessible()Z" => .Some(single(vm.field(h, "open")?))
+        "setAccessible(Z)V" => {
+            vm.set(h, "open", b)?
+            .Some(ResultWord {})
+        }
+        "getParameterTypes()[Ljava/lang/Class;" => {
+            let array = vm.alloc("[Ljava/lang/Class;")?
+            let i = vm.id(array)?
+            for desc in param_types(method)? {
+                let p = vm.class_object(desc)?
+                vm.heap[i].items.push(p)
+            }
+            .Some(single(array))
+        }
+        "getReturnType()Ljava/lang/Class;" => .Some(single(vm.class_object(result_type(method)?)?))
+        "getAnnotation(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;" => {
+            let target = vm.get(b)?.text.clone()
+            let .Some(loc) = apk.resolve(ty, method) else { return .Some(single(0)) }
+            .Some(single(annotation(apk, mut vm, loc.module, apk.method_at(loc).annotations.view_of(), target)?))
+        }
+        "invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;" |
+        "newInstance([Ljava/lang/Object;)Ljava/lang/Object;" => .Some(single(invoke_member(apk, mut vm, h, ty, method, args)?))
+        _ => .None
+    }
+}
