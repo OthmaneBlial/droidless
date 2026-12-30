@@ -245,12 +245,21 @@ fn Apk.resolve(apk: Apk, owner: str, sig: str) -> Option<Location> {
 }
 
 fn Apk.resolve_field(apk: Apk, owner: str, key: str) -> Option<Location> {
-    let name = owner.clone()
-    for _ in 0..128 {
-        let .Some(loc) = apk.classes.lookup(name) else { break }
+    // Resolve direct superinterfaces before the superclass, in declaration order.
+    let pending: Vec<str> = [owner.clone()]
+    let seen = Set.new<str>()
+    while !pending.is_empty() && seen.len() < 128 {
+        let name = pending.pop() ?? break
+        if !seen.insert(name.clone()) { continue }
+        let .Some(loc) = apk.classes.lookup(name) else { continue }
         let cls = apk.class_at(loc)
         if cls.fields.lookup(key) is .Some(index) { return .Some(Location { module: loc.module, index }) }
-        name = cls.parent.clone()
+        pending.push(cls.parent.clone())
+        let n = cls.interfaces.len()
+        while n > 0 {
+            n -= 1
+            pending.push(cls.interfaces[n].clone())
+        }
     }
     .None
 }

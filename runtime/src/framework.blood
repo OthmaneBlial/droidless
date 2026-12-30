@@ -1,6 +1,10 @@
 namespace droidless
 
 fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> ResultWord fails { Error } {
+    if f.key == "TYPE:Ljava/lang/Class;" && !wrapper_type(owner).is_empty() {
+        if s.op != 0x62 { fail thrown("IllegalAccessError", f.key.clone()) }
+        return single(vm.class_object(wrapper_type(owner))?)
+    }
     if owner == "Landroid/os/Build$$VERSION;" && f.key == "SDK_INT:I" {
         if s.op != 0x60 { fail thrown("IllegalAccessError", "Build.VERSION.SDK_INT") }
         return integer(21)
@@ -16,7 +20,7 @@ fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> Result
 
 fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultWord fails { Error } {
     let a = if args.len() > 0 { args[0] } else { 0u64 }
-    if owner == "Ljava/lang/Class;" || owner == "Ljava/lang/Package;" {
+    if owner == "Ljava/lang/Class;" || owner == "Ljava/lang/Package;" || owner == "Ljava/lang/ClassLoader;" {
         if reflection(apk, mut vm, owner, sig, args)? is .Some(v) { return v }
     }
     if owner.starts_with("Ljava/util/") || owner.starts_with("Ldroidless/runtime/") {
@@ -45,6 +49,7 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
             vm.set_text(a, move text)?
             return ResultWord {}
         }
+        if sig == "fillInStackTrace()Ljava/lang/Throwable;" { return single(a) }
         if sig == "getCause()Ljava/lang/Throwable;" { return single(vm.field(a, "cause")?) }
         if sig == "getMessage()Ljava/lang/String;" {
             let saved = vm.field(a, "message")?

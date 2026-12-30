@@ -88,3 +88,14 @@ test "collections delegate guest methods and keep iterators alive across transac
         assert vm.text(value)? == "map keeps key and value"
     }
 }
+
+test "reflection initializes only the declaring class, dispatches constructors and checks access" {
+    provide { std.sys.Host } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/reflection.apk")?)?
+        let vm = Vm {}
+        launch(apk, mut vm)?
+        assert snapshot(vm)?.contains("Reflection passed")
+        assert call(apk, mut vm, "Lorg/droidless/reflection/MainActivity;", "readAliasSdk()I", [])?.bits == 21
+        assert vm.frames.is_empty()
+    }
+}

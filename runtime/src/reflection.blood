@@ -26,9 +26,55 @@ fn reflection(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option
         let name = vm.get(a)?.text.clone()
         return vm_reply(mut vm, move name)?
     }
+    if owner == "Ljava/lang/ClassLoader;" && sig == "loadClass(Ljava/lang/String;)Ljava/lang/Class;" {
+        return .Some(single(load_class(apk, mut vm, args[1], false, false)?))
+    }
     if owner != "Ljava/lang/Class;" { return .None }
+    if sig == "forName(Ljava/lang/String;)Ljava/lang/Class;" || sig == "forName(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;" {
+        return .Some(single(load_class(apk, mut vm, a, true, args.len() == 1 || args[1] != 0)?))
+    }
     let ty = vm.get(a)?.text.clone()
     match sig {
+        "newInstance()Ljava/lang/Object;" => return .Some(single(instantiate(apk, mut vm, ty)?))
+        "desiredAssertionStatus()Z" => return .Some(truth(false))
+        "getClassLoader()Ljava/lang/ClassLoader;" => return .Some(single(shared_object(mut vm, "Ljava/lang/ClassLoader;")?))
+        "isPrimitive()Z" => return .Some(truth(ty.len() == 1))
+        "isArray()Z" => return .Some(truth(ty.starts_with("[")))
+        "isInterface()Z" => return .Some(truth(interface_type(apk, ty)))
+        "toString()Ljava/lang/String;" => {
+            let prefix = if ty.len() == 1 { "" } else if interface_type(apk, ty) { "interface " } else { "class " }
+            return vm_reply(mut vm, "$prefix${java_name(ty)}")?
+        }
+        "asSubclass(Ljava/lang/Class;)Ljava/lang/Class;" => {
+            if !apk.is_a(ty, vm.get(args[1])?.text) { fail thrown("ClassCastException", ty) }
+            return .Some(single(a))
+        }
+        "cast(Ljava/lang/Object;)Ljava/lang/Object;" | "isInstance(Ljava/lang/Object;)Z" => {
+            let ok = args[1] != 0 && apk.is_a(vm.get(args[1])?.ty, ty)
+            if sig.ends_with("Z") { return .Some(truth(ok)) }
+            if args[1] != 0 && !ok { fail thrown("ClassCastException", ty) }
+            return .Some(single(args[1]))
+        }
+        "getSuperclass()Ljava/lang/Class;" => {
+            if ty.len() == 1 || interface_type(apk, ty) || ty == "Ljava/lang/Object;" { return .Some(single(0)) }
+            return .Some(single(vm.class_object(apk.parent(ty))?))
+        }
+        "getInterfaces()[Ljava/lang/Class;" => {
+            let list = vm.alloc("[Ljava/lang/Class;")?
+            let index = vm.id(list)?
+            if apk.classes.lookup(ty) is .Some(loc) {
+                let ifaces = apk.class_at(loc).interfaces
+                for j in 0..ifaces.len() {
+                    let handle = vm.class_object(ifaces[j])?
+                    vm.heap[index].items.push(handle)
+                }
+            }
+            return .Some(single(list))
+        }
+        "getSimpleName()Ljava/lang/String;" => {
+            let name = java_name(ty).replace("$$", ".").split(".")
+            return vm_reply(mut vm, name[name.len()-1].clone())?
+        }
         "getName()Ljava/lang/String;" => return vm_reply(mut vm, java_name(ty))?
         "getPackage()Ljava/lang/Package;" => {
             if !ty.starts_with("L") { return .Some(single(0)) }
@@ -39,4 +85,81 @@ fn reflection(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option
         "isAssignableFrom(Ljava/lang/Class;)Z" => return .Some(truth(apk.is_a(vm.get(args[1])?.text, ty)))
         _ => return .None
     }
+}
+
+fn wrapper_type(ty: str) -> str {
+    match ty {
+        "Ljava/lang/Void;" => "V", "Ljava/lang/Boolean;" => "Z", "Ljava/lang/Byte;" => "B"
+        "Ljava/lang/Character;" => "C", "Ljava/lang/Short;" => "S", "Ljava/lang/Integer;" => "I"
+        "Ljava/lang/Long;" => "J", "Ljava/lang/Float;" => "F", "Ljava/lang/Double;" => "D"
+        _ => ""
+    }
+}
+
+fn interface_type(apk: Apk, ty: str) -> bool {
+    if apk.classes.lookup(ty) is .Some(loc) { return apk.class_at(loc).access & 0x200 != 0 }
+    match ty {
+        "Ljava/lang/Runnable;" | "Ljava/lang/Comparable;" | "Ljava/lang/CharSequence;" | "Ljava/lang/Iterable;" |
+        "Ljava/lang/Cloneable;" | "Ljava/io/Serializable;" | "Ljava/util/List;" | "Ljava/util/Map;" | "Ljava/util/Set;" |
+        "Ljava/util/Collection;" | "Ljava/util/Iterator;" | "Ljava/util/Comparator;" | "Landroid/os/Parcelable;" => true
+        _ => false
+    }
+}
+
+fn known_class(apk: Apk, ty: str) -> bool {
+    if apk.classes.contains(ty) || !wrapper_type(ty).is_empty() || interface_type(apk, ty) { return true }
+    if platform_parent(ty) != "Ljava/lang/Object;" { return true }
+    match ty {
+        "Ljava/lang/Object;" | "Ljava/lang/String;" | "Ljava/lang/StringBuffer;" | "Ljava/lang/StringBuilder;" |
+        "Ljava/lang/Class;" | "Ljava/lang/Thread;" | "Ljava/lang/Number;" | "Ljava/lang/System;" | "Ljava/lang/Math;" |
+        "Landroid/os/Build$$VERSION;" | "Landroid/os/Build;" | "Landroid/view/View;" | "Landroid/content/Context;" |
+        "Landroid/os/Bundle;" | "Landroid/app/ActivityManager;" | "Landroid/view/Window;" | "Landroid/content/Intent;" => true
+        _ => false
+    }
+}
+
+priv fn load_class(apk: Apk, mut vm: Vm, arg: u64, arrays: bool, initialize: bool) -> u64 fails { Error } {
+    let name = vm.get(arg)?.text.clone()
+    let err = thrown("ClassNotFoundException", name.clone())
+    if name.contains("/") || name.is_empty() { fail err }
+    let ty = descriptor(name)
+    if name.starts_with("[") {
+        if !arrays { fail err }
+        ty = name.replace(".", "/")
+        let n = 0u64
+        while n < ty.len() && ty.byte(n) == 91 { n += 1 }
+        if n == ty.len() || n > 255 { fail err }
+        let base = ty[n..ty.len()].clone()
+        if !(base.len() == 1 && "ZBCSIJFD".contains(base)) && !known_class(apk, base) { fail err }
+    } else {
+        if !known_class(apk, ty) { fail err }
+        if initialize { init_class(apk, mut vm, ty)? }
+    }
+    vm.class_object(ty)?
+}
+
+fn instantiate(apk: Apk, mut vm: Vm, ty: str) -> u64 fails { Error } {
+    let denied = thrown("IllegalAccessException", java_name(ty))
+    let absent = thrown("InstantiationException", java_name(ty))
+    if ty == "Ljava/lang/Void;" { fail denied }
+    if !is_ref(ty) || ty.starts_with("[") || interface_type(apk, ty) || !wrapper_type(ty).is_empty() { fail absent }
+    if apk.classes.lookup(ty) is .Some(loc) {
+        let cls = apk.class_at(loc)
+        if cls.access & 0x400 != 0 { fail absent }
+        let .Some(ctor) = apk.resolve(ty, "<init>()V") else { fail absent }
+        let flags = apk.method_at(ctor).access
+        let caller = if vm.frames.is_empty() { "" } else { apk.method_at(vm.frames[vm.frames.len()-1].method).owner.clone() }
+        if caller != ty && (flags & 2 != 0 || (flags & cls.access & 1 == 0 && package_name(caller) != package_name(ty))) { fail denied }
+    }
+    init_class(apk, mut vm, ty)?
+    let h = vm.alloc(ty)?
+    let _ = call(apk, mut vm, ty, "<init>()V", [h])?
+    h
+}
+
+fn shared_object(mut vm: Vm, ty: str) -> u64 fails { Error } {
+    if vm.statics.lookup(ty) is .Some(h) { return h }
+    let h = vm.alloc(ty)?
+    vm.statics.insert(ty.clone(), h)
+    h
 }
