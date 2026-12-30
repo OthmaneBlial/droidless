@@ -1,0 +1,88 @@
+namespace droidless
+
+fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let a = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    let c = reg(args, 2) ?? 0
+    if sig == "<init>(Landroid/content/Context;)V" || sig == "<init>(Landroid/content/Context;Landroid/util/AttributeSet;)V" ||
+        sig == "<init>(Landroid/content/Context;Landroid/util/AttributeSet;I)V" ||
+        sig == "<init>(Landroid/content/Context;Landroid/util/AttributeSet;II)V" {
+        let _ = add_view(apk, mut vm, a, b)?
+        return .Some(ResultWord {})
+    }
+    let i = vm.view_id(a)?
+    match sig {
+        "findViewById(I)Landroid/view/View;" => return .Some(single(vm.find(a, b)?))
+        "getId()I" => return .Some(single(vm.views[i].id))
+        "setId(I)V" => vm.views[i].id = b
+        "setOnClickListener(Landroid/view/View$$OnClickListener;)V" => {
+            vm.views[i].listener = b
+            vm.set(a, "click", b)?
+        }
+        "setOnKeyListener(Landroid/view/View$$OnKeyListener;)V" => {
+            vm.views[i].key_listener = b
+            vm.set(a, "key", b)?
+        }
+        "performClick()Z" => return .Some(truth(perform_click(apk, mut vm, a)?))
+        "getContext()Landroid/content/Context;" => return .Some(single(vm.field(a, "context")?))
+        "setText(Ljava/lang/CharSequence;)V" => vm.views[i].text = vm.text(b)?
+        "setText(I)V" => vm.views[i].text = if b == 0 { "" } else { apk.resources.string(b)? }
+        "setHint(Ljava/lang/CharSequence;)V" => vm.views[i].hint = vm.text(b)?
+        "setHint(I)V" => vm.views[i].hint = apk.resources.string(b)?
+        "append(Ljava/lang/CharSequence;)V" => {
+            let tail = vm.text(b)?
+            if vm.views[i].text.len() + tail.len() > MIB { fail problem("TextView length limit") }
+            vm.views[i].text.push(tail)
+        }
+        "getText()Ljava/lang/CharSequence;" | "getText()Landroid/text/Editable;" => {
+            let text = vm.views[i].text.clone()
+            return vm_reply(mut vm, move text)?
+        }
+        "setContentDescription(Ljava/lang/CharSequence;)V" => vm.views[i].content_description = vm.text(b)?
+        "getContentDescription()Ljava/lang/CharSequence;" => {
+            let desc = vm.views[i].content_description.clone()
+            return vm_reply(mut vm, move desc)?
+        }
+        "length()I" => return .Some(single(units(vm.views[i].text)))
+        "setSelection(I)V" => vm.set(a, "selection", b)?
+        "setTextColor(I)V" => vm.views[i].text_color = b
+        "setTextSize(F)V" | "setTextSize(IF)V" => vm.views[i].text_size = std.f32.from_bits(args[args.len() - 1].to_u32()).to_f64()
+        "getTextSize()F" => return .Some(float32(vm.views[i].text_size.to_f32()))
+        "setBackgroundColor(I)V" => vm.views[i].background = b
+        "setGravity(I)V" => vm.views[i].gravity = b
+        "setOrientation(I)V" => vm.views[i].orientation = b.to_i32()
+        "getOrientation()I" => return .Some(integer(vm.views[i].orientation))
+        "setVisibility(I)V" => vm.views[i].visible = b
+        "getVisibility()I" => return .Some(single(vm.views[i].visible))
+        "setEnabled(Z)V" => vm.views[i].enabled = b != 0
+        "isEnabled()Z" => return .Some(truth(vm.views[i].enabled))
+        "setChecked(Z)V" => vm.views[i].checked = b != 0
+        "isChecked()Z" => return .Some(truth(vm.views[i].checked))
+        "setPadding(IIII)V" => { for n in 0..4 { vm.views[i].padding[n] = args[n + 1].to_i32().to_f64() } }
+        "getParent()Landroid/view/ViewParent;" => return .Some(single(vm.field(a, "parent")?))
+        "addView(Landroid/view/View;)V" => vm.attach(a, b, -1)?
+        "addView(Landroid/view/View;I)V" => vm.attach(a, b, c.to_i32())?
+        "addView(Landroid/view/View;II)V" => {
+            let child = vm.view_id(b)?
+            vm.views[child].width = c.to_i32().to_f64()
+            vm.views[child].height = args[3].to_i32().to_f64()
+            vm.attach(a, b, -1)?
+        }
+        "removeView(Landroid/view/View;)V" => vm.detach(a, b)?
+        "removeAllViews()V" => {
+            let items = vm.get(a)?.items.clone()
+            for h in items { vm.detach(a, h)? }
+        }
+        "getChildCount()I" => return .Some(single(vm.get(a)?.items.len()))
+        "getChildAt(I)Landroid/view/View;" => return .Some(single(vm.get(a)?.items.get(b) ?? 0))
+        "requestFocus()Z" => {
+            vm.focus = a
+            return .Some(truth(true))
+        }
+        "hasFocus()Z" | "isFocused()Z" => return .Some(truth(vm.focus == a))
+        "clearFocus()V" => { if vm.focus == a { vm.focus = 0 } }
+        "onFinishInflate()V" | "requestLayout()V" | "invalidate()V" | "computeScroll()V" => {}
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}

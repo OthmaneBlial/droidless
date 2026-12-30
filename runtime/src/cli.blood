@@ -50,27 +50,117 @@ fn invoke_static(app: Apk, args: [str]) -> str fails { Error } {
     text
 }
 
+struct Action { op: str, id: u64 = 0, text: str = "" }
+
+struct Options {
+    command: str = "run"
+    file: str = ""
+    headless: bool = false
+    ephemeral: bool = false
+    data_dir: str = ""
+    stats: bool = false
+    actions: Vec<Action> = []
+}
+
+fn operand(args: [str], mut pos: u64) -> view str fails { Error } {
+    if pos >= args.len() { fail problem("missing value for ${args[pos - 1]}") }
+    pos += 1
+    args[pos - 1]
+}
+
+fn options(args: [str], mut vm: Vm) -> Options fails { Error } {
+    let opts = Options {}
+    let i = 0u64
+    if args.len() > 0 && !args[0].ends_with(".apk") && !args[0].starts_with("-") {
+        opts.command = args[0].clone()
+        i = 1
+    }
+    if opts.command == "inspect-ui" {
+        opts.command = "run"
+        opts.headless = true
+    }
+    while i < args.len() {
+        let arg = args[i]
+        i += 1
+        match arg {
+            "--trace-bytecode" => vm.tracing = true
+            "--trace-framework" => vm.trace_framework = true
+            "--trace-methods" => vm.trace_methods = true
+            "--stats" | "--heap-stats" => opts.stats = true
+            "--headless" => opts.headless = true
+            "--ephemeral" => opts.ephemeral = true
+            "--data-dir" => opts.data_dir = operand(args, mut i)?.to_owned()
+            "--size" => {
+                let parts = operand(args, mut i)?.to_owned().split("x")
+                if parts.len() != 2 { fail problem("expected WIDTHxHEIGHT") }
+                vm.width = std.num.parse_u64(parts[0]) ?? 0
+                vm.height = std.num.parse_u64(parts[1]) ?? 0
+                if vm.width < 128 || vm.width > 4096 || vm.height < 128 || vm.height > 4096 {
+                    fail problem("viewport dimensions must be 128..4096")
+                }
+            }
+            "--click" | "--input" | "--input-at" | "--back" | "--focus-at" => {
+                let item = Action { op: arg.clone() }
+                if arg == "--input-at" || arg == "--focus-at" {
+                    item.id = std.num.parse_u64(operand(args, mut i)?.to_owned()) ?? fail problem("expected editor index")
+                }
+                if arg != "--back" && arg != "--focus-at" { item.text = operand(args, mut i)?.to_owned() }
+                opts.actions.push(move item)
+            }
+            _ => {
+                if arg.starts_with("-") || !opts.file.is_empty() { fail problem("unexpected argument $arg") }
+                opts.file = arg.clone()
+                if opts.command == "invoke" { break }
+            }
+        }
+    }
+    if opts.file.is_empty() { fail problem("missing APK path") }
+    if opts.ephemeral && !opts.data_dir.is_empty() { fail problem("choose --ephemeral or --data-dir") }
+    opts
+}
+
+fn cli(args: [str], mut vm: Vm) -> str needs { std.sys.Fs } fails { Error } {
+    let opts = options(args, mut vm)?
+    let bytes = std.sys.Fs.read_regular_bounded(opts.file, MAX_APK) ?? fail problem("cannot read ${opts.file} (256 MiB limit)")
+    let app = load_apk(bytes)?
+    if opts.command == "invoke" {
+        if args.len() < 3 { fail problem("invoke requires a method descriptor") }
+        return invoke_static(app, args)?
+    }
+    if opts.command != "run" { return inspect(app, opts.command)? }
+    if !opts.headless { fail problem("native window unavailable in this build, use --headless") }
+    launch(app, mut vm)?
+    for a in opts.actions { event(app, mut vm, a.op, a.id, a.text)? }
+    let output = snapshot(vm)?
+    if opts.stats {
+        vm.trace.push("instructions: ${vm.instructions}; calls: ${vm.calls}; live objects: ${vm.heap.len()}; collections: ${vm.collections}\n")
+    }
+    output
+}
+
 pub fn main() {
     provide { std.sys.Host } {
         let args = std.os.args()
-        if args.len() < 2 || (if args[0] == "invoke" { args.len() < 3 } else { args.len() != 2 }) {
-            std.sys.Stdio.eprintln("Usage: droidless inspect|manifest|dex|methods|classes|resources APK or droidless invoke APK METHOD [WORD ...]")
-            provide { std.os.Libc } { std.os.exit(2) }
+        if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
+            std.sys.Stdio.eprintln("Usage: droidless run --headless APK [--size WIDTHxHEIGHT] [--click LABEL] [--input TEXT] [--back]\n  droidless inspect|manifest|dex|methods|classes|resources APK\n  droidless invoke APK METHOD [WORD ...]")
             return
         }
+        let vm = Vm {}
         try {
-            let data = std.sys.Fs.read_regular_bounded(args[1], MAX_APK)?
-            let app = load_apk(data)?
-            let output = if args[0] == "invoke" { invoke_static(app, args)? } else { inspect(app, args[0])? }
+            let output = if args[0] == "--version" { "droidless 0.4.0 (Blood)" } else { cli(args, mut vm)? }
+            if !vm.trace.is_empty() { std.sys.Stdio.eprintln(vm.trace.trim()) }
             std.sys.Stdio.write_out("$output\n")?
         } catch {
             Error { message, exception, .. } => {
+                if !vm.trace.is_empty() { std.sys.Stdio.eprintln(vm.trace.trim()) }
                 let prefix = if exception.is_empty() { "" } else { "$exception " }
-                std.sys.Stdio.eprintln("DROIDLESS: ${args[1]}: $prefix$message")
+                let file = ""
+                for arg in args { if arg.ends_with(".apk") { file = "$arg: " } }
+                std.sys.Stdio.eprintln("DROIDLESS: $file$prefix$message")
                 provide { std.os.Libc } { std.os.exit(1) }
             }
             _ => {
-                std.sys.Stdio.eprintln("DROIDLESS: I/O failed for ${args[1]}")
+                std.sys.Stdio.eprintln("DROIDLESS: I/O failed")
                 provide { std.os.Libc } { std.os.exit(1) }
             }
         }

@@ -1,0 +1,78 @@
+namespace droidless
+
+fn enter(apk: Apk, mut vm: Vm, ty: str) fails { Error } {
+    if !apk.classes.contains(ty) || !apk.is_a(ty, "Landroid/app/Activity;") { fail problem("unsupported Activity $ty") }
+    if vm.activities.len() >= 64 { fail problem("Activity stack limit") }
+    init_class(apk, mut vm, ty)?
+    let h = vm.alloc(ty)?
+    vm.activities.push(h)
+    let _ = call(apk, mut vm, ty, "<init>()V", [h])?
+    let _ = call(apk, mut vm, "", "onCreate(Landroid/os/Bundle;)V", [h, 0])?
+    let _ = call(apk, mut vm, "", "onStart()V", [h])?
+    let _ = call(apk, mut vm, "", "onResume()V", [h])?
+}
+
+fn launch(apk: Apk, mut vm: Vm) fails { Error } {
+    if apk.manifest.main_activity.is_empty() { fail problem("manifest has no enabled MAIN/LAUNCHER Activity") }
+    let name = apk.manifest.application
+    let app = if name.is_empty() { "Landroid/app/Application;" } else { descriptor(name) }
+    init_class(apk, mut vm, app)?
+    let object = vm.alloc(app)?
+    vm.application = object
+    let _ = call(apk, mut vm, app, "<init>()V", [object])?
+    let _ = call(apk, mut vm, "", "onCreate()V", [object])?
+    enter(apk, mut vm, descriptor(apk.manifest.main_activity))?
+    vm.collect()
+}
+
+fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    match sig {
+        "<init>()V" | "onCreate(Landroid/os/Bundle;)V" | "onRestart()V" | "onStart()V" |
+        "onResume()V" | "onPause()V" | "onStop()V" | "onDestroy()V" | "onContentChanged()V" => {}
+        "setContentView(I)V" | "setContentView(Landroid/view/View;)V" => {
+            let content = if sig == "setContentView(I)V" { inflate(apk, mut vm, h, b, 0)? } else { b }
+            let _ = vm.view_id(content)?
+            vm.set(h, "content", content)?
+            let _ = call(apk, mut vm, "", "onContentChanged()V", [h])?
+        }
+        "findViewById(I)Landroid/view/View;" => return .Some(single(vm.find(vm.field(h, "content")?, b)?))
+        "setTitle(Ljava/lang/CharSequence;)V" => vm.set(h, "title", b)?
+        "getTitle()Ljava/lang/CharSequence;" => return .Some(single(vm.field(h, "title")?))
+        "getApplication()Landroid/app/Application;" => return .Some(single(vm.application))
+        "getWindowManager()Landroid/view/WindowManager;" => return .Some(single(vm.alloc("Landroid/view/WindowManager;")?))
+        "finish()V" | "onBackPressed()V" => vm.set(h, "finishing", 1)?
+        "isFinishing()Z" => return .Some(single(vm.field(h, "finishing")?))
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    if owner == "Landroid/app/Application;" && (sig == "<init>()V" || sig == "onCreate()V") { return .Some(ResultWord {}) }
+    if owner == "Landroid/app/Activity;" {
+        if activity_call(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }
+    }
+    if apk.is_a(owner, "Landroid/view/View;") {
+        if view_call(apk, mut vm, owner, sig, args)? is .Some(v) { return .Some(v) }
+    }
+    if owner == "Landroid/view/WindowManager;" && sig == "getDefaultDisplay()Landroid/view/Display;" {
+        return .Some(single(vm.alloc("Landroid/view/Display;")?))
+    }
+    if owner == "Landroid/util/DisplayMetrics;" && sig == "<init>()V" { return .Some(ResultWord {}) }
+    if owner == "Landroid/view/Display;" && sig == "getMetrics(Landroid/util/DisplayMetrics;)V" {
+        vm.set(args[1], "widthPixels", vm.width)?
+        vm.set(args[1], "heightPixels", vm.height)?
+        return .Some(ResultWord {})
+    }
+    if apk.is_a(owner, "Landroid/content/Context;") {
+        match sig {
+            "getApplicationContext()Landroid/content/Context;" => return .Some(single(vm.application))
+            "getPackageName()Ljava/lang/String;" => return vm_reply(mut vm, apk.manifest.package.clone())?
+            "getString(I)Ljava/lang/String;" | "getText(I)Ljava/lang/CharSequence;" => return vm_reply(mut vm, apk.resources.string(args[1])?)?
+            _ => {}
+        }
+    }
+    .None
+}

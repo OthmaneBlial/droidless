@@ -2,6 +2,7 @@ namespace droidless
 
 struct Object {
     handle: u64
+    view: u64 = NONE
     ty: str
     text: str = ""
     bits: u64 = 0
@@ -21,6 +22,12 @@ struct Frame {
 }
 
 struct Vm {
+    views: Vec<View> = []
+    activities: Vec<u64> = []
+    application: u64 = 0
+    focus: u64 = 0
+    width: u64 = 420
+    height: u64 = 720
     heap: Vec<Object> = []
     slots: Vec<u64> = []
     frames: Vec<Frame> = []
@@ -121,6 +128,8 @@ fn Vm.mark(vm: Vm, mut marked: [bool], mut work: Vec<u64>, h: u64) {
 fn Vm.collect(mut vm: Vm) {
     let marked = Vec.filled<bool>(vm.heap.len(), false)
     let work: Vec<u64> = []
+    vm.mark(mut marked, mut work, vm.application)
+    for h in vm.activities { vm.mark(mut marked, mut work, h) }
     for h in vm.roots { vm.mark(mut marked, mut work, h) }
     for h in vm.statics.values_view() { vm.mark(mut marked, mut work, h) }
     for h in vm.interned.values_view() { vm.mark(mut marked, mut work, h) }

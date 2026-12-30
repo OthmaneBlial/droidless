@@ -5,12 +5,20 @@ fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> Result
         if s.op != 0x60 { fail thrown("IllegalAccessError", "Build.VERSION.SDK_INT") }
         return integer(21)
     }
+    if owner == "Landroid/util/DisplayMetrics;" && s.op >= 0x52 && s.op < 0x59 {
+        if f.name == "widthPixels" || f.name == "heightPixels" { return single(vm.field(s.obj, f.name)?) }
+        if f.name == "density" || f.name == "scaledDensity" { return float32(1.0) }
+        if f.name == "densityDpi" { return integer(160) }
+    }
     if apk.classes.contains(f.owner) && owner == "Ljava/lang/Object;" { fail thrown("NoSuchFieldError", f.key.clone()) }
     fail problem("unsupported field $owner->${f.key}")
 }
 
 fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultWord fails { Error } {
     let a = if args.len() > 0 { args[0] } else { 0u64 }
+    if owner.starts_with("Landroid/") {
+        if android_call(apk, mut vm, owner, sig, args)? is .Some(v) { return v }
+    }
     if owner == "Ljava/lang/Math;" || owner == "Ljava/lang/StrictMath;" { return math_api(sig, args)? }
     if owner == "Ljava/lang/String;" || owner == "Ljava/lang/StringBuilder;" || owner == "Ljava/lang/StringBuffer;" ||
         owner == "Ljava/lang/CharSequence;" || owner == "Landroid/text/Editable;" || owner == "Landroid/text/SpannableStringBuilder;" {

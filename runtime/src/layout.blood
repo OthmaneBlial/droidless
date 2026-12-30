@@ -1,0 +1,131 @@
+namespace droidless
+
+@derive(Copy, std.Json)
+struct Rect {
+    x: f64 = 0.0
+    y: f64 = 0.0
+    width: f64 = 0.0
+    height: f64 = 0.0
+}
+
+fn positive(v: f64) -> f64 { if v.is_finite() && v > 0.0 { std.num.min(v, 65536.0) } else { 0.0 } }
+
+fn linear(v: View) -> bool {
+    v.kind == "LinearLayout" || v.kind == "TableLayout" || v.kind == "TableRow" ||
+        v.kind == "ListView" || v.kind == "RadioGroup" || v.kind == "Toolbar"
+}
+
+fn desired(vm: Vm, h: u64, depth: u64) -> Rect fails { Error } {
+    if depth > 128 { fail problem("layout depth exceeded") }
+    let v = vm.view(h)?
+    if v.visible == 8 { return Rect {} }
+    let w = 0.0f64
+    let height = 0.0f64
+    let children = vm.get(h)?.items
+    if children.is_empty() {
+        let font = std.num.clamp(positive(v.text_size), 10.0, 72.0)
+        let size = units(v.text).to_f64()
+        w = std.num.max(48.0, size * font * 0.58 + 18.0)
+        height = match v.kind {
+            "Button" | "EditText" | "CheckBox" | "RadioButton" | "Switch" => std.num.max(40.0, font + 20.0)
+            "ImageView" | "ImageButton" => 80.0
+            "TextView" | "CheckedTextView" => font + 16.0
+            _ => 0.0
+        }
+    }
+    for child in children {
+        let box = desired(vm, child, depth + 1)?
+        if linear(v) && v.orientation == 0 { w += box.width } else { w = std.num.max(w, box.width) }
+        if linear(v) && v.orientation == 1 { height += box.height } else { height = std.num.max(height, box.height) }
+    }
+    w += v.padding[0] + v.padding[2]
+    height += v.padding[1] + v.padding[3]
+    if v.width >= 0.0 { w = v.width }
+    if v.height >= 0.0 { height = v.height }
+    Rect { width: positive(w + v.margins[0] + v.margins[2]), height: positive(height + v.margins[1] + v.margins[3]) }
+}
+
+fn placement(vm: Vm, h: u64, rect: Rect) -> Vec<Rect> fails { Error } {
+    let v = vm.view(h)?
+    let children = vm.get(h)?.items
+    let rows = Vec.with_capacity<Rect>(children.len())
+    let vertical = v.orientation == 1
+    let linear = linear(v)
+    let w = positive(rect.width - v.padding[0] - v.padding[2])
+    let height = positive(rect.height - v.padding[1] - v.padding[3])
+    let available = if vertical { height } else { w }
+    let used = 0.0f64
+    let weights = 0.0f64
+    for child in children {
+        let item = vm.view(child)?
+        let size = desired(vm, child, 0)?
+        rows.push(size)
+        if item.visible == 8 { continue }
+        let length = if vertical { item.height } else { item.width }
+        if item.weight > 0.0 || length == -1.0 {
+            weights += if item.weight > 0.0 { positive(item.weight) } else { 1.0 }
+        } else { used += if vertical { size.height } else { size.width } }
+    }
+    let offset = 0.0f64
+    let x = rect.x + v.padding[0]
+    let y = rect.y + v.padding[1]
+    let cols = std.num.max(1u64, v.columns)
+    for i in 0..children.len() {
+        let item = vm.view(children[i])?
+        if item.visible == 8 { continue }
+        let pad = item.margins
+        let box = rows[i]
+        let dx = x
+        let dy = y
+        let cw = if item.width == -1.0 { w } else { std.num.min(box.width, w) }
+        let ch = if item.height == -1.0 { height } else { std.num.min(box.height, height) }
+        if v.kind == "GridView" {
+            cw = w / cols.to_f64()
+            ch = cw
+            dx += (i % cols).to_f64() * cw
+            dy += (i / cols).to_f64() * ch
+        } else if linear {
+            let length = if vertical { item.height } else { item.width }
+            let space = if vertical { box.height } else { box.width }
+            if item.weight > 0.0 || length == -1.0 {
+                let fraction = if item.weight > 0.0 { positive(item.weight) } else { 1.0 }
+                space = positive(available - used) * fraction / std.num.max(weights, 0.00001)
+            } else if used > available && !vertical { space = space * available / used }
+            if v.kind == "TableRow" { space = w / children.len().to_f64() }
+            if vertical {
+                dy += offset
+                ch = space
+                if v.kind == "TableLayout" || item.width == -1.0 { cw = w }
+            } else {
+                dx += offset
+                cw = space
+                if v.kind == "TableRow" || item.height == -1.0 { ch = height }
+            }
+            offset += space
+        }
+        rows[i] = Rect { x: dx + pad[0], y: dy + pad[1], width: positive(cw - pad[0] - pad[2]),
+            height: positive(ch - pad[1] - pad[3]) }
+    }
+    rows
+}
+
+fn node_json(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64) fails { Error } {
+    if depth > 128 || out.len() > 32 * MIB { fail problem("view snapshot limit reached") }
+    let v = vm.view(h)?
+    out.push("{\"handle\":$h,\"view\":${std.json.encode(v)},\"rect\":${std.json.encode(rect)},\"children\":[")
+    let rects = placement(vm, h, rect)?
+    let children = vm.get(h)?.items
+    for i in 0..children.len() {
+        if i > 0 { out.push(",") }
+        node_json(vm, children[i], rects[i], mut out, depth + 1)?
+    }
+    out.push("]}")
+}
+
+fn snapshot(vm: Vm) -> str fails { Error } {
+    let root = vm.content()?
+    if root == 0 { return "null" }
+    let out = ""
+    node_json(vm, root, Rect { width: vm.width.to_f64(), height: vm.height.to_f64() }, mut out, 0)?
+    out
+}

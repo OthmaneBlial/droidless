@@ -1,0 +1,188 @@
+namespace droidless
+
+@derive(std.Json)
+struct View {
+    kind: str
+    id: u64 = 0
+    text: str = ""
+    hint: str = ""
+    content_description: str = ""
+    listener: u64 = 0
+    key_listener: u64 = 0
+    xml_click: str = ""
+    orientation: i32 = 0
+    width: f64 = -2.0
+    height: f64 = -2.0
+    weight: f64 = 0.0
+    padding: Vec<f64> = Vec.filled<f64>(4, 0.0)
+    margins: Vec<f64> = Vec.filled<f64>(4, 0.0)
+    visible: u64 = 0
+    enabled: bool = true
+    editable: bool = false
+    checked: bool = false
+    text_size: f64 = 18.0
+    text_color: u64 = 0
+    background: u64 = 0
+    alpha: f64 = 1.0
+    gravity: u64 = 0
+    image_scale: u64 = 3
+    image: str = ""
+    columns: u64 = 1
+}
+
+fn new_view(kind: str) -> View {
+    let v = View { kind: kind.clone() }
+    v.editable = kind == "EditText"
+    if kind == "TableLayout" || kind == "ListView" { v.orientation = 1 }
+    v
+}
+
+fn Vm.view_id(vm: Vm, h: u64) -> u64 fails { Error } {
+    let id = vm.get(h)?.view
+    if id >= vm.views.len() { fail problem("expected View, got ${vm.get(h)?.ty}") }
+    id
+}
+
+fn Vm.view(vm: Vm, h: u64) -> view View fails { Error } { vm.views[vm.view_id(h)?] }
+
+fn add_view(apk: Apk, mut vm: Vm, h: u64, context: u64) -> u64 fails { Error } {
+    let i = vm.id(h)?
+    if vm.heap[i].view != NONE { return vm.heap[i].view }
+    let base = apk.base(vm.heap[i].ty)?
+    if !apk.is_a(base, "Landroid/view/View;") { fail problem("unsupported widget $base") }
+    if vm.views.len() >= 100000 { fail problem("view limit reached") }
+    let parts = base.split("/")
+    let last = parts[parts.len() - 1]
+    let id = vm.views.len()
+    vm.heap[i].view = id
+    vm.heap[i].fields.insert("context", context)
+    vm.views.push(new_view(last[0..last.len() - 1].clone()))
+    id
+}
+
+fn Vm.attach(mut vm: Vm, parent: u64, h: u64, index: i32) fails { Error } {
+    let _ = vm.view_id(parent)?
+    let _ = vm.view_id(h)?
+    let owner = vm.field(h, "parent")?
+    if owner != 0 { fail thrown("IllegalStateException", "View already has a parent") }
+    let ancestor = parent
+    let depth = 0u64
+    while ancestor != 0 {
+        if ancestor == h || depth >= 128 { fail problem("cyclic or deep view tree") }
+        ancestor = vm.field(ancestor, "parent")?
+        depth += 1
+    }
+    let id = vm.id(parent)?
+    if index < 0 || index.to_u64() == vm.heap[id].items.len() {
+        vm.heap[id].items.push(h)
+    } else {
+        vm.heap[id].items.insert(index.to_u64(), h) ?? fail thrown("IndexOutOfBoundsException", "child $index")
+    }
+    vm.set(h, "parent", parent)?
+}
+
+fn Vm.detach(mut vm: Vm, parent: u64, h: u64) fails { Error } {
+    let id = vm.id(parent)?
+    for i in 0..vm.heap[id].items.len() {
+        if vm.heap[id].items[i] == h {
+            let _ = vm.heap[id].items.remove(i) ?? 0
+            vm.set(h, "parent", 0)?
+            return
+        }
+    }
+}
+
+fn Vm.find(vm: Vm, root: u64, id: u64) -> u64 fails { Error } {
+    if root == 0 { return 0 }
+    let todo: Vec<u64> = [root]
+    while !todo.is_empty() {
+        let h = todo.pop() ?? break
+        if vm.view(h)?.id == id { return h }
+        let children = vm.get(h)?.items
+        for i in 0..children.len() { todo.push(children[children.len() - i - 1]) }
+    }
+    0
+}
+
+fn Vm.foreground(vm: Vm) -> u64 fails { Error } {
+    if vm.activities.is_empty() { fail problem("no foreground Activity") }
+    vm.activities[vm.activities.len() - 1]
+}
+
+fn Vm.content(vm: Vm) -> u64 fails { Error } {
+    if vm.activities.is_empty() { return 0 }
+    vm.field(vm.foreground()?, "content")?
+}
+
+fn Vm.reachable(vm: Vm) -> Vec<u64> fails { Error } {
+    let list: Vec<u64> = []
+    let root = vm.content()?
+    if root == 0 { return list }
+    let pending: Vec<u64> = [root]
+    while !pending.is_empty() {
+        let h = pending.pop() ?? break
+        if vm.view(h)?.visible != 0 { continue }
+        list.push(h)
+        let children = vm.get(h)?.items
+        for i in 0..children.len() { pending.push(children[children.len() - i - 1]) }
+    }
+    list
+}
+
+fn dimension(v: Value) -> f64 {
+    if v.kind == 4 { return std.f32.from_bits(v.data.to_u32()).to_f64() }
+    if v.kind != 5 && v.kind != 6 { return v.data.to_i32().to_f64() }
+    let mantissa = (v.data.to_i32() >> 8).to_f64()
+    let scale = match (v.data >> 4) & 3 { 0 => 1.0f64, 1 => 128.0f64, 2 => 32768.0f64, _ => 8388608.0f64 }
+    mantissa / scale
+}
+
+fn apply_attr(mut v: View, key: str, a: Value) {
+    let d = a.data
+    match key {
+        "id" => v.id = d
+        "text" => v.text = a.text.clone()
+        "hint" => v.hint = a.text.clone()
+        "contentDescription" => v.content_description = a.text.clone()
+        "onClick" => v.xml_click = a.text.clone()
+        "orientation" => v.orientation = d.to_i32()
+        "gravity" => v.gravity = d
+        "enabled" => v.enabled = d != 0
+        "checked" => v.checked = d != 0
+        "scaleType" => v.image_scale = d
+        "numColumns" => v.columns = std.num.clamp(d, 1u64, 128u64)
+        "textSize" => v.text_size = dimension(a)
+        "textColor" => { if a.kind >= 28 { v.text_color = d } }
+        "background" => { if a.kind >= 28 { v.background = d } }
+        "layout_width" => v.width = dimension(a)
+        "layout_height" => v.height = dimension(a)
+        "layout_weight" => v.weight = dimension(a)
+        "padding" => v.padding = Vec.filled<f64>(4, dimension(a))
+        "paddingLeft" | "paddingStart" => v.padding[0] = dimension(a)
+        "paddingTop" => v.padding[1] = dimension(a)
+        "paddingRight" | "paddingEnd" => v.padding[2] = dimension(a)
+        "paddingBottom" => v.padding[3] = dimension(a)
+        "layout_margin" => v.margins = Vec.filled<f64>(4, dimension(a))
+        "layout_marginLeft" | "layout_marginStart" => v.margins[0] = dimension(a)
+        "layout_marginTop" => v.margins[1] = dimension(a)
+        "layout_marginRight" | "layout_marginEnd" => v.margins[2] = dimension(a)
+        "layout_marginBottom" => v.margins[3] = dimension(a)
+        "visibility" => v.visible = match d { 1 => 4u64, 2 => 8u64, _ => d }
+        _ => {}
+    }
+}
+
+fn apply_xml(apk: Apk, mut v: View, e: Element) fails { Error } {
+    for attr in e.attrs {
+        let key = attr.name
+        let a = attr.value
+        if a.kind == 1 && key != "id" && a.data != 0 {
+            if apk.resources.entries.contains(a.data) {
+                let value = apk.resources.resolve(a.data)?
+                if value.kind != 0 { apply_attr(mut v, key, value) }
+            }
+        } else if a.kind != 2 {
+            apply_attr(mut v, key, a)
+        }
+    }
+}

@@ -54,3 +54,20 @@ test "Double text keeps the reference host's decimal notation" {
     assert java_double(-3.125) == "-3.125"
     assert java_double(0.0000001) == "0.0000001"
 }
+
+test "view inflation, listener dispatch, input and redraw share the guest heap" {
+    provide { std.sys.Host } {
+        let data = std.sys.Fs.read("../fixtures/generated/counter.apk")?
+        let apk = load_apk(data)?
+        let vm = Vm {}
+        launch(apk, mut vm)?
+        let n = vm.instructions
+        event(apk, mut vm, "--click", 0, "Increment")?
+        assert vm.instructions > n && snapshot(vm)?.contains("\"text\":\"1\"")
+        event(apk, mut vm, "--input", 0, "Café")?
+        event(apk, mut vm, "--click", 0, "Copy input")?
+        assert snapshot(vm)?.split("Café").len() == 3
+        assert (try event(apk, mut vm, "click", REF + 990, "")).is_err()
+        assert vm.frames.is_empty()
+    }
+}
