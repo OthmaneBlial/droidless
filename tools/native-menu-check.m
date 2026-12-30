@@ -1,6 +1,6 @@
 // Run from the repo: xcrun clang -fobjc-arc -Wall -Wextra -Werror -framework AppKit
 // -framework QuartzCore tools/native-menu-check.m -o /tmp/droidless-menu-check && /tmp/droidless-menu-check
-#import "../crates/droidless-cli/src/macos.m"
+#import "../runtime/native/macos.m"
 #include <assert.h>
 
 typedef struct { void *host; unsigned prepares, selections; size_t selected; } MenuCheck;

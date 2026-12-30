@@ -1,5 +1,5 @@
 // Native component check for foreground stacking, alpha, input transparency and retirement.
-#import "../crates/droidless-cli/src/macos.m"
+#import "../runtime/native/macos.m"
 #include <assert.h>
 static int callback(void *context, uint32_t kind, size_t handle, const char *text, const NativeMotion *motion) {
     (void)context; (void)kind; (void)handle; (void)text; (void)motion; return 1;

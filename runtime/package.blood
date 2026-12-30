@@ -2,5 +2,12 @@ Package {
     name: "droidless"
     version: "0.4.0"
     toolchain: "0.0.27"
-    ffi: .Some { value: Ffi { symbols: ["droidless_*"] } }
+    ffi: .Some { value: Ffi {
+        symbols: ["droidless_*"]
+        macos: Link {
+            c_sources: ["native/host.m"]
+            c_flags: ["-fobjc-arc"]
+            frameworks: ["AppKit", "QuartzCore"]
+        }
+    } }
 }

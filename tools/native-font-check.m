@@ -1,7 +1,7 @@
 // xcrun clang -fobjc-arc -Wall -Wextra -Werror -framework AppKit -framework QuartzCore
 // tools/native-font-check.m -o /tmp/droidless-font-check && /tmp/droidless-font-check
-#import "../crates/droidless-cli/src/macos.m"
-#import "../crates/droidless-runtime/native/macos-text.m"
+#import "../runtime/native/macos.m"
+#import "../runtime/native/macos-text.m"
 #include <assert.h>
 static int fontCheck(void *context,uint32_t kind,size_t handle,const char *text,const NativeMotion *motion) {
     (void)context; (void)kind; (void)handle; (void)text; (void)motion; return 1;

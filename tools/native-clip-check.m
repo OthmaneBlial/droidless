@@ -1,5 +1,5 @@
 // Painting masks, independent mouse bounds, foregrounds, reuse and dialog surfaces.
-#import "../crates/droidless-cli/src/macos.m"
+#import "../runtime/native/macos.m"
 #include <assert.h>
 static int callback(void *context, uint32_t kind, size_t handle, const char *text, const NativeMotion *motion) {
     (void)context; (void)handle; (void)text; (void)motion; return kind==10 ? 2 : 1;

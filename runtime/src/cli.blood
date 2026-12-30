@@ -119,7 +119,11 @@ fn options(args: [str], mut vm: Vm) -> Options fails { Error } {
     opts
 }
 
-fn cli(args: [str], mut vm: Vm) -> str needs { std.sys.Fs } fails { Error } {
+extern service Screen {
+    fn show(handle: u64, width: u32, height: u32) -> i32 = "droidless_window"
+}
+
+fn cli(args: [str], mut vm: Vm) -> str needs { std.sys.Fs, Screen } fails { Error } {
     let opts = options(args, mut vm)?
     let bytes = std.sys.Fs.read_regular_bounded(opts.file, MAX_APK) ?? fail problem("cannot read ${opts.file} (256 MiB limit)")
     let app = load_apk(bytes)?
@@ -128,9 +132,19 @@ fn cli(args: [str], mut vm: Vm) -> str needs { std.sys.Fs } fails { Error } {
         return invoke_static(app, args)?
     }
     if opts.command != "run" { return inspect(app, opts.command)? }
-    if !opts.headless { fail problem("native window unavailable in this build, use --headless") }
     launch(app, mut vm)?
     for a in opts.actions { event(app, mut vm, a.op, a.id, a.text)? }
+    if !opts.headless {
+        let reply = render(app, vm)?
+        let w = vm.width.to_u32()
+        let h = vm.height.to_u32()
+        let handle = retain(Session { apk: .Some(move app), vm: std.mem.replace(mut vm, Vm {}), reply: move reply })
+        if handle == 0 { fail problem("no native session available") }
+        let status = Screen.show(handle, w, h)
+        let _ = std.hot.try_box_drop<Session>(handle)
+        if status != 0 { fail problem("window session failed") }
+        return ""
+    }
     let output = snapshot(vm)?
     if opts.stats {
         vm.trace.push("instructions: ${vm.instructions}; calls: ${vm.calls}; live objects: ${vm.heap.len()}; collections: ${vm.collections}\n")
@@ -139,17 +153,17 @@ fn cli(args: [str], mut vm: Vm) -> str needs { std.sys.Fs } fails { Error } {
 }
 
 pub fn main() {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, Screen } {
         let args = std.os.args()
         if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
-            std.sys.Stdio.eprintln("Usage: droidless run --headless APK [--size WIDTHxHEIGHT] [--click LABEL] [--input TEXT] [--back]\n  droidless inspect|manifest|dex|methods|classes|resources APK\n  droidless invoke APK METHOD [WORD ...]")
+            std.sys.Stdio.eprintln("Usage: droidless run [--headless] APK [--size WIDTHxHEIGHT] [--click LABEL] [--input TEXT] [--back]\n  droidless inspect|manifest|dex|methods|classes|resources APK\n  droidless invoke APK METHOD [WORD ...]")
             return
         }
         let vm = Vm {}
         try {
             let output = if args[0] == "--version" { "droidless 0.4.0 (Blood)" } else { cli(args, mut vm)? }
             if !vm.trace.is_empty() { std.sys.Stdio.eprintln(vm.trace.trim()) }
-            std.sys.Stdio.write_out("$output\n")?
+            if !output.is_empty() { std.sys.Stdio.write_out("$output\n")? }
         } catch {
             Error { message, exception, .. } => {
                 if !vm.trace.is_empty() { std.sys.Stdio.eprintln(vm.trace.trim()) }

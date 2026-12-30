@@ -1,0 +1,81 @@
+// The same frame and event protocol is used in the browser.
+#import "macos.m"
+
+extern uint32_t droidless_event(uint64_t, const uint8_t *, size_t, uint64_t, const uint8_t *, size_t);
+extern uint32_t droidless_read(uint64_t, uint8_t *, size_t);
+
+typedef struct { uint64_t session; void *window; int status; } Surface;
+
+static void drawNode(void *window, NSDictionary *node, size_t parentTarget) {
+    NSDictionary *v = node[@"view"], *r = node[@"rect"];
+    if ([v[@"visible"] intValue] != 0) return;
+    NSString *description = v[@"content_description"];
+    if (!description.length) description = v[@"hint"];
+    NativeView view = {
+        .handle = [node[@"handle"] unsignedLongLongValue],
+        .kind = [node[@"control"] unsignedIntValue],
+        .enabled = [v[@"enabled"] boolValue], .editable = [v[@"editable"] boolValue],
+        .foreground = [v[@"text_color"] unsignedIntValue] ?: 0xff20212a,
+        .background = [v[@"background"] unsignedIntValue],
+        .has_background = [v[@"background"] unsignedIntValue] != 0,
+        .gravity = [v[@"gravity"] unsignedIntValue],
+        .key_listener = [v[@"key_listener"] unsignedLongLongValue] != 0,
+        .image_scale = [v[@"image_scale"] intValue],
+        .x = [r[@"x"] floatValue], .y = [r[@"y"] floatValue],
+        .width = [r[@"width"] floatValue], .height = [r[@"height"] floatValue],
+        .text_size = [v[@"text_size"] floatValue], .alpha = [v[@"alpha"] floatValue],
+        .text = [v[@"text"] UTF8String],
+        .description = description.length ? description.UTF8String : NULL,
+        .click_target = [node[@"target"] unsignedLongLongValue] ?: parentTarget,
+    };
+    for (int i = 0; i < 4; ++i) view.padding[i] = [v[@"padding"][i] floatValue];
+    dl_view(window, &view);
+    for (NSDictionary *child in node[@"children"]) drawNode(window, child, view.click_target);
+}
+
+static int refresh(Surface *s) {
+    uint32_t size = droidless_read(s->session, NULL, 0);
+    NSMutableData *data = [NSMutableData dataWithLength:size];
+    NSDictionary *frame = size && droidless_read(s->session, data.mutableBytes, size) == size ?
+        [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+    if (!frame || frame[@"error"]) {
+        fprintf(stderr, "DROIDLESS: %s\n", [frame[@"error"] UTF8String] ?: "missing frame");
+        s->status = 1;
+        return 0;
+    }
+    if ([frame[@"trace"] length]) fputs([frame[@"trace"] UTF8String], stderr);
+    if (frame[@"tree"] == NSNull.null) return 0;
+    NSString *title = [frame[@"label"] stringByAppendingString:@" — DROIDLESS"];
+    dl_begin(s->window, title.UTF8String, 0, 0);
+    drawNode(s->window, frame[@"tree"], 0);
+    dl_end(s->window);
+    return 1;
+}
+
+static int receive(void *context, uint32_t kind, size_t handle, const char *text, const NativeMotion *motion) {
+    (void)motion;
+    Surface *s = context;
+    const char *op;
+    switch (kind) {
+        case 1: op = "click"; break;
+        case 2: op = "input"; break;
+        case 5: op = "--back"; break;
+        case 10: op = "focus"; break;
+        case 6: case 8: return 1;
+        default: return 1;
+    }
+    droidless_event(s->session, (const uint8_t *)op, strlen(op), handle, (const uint8_t *)text, text ? strlen(text) : 0);
+    return refresh(s) ? 2 : 0;
+}
+
+int32_t droidless_window(uint64_t session, uint32_t width, uint32_t height) {
+    @autoreleasepool {
+        Surface s = { .session = session };
+        s.window = dl_open("Droidless", width, height, &s, receive, 0);
+        DroidlessHost *host = (__bridge DroidlessHost *)s.window;
+        host.window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+        if (refresh(&s)) dl_run(s.window);
+        dl_destroy(s.window);
+        return s.status;
+    }
+}

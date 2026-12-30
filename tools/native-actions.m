@@ -1,0 +1,77 @@
+// Test-only event source. Post mouse and keyboard events to this process's
+// window queue, including AppKit hit testing, tracking and the field editor.
+#import <AppKit/AppKit.h>
+
+static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
+    NSView *surface = window.contentView;
+    if (i == steps.count) {
+        [window performClose:nil];
+        return;
+    }
+    id action = steps[i];
+    NSString *click = action[@"click"];
+    NSNumber *input = action[@"focus"];
+    if (click || input || action[@"image"]) {
+        NSView *found = nil;
+        NSInteger index = input.integerValue;
+        for (NSView *v in surface.subviews) {
+            if (v.hidden || NSIsEmptyRect(v.frame)) continue;
+            if ((click && [v.accessibilityLabel isEqualToString:click]) ||
+                (input && [v isKindOfClass:NSTextField.class] && ((NSTextField *)v).editable && index-- == 0) ||
+                (action[@"image"] && [v isKindOfClass:NSImageView.class] && ((NSImageView *)v).image)) {
+                found = v;
+                break;
+            }
+        }
+        NSCAssert(found, @"Missing control %@", action);
+        NSPoint point = [found convertPoint:NSMakePoint(NSMidX(found.bounds), NSMidY(found.bounds)) toView:nil];
+        for (int k = 0; k < 2; k++) {
+            [NSApp postEvent:[NSEvent mouseEventWithType:k ? NSEventTypeLeftMouseUp : NSEventTypeLeftMouseDown
+                location:point modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
+                windowNumber:window.windowNumber context:nil eventNumber:i clickCount:1 pressure:k ? 0 : 1] atStart:NO];
+        }
+    } else if (action[@"type"] || action[@"back"]) {
+        NSString *text = action[@"type"] ?: @"\x1b";
+        for (NSUInteger j = 0; j < text.length; ++j) {
+            NSString *key = [text substringWithRange:NSMakeRange(j, 1)];
+            for (int k = 0; k < 2; k++) {
+                [NSApp postEvent:[NSEvent keyEventWithType:k ? NSEventTypeKeyUp : NSEventTypeKeyDown
+                    location:NSZeroPoint modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
+                    windowNumber:window.windowNumber context:nil characters:key charactersIgnoringModifiers:key
+                    isARepeat:NO keyCode:action[@"back"] ? 53 : 0] atStart:NO];
+            }
+        }
+    } else if (action[@"expect"]) {
+        NSMutableArray *labels = [NSMutableArray array];
+        for (NSView *v in surface.subviews) {
+            if (v.hidden) continue;
+            if ([v isKindOfClass:NSTextField.class]) [labels addObject:((NSTextField *)v).stringValue];
+        }
+        NSCAssert([labels containsObject:action[@"expect"]], @"Expected %@ in %@", action, labels);
+        printf("PASS %s\n", [action[@"expect"] UTF8String]);
+    } else {
+        NSCAssert(NO, @"Unknown test action %@", action);
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100*NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        step(window, steps, i+1);
+    });
+}
+
+__attribute__((constructor))
+static void start(void) {
+    @autoreleasepool {
+        [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidFinishLaunchingNotification
+            object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    NSString *json = NSProcessInfo.processInfo.environment[@"DROIDLESS_ACTIONS"];
+                    NSArray *steps = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding]
+                        options:0 error:NULL];
+                    NSCAssert(steps.count, @"Expected DROIDLESS_ACTIONS");
+                    for (NSWindow *w in NSApp.windows) {
+                        if (w.visible && [w.title hasSuffix:@" — DROIDLESS"]) { step(w, steps, 0); return; }
+                    }
+                    NSCAssert(NO, @"No guest window");
+                });
+            }];
+    }
+}

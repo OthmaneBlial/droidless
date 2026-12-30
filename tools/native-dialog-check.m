@@ -1,5 +1,5 @@
 // Component check: real AppKit panels and controls, without a physical-input claim.
-#import "../crates/droidless-cli/src/macos.m"
+#import "../runtime/native/macos.m"
 #include <assert.h>
 typedef struct { unsigned clicks, closes; size_t handle; } DialogCheck;
 static int dialogCheck(void *opaque, uint32_t kind, size_t handle, const char *text, const NativeMotion *motion) {

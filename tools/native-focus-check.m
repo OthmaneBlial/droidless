@@ -1,6 +1,6 @@
 // xcrun clang -fobjc-arc -Wall -Wextra -Werror -framework AppKit -framework QuartzCore
 // tools/native-focus-check.m -o /tmp/droidless-focus-check && /tmp/droidless-focus-check
-#import "../crates/droidless-cli/src/macos.m"
+#import "../runtime/native/macos.m"
 #include <assert.h>
 
 typedef struct { unsigned requests; size_t handle; int result; } FocusCheck;

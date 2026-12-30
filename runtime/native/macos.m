@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#import "../../droidless-runtime/native/macos-font.h"
+#import "macos-font.h"
 
 typedef struct { uint64_t time; int32_t action; float x, y; } NativeMotion;
 typedef int (*Callback)(void *, uint32_t, size_t, const char *, const NativeMotion *);
@@ -139,7 +139,7 @@ static BOOL acceptsInput(DroidlessHost *host) {
 @implementation DroidlessTextField
 - (BOOL)becomeFirstResponder {
     DroidlessHost *host = (DroidlessHost *)self.delegate;
-    // Focus callbacks redraw the tree; never reenter Rust while applying native controls.
+    // Focus callbacks redraw the tree; never reenter the VM while applying native controls.
     if (host.drawing || !acceptsInput(host)) return NO;
     if (![super becomeFirstResponder]) return NO;
     if (!self.editable) return YES;
@@ -309,7 +309,7 @@ void *dl_dialog(void *opaque, size_t handle, float width, float height) {
 }
 void dl_dialog_end_frame(void *opaque) {
     DroidlessHost *owner = (__bridge DroidlessHost *)opaque;
-    // Applying the frame may change first responder; never reenter Rust from that transition.
+    // Applying the frame may change first responder; never reenter the VM from that transition.
     owner.drawing = YES;
     for (DroidlessHost *host in owner.dialogs.allValues) host.drawing = YES;
     for (NSNumber *key in owner.dialogs.allKeys) {
@@ -447,7 +447,7 @@ void dl_end(void *opaque) {
             [host.foregrounds[key] removeFromSuperview]; [host.foregrounds removeObjectForKey:key];
         }
     }
-    // Initial drawing happens after Rust has installed the returned host pointer.
+    // Initial drawing happens after the caller has installed the returned host pointer.
     host.options.delegate = host;
     host.drawing = NO;
 }

@@ -112,7 +112,15 @@ fn placement(vm: Vm, h: u64, rect: Rect) -> Vec<Rect> fails { Error } {
 fn node_json(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64) fails { Error } {
     if depth > 128 || out.len() > 32 * MIB { fail problem("view snapshot limit reached") }
     let v = vm.view(h)?
-    out.push("{\"handle\":$h,\"view\":${std.json.encode(v)},\"rect\":${std.json.encode(rect)},\"children\":[")
+    let control: i32 = match v.kind {
+        "Button" | "ImageButton" | "Switch" | "RadioButton" | "CheckBox" => 1
+        "TextView" | "CheckedTextView" => 2
+        "EditText" => 3
+        "ImageView" => 4
+        _ => 0
+    }
+    let target = if v.listener != 0 || !v.xml_click.is_empty() { h } else { 0 }
+    out.push("{\"handle\":$h,\"control\":$control,\"target\":$target,\"view\":${std.json.encode(v)},\"rect\":${std.json.encode(rect)},\"children\":[")
     let rects = placement(vm, h, rect)?
     let children = vm.get(h)?.items
     for i in 0..children.len() {

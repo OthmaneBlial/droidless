@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Replay AppKit events in the guest window. No desktop automation permission required."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--binary", type=Path, default=root / "target/release/droidless")
+parser.add_argument("--fixtures-only", action="store_true")
+args = parser.parse_args()
+catalog = json.loads((root / "compatibility/catalog.json").read_text())["apps"]
+
+
+def apk(filename, package):
+    path = root / "artifacts/apks" / filename
+    digest = next(a["sha256"] for a in catalog if a["package"] == package)
+    if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+        raise SystemExit(f"{filename} checksum mismatch")
+    return path
+
+
+def replay(path, actions, *, trace=None, size="390x720", data=None):
+    cmd = [args.binary, "run", "--size", size, path]
+    cmd += ["--data-dir", data] if data else ["--ephemeral"]
+    if trace:
+        cmd.append("--trace-bytecode")
+    proc = subprocess.run(cmd, capture_output=True, timeout=60, env=dict(
+        os.environ, DYLD_INSERT_LIBRARIES=str(driver), DROIDLESS_ACTIONS=json.dumps(actions)))
+    if proc.returncode or proc.stdout.count(b"PASS ") != sum("expect" in action for action in actions):
+        raise SystemExit(f"{path.name} failed: {proc.stdout!r} {proc.stderr[-1800:]!r}")
+    if trace and hashlib.sha256(proc.stderr).hexdigest() != trace:
+        raise SystemExit(f"{path.name} DEX trace mismatch: {proc.stderr[:128]!r}")
+    print(f"PASS AppKit {path.name}", [a["expect"] for a in actions if "expect" in a], flush=True)
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    driver = Path(tmp) / "native-actions.dylib"
+    subprocess.run(["xcrun", "clang", "-fobjc-arc", "-Wall", "-Wextra", "-Werror", "-dynamiclib",
+                    "-framework", "AppKit", root / "tools/native-actions.m", "-o", driver], check=True)
+    replay(root / "fixtures/generated/counter.apk",
+           [{"click": "Increment"}, {"expect": "1"}, {"focus": 0}, {"type": "test"},
+            {"click": "Copy input"}, {"expect": "Type heretest"}])
+    if not args.fixtures_only:
+        reference = json.loads((root / "compatibility/simple-calculator.json").read_text())
+        calc = apk("SimpleCalculator.apk", "uk.ac.nott.cs.itxpm")
+        for case in reference["scenarios"]:
+            steps = []
+            for key, display in zip(case["keys"], case["displays"], strict=True):
+                steps.extend([{"click": key}, {"expect": display}])
+            replay(calc, steps, trace=case["trace_sha256"], size=reference["size"])
+        replay(apk("KasCalc.apk", "com.kasroudra.kascalc"),
+               [{"click": "9"}, {"click": "√"}, {"expect": "3.0"}])

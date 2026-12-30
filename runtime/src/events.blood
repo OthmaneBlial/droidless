@@ -26,6 +26,10 @@ fn event(apk: Apk, mut vm: Vm, action: str, id: u64, text: str) fails { Error } 
             if !vm.reachable()?.contains(id) { fail problem("inactive editor") }
             set_input(mut vm, id, text)?
         }
+        "focus" => {
+            if !vm.reachable()?.contains(id) || !vm.view(id)?.editable { fail problem("inactive editor") }
+            vm.focus = id
+        }
         "--focus-at" => vm.focus = edit(vm, id)?
         "--back" => {
             let h = vm.foreground()?
