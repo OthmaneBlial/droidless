@@ -1,0 +1,70 @@
+# Historical Rust reference
+
+Reference [cf809ff87f694e3a598e749faff1e103109adf25](https://github.com/OthmaneBlial/droidless/tree/cf809ff87f694e3a598e749faff1e103109adf25)
+is the last pre-migration checkout. The default engine in that checkout is
+Rust. Its experimental Blood mode shares the Rust loaders, Android runtime
+and heap. The earlier calculator comparison in [macos-arm64-blood.json](macos-arm64-blood.json)
+measured that combination. Its 206 ms AppKit time includes the window.
+
+On 30 December 2026 the reference Mac was an Apple M2, 16 GiB, arm64,
+macOS 26.6 (25G72), Apple Clang 21.0.0, Rust and Cargo 1.95.0.
+The new toolchain uses Blood 0.0.27 (fcb6d629). Browser checks use installed
+Google Chrome 159.0.8154.113 and Playwright Core 1.66.1, Node 26.15.1.
+Python 3.15.3 runs the local replay scripts.
+
+## Reproduce the historical build
+
+Only this reference checkout needs Cargo. From a current checkout with the
+four [catalogued](../compatibility/catalog.json) public APKs under
+`artifacts/apks/`, create a separate temporary reference directory.
+
+```sh
+root=$PWD
+old=$(mktemp -d)
+git archive cf809ff87f694e3a598e749faff1e103109adf25 | tar -xf - -C "$old"
+(
+  cd "$old"
+  mkdir -p artifacts
+  ln -s "$root/artifacts/apks" artifacts/apks
+  CARGO_TARGET_DIR="$PWD/target/local-ci" sh tools/ci.sh
+  bin="$PWD/target/local-ci/release/droidless"
+  python3 tools/check-calculator.py --binary "$bin"
+  python3 -u tools/compatibility.py --binary "$bin"
+)
+python3 tools/check-contract.py --reference --binary "$old/target/local-ci/release/droidless"
+```
+
+The measured local release CLI had SHA-256
+`2e5e62c7eade8b59cd55c9e878f304e63ee7116c68035283eec2bc318b6403d6`.
+The accompanying `release/examples/document-replay` had SHA-256
+`14ba04978e67dc4b1d411926fc75f08df376b51fb1674d18d7ab4b1e5d8ac662`.
+Build paths can affect binary hashes. The reference checks were run before
+replacing any runtime code, with these two binaries copied together under
+`artifacts/reference`. The catalog pins the inputs.
+
+## Observable checkpoints
+
+The reference passed 150 tests, 4,096 deterministic mutations and five native
+control checks. [check-contract.py](../tools/check-contract.py) verifies 25
+short checkpoints on four unmodified public apps and twelve compiled fixtures.
+Each failure names the first divergent step. Every fresh process gets the same
+case's private directory, with no cross-case reuse. Pass case names at the end
+of the command to isolate one flow.
+
+- Simple Calculator and KasCalc exercised division and square root. The
+  [calculator record](../compatibility/simple-calculator.json) preserves all
+  37 intermediate displays and eight DEX trace digests.
+- Notepad opened an empty list, created a note with title `Café` and body
+  `Body`, saved through Back and restored both values in a new process.
+- SwpieView received a selected folder containing three authored images,
+  opened the first thumbnail and returned through Back. The reference's
+  document harness explicitly supplies that folder. The normal headless CLI
+  reports a pending native picker.
+- Fixtures separately exercise listeners, navigation, activity results,
+  preferences, delayed messages, parcel transfer, image grids, XML, reflection
+  and collections. A launch assertion is only a launch assertion.
+
+The [historical API inventory](https://github.com/OthmaneBlial/droidless/blob/cf809ff87f694e3a598e749faff1e103109adf25/docs/compatibility.md)
+includes many fixture-only contracts. Even that version lacks a complete
+verifier, general AndroidX/Compose, JNI, networking and OS sandboxing.
+Its support for a feature does not imply support in the new engine.
