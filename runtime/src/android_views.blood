@@ -123,6 +123,7 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
                 if vm.views[i].padding[n] != px { vm.invalidate_text(a)?; vm.views[i].padding[n] = px }
             }
         }
+        "getRootView()Landroid/view/View;" => return .Some(single(vm.root_view(a)?))
         "getWindowToken()Landroid/os/IBinder;" => return .Some(single(vm.window_token(a)?))
         "isShown()Z" => {
             let at = a

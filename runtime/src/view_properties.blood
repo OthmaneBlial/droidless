@@ -33,6 +33,8 @@ fn view_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
             if b != 0 { vm.set(h,"focusable",1)? }
         }
         "isFocusableInTouchMode()Z" => return .Some(single(vm.field(h, "focusableInTouchMode")?))
+        // Android drops this event when AccessibilityManager.isEnabled() is false.
+        "sendAccessibilityEvent(I)V" => {}
         "setAccessibilityLiveRegion(I)V" => vm.set(h,"liveRegion",b & 3)?
         "getAccessibilityLiveRegion()I" => return .Some(single(vm.field(h,"liveRegion")?))
         "setImportantForAccessibility(I)V" => vm.set(h, "importantForAccessibility", b)?

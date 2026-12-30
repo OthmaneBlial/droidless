@@ -110,8 +110,60 @@ async function notepad(page) {
   await page.waitForFunction(() => [...document.querySelectorAll('#screen output')]
     .filter(row => row.textContent === 'Café').length === 1);
   await label('Body').waitFor();
+  const tap = async (x, y) => {
+    const box = await page.locator('#screen').boundingBox();
+    await page.mouse.click(box.x + x * box.width / 390, box.y + y * box.height / 620);
+  };
+  const drawer = async text => {
+    await tap(24, 22);
+    await page.waitForFunction(title => [...document.querySelectorAll('#screen output')]
+      .some(row => row.textContent === title && row.style.left === '0px'), text);
+    await label(text).click();
+  };
+  await drawer('Create or edit folders');
+  await label('Edit Folders').waitFor();
+  await fields.first().fill('Work');
+  await tap(362, 72);
+  await fields.nth(1).waitFor();
+  assert.equal(await fields.nth(1).inputValue(), 'Work');
+  for (const action of ['Cancel', 'Delete Folder']) {
+    await fields.nth(1).focus();
+    await tap(24, 128);
+    const dialog = page.getByRole('dialog');
+    await dialog.getByText('Delete folder?', {exact: true}).waitFor();
+    assert.equal(await page.locator('#main-window').evaluate(el => el.inert), true);
+    await dialog.getByRole('button', {name: action, exact: true}).click();
+    await dialog.waitFor({state: 'hidden'});
+    if (action === 'Cancel') assert.equal(await fields.nth(1).inputValue(), 'Work');
+  }
+  await fields.nth(1).waitFor({state: 'detached'});
+  await page.keyboard.press('Escape');
+  await label('Café').waitFor();
+  await drawer('Backup data');
+  await label("Backup file 'notepad_backup.nbu' created successfully in your sdcard").waitFor();
+  await page.reload();
+  await page.check('#persist');
+  await choose(page, app);
+  await label('Café').waitFor();
+  await label('Café').click();
+  await fields.nth(1).fill('Temporary');
+  await page.keyboard.press('Escape');
+  await label('Temporary').waitFor();
+  await page.reload();
+  await page.check('#persist');
+  await choose(page, app);
+  await label('Temporary').waitFor();
+  await drawer('Restore data');
+  await label('notepad_backup.nbu').click();
+  await page.getByRole('dialog').getByRole('button', {name: 'Restore', exact: true}).click();
+  await page.getByText('The app exited with code 0.', {exact: false}).waitFor();
+  await page.reload();
+  await page.check('#persist');
+  await choose(page, app);
+  await label('Café').waitFor();
+  await label('Body').waitFor();
   await page.uncheck('#persist');
-  console.log('PASS Notepad create, type, Back, reload, SQLite restore and reopen');
+  console.log('PASS Notepad create, Back, reload, open, folder dialogs, backup, edit, restore, exit and restart');
 }
 
 async function check(browser) {

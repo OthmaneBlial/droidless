@@ -132,7 +132,10 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; overflow: auto;
 #viewport { overflow: hidden; border-radius: 4px 4px 12px 12px }
 #screen { position: relative; transform-origin: 0 0; background: #f7f8fa; color: var(--ink); overflow: hidden; font-family: system-ui, sans-serif }
 #screen.touch { touch-action: none; user-select: none }
-#screen > * { position: absolute; overflow: hidden; display: flex; align-items: center; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; line-height: 1.15 }
+#screen .surface, #shade { position: absolute; inset: 0; overflow: hidden }
+#shade { background: rgb(20 18 32 / .42) }
+#dialog { background: white; margin: auto; border-radius: 12px; box-shadow: 0 15px 40px rgb(22 16 32 / .25) }
+#screen :where(.surface) > * { position: absolute; overflow: hidden; display: flex; align-items: center; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; line-height: 1.15 }
 #screen button, #screen input, #screen [role=button] { pointer-events: auto; font-family: inherit }
 #screen [role=button] { cursor: pointer }
 #screen button { justify-content: center; padding: 0 3px; border: 2px solid #f7f8fa; background: #e1e6ef; border-radius: 9px; font-weight: 500; color: inherit }

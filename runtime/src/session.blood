@@ -19,7 +19,22 @@ fn describe(err: Error) -> str {
 fn render(app: Apk, vm: Vm) -> str fails { Error } {
     let activity = if vm.activities.is_empty() { "" } else { vm.get(vm.foreground()?)?.ty.clone() }
     let tree = snapshot(vm)?
-    "{\"package\":${std.json.encode(app.manifest.package)},\"label\":${std.json.encode(app.manifest.label)},\"activity\":${std.json.encode(activity)},\"touch\":${has_touch(app, vm)?},\"tracking\":${vm.touch.owner != 0},\"picker\":${vm.picker != 0},\"instructions\":${vm.instructions},\"now\":${vm.now},\"wake\":${next_wake(vm)},\"trace\":${std.json.encode(vm.trace)},\"tree\":$tree}"
+    let layer = ""
+    let d = vm.top_dialog()?
+    if d != 0 {
+        let bounds = vm.viewport()?
+        let win = vm.field(d,"window")?
+        let attrs = vm.field(win,"attributes")?
+        let name = if attrs == 0 { 0u64 } else { vm.field(attrs,"title")? }
+        let title = if name == 0 { app.manifest.label.clone() } else { vm.text(name)? }
+        let page = vm.field(vm.foreground()?,"content")?
+        let base = ""
+        if page == 0 { base = "null" } else {
+            node_json(vm,page,Rect { width: vm.width.to_f64(), height: vm.height.to_f64() },mut base,0)?
+        }
+        layer = "\"dialog\":{\"handle\":$d,\"width\":${bounds.width},\"height\":${bounds.height},\"title\":${std.json.encode(title)}},\"underlay\":$base,"
+    }
+    "{\"package\":${std.json.encode(app.manifest.package)},\"label\":${std.json.encode(app.manifest.label)},\"activity\":${std.json.encode(activity)},\"touch\":${has_touch(app, vm)?},\"tracking\":${vm.touch.owner != 0},\"picker\":${vm.picker != 0},\"instructions\":${vm.instructions},\"now\":${vm.now},\"wake\":${next_wake(vm)},\"trace\":${std.json.encode(vm.trace)},${layer}\"tree\":$tree}"
 }
 
 fn fault_json(err: Error) -> str { "{\"error\":${std.json.encode(describe(err))}}" }

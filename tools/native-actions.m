@@ -8,9 +8,12 @@
 } } while (0)
 
 static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
+    NSWindow *root = window;
+    if (window.childWindows.count) window = window.childWindows.lastObject;
     NSView *surface = window.contentView;
     if (i == steps.count) {
-        [window performClose:nil];
+        verify(root == window, @"Dialog still open at end of replay");
+        [root performClose:nil];
         return;
     }
     id action = steps[i];
@@ -86,7 +89,7 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
     }
     int delay = [action[@"wait_ms"] intValue] ?: 100;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay*NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        step(window, steps, i+1);
+        step(root, steps, i+1);
     });
 }
 

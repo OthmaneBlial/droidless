@@ -191,7 +191,8 @@ fn node_json(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64) fails { Error
     }
     let cell = vm.field(h, "cell")?
     let target = if v.listener != 0 || !v.xml_click.is_empty() || (cell != 0 && vm.field(cell, "itemClick")? != 0) { h } else { 0 }
-    out.push("{\"handle\":$h,\"control\":$control,\"target\":$target,\"view\":${std.json.encode(v)},\"rect\":${std.json.encode(rect)},\"children\":[")
+    let live = vm.field(h,"liveRegion")?
+    out.push("{\"handle\":$h,\"live\":$live,\"control\":$control,\"target\":$target,\"view\":${std.json.encode(v)},\"rect\":${std.json.encode(rect)},\"children\":[")
     let rects = placement(vm, h, rect)?
     let children = vm.get(h)?.items
     for i in 0..children.len() {

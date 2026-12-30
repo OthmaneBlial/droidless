@@ -76,6 +76,22 @@ with tempfile.TemporaryDirectory() as tmp:
                          {"expect": "Café"}, {"expect": "Body"}], data=tmp)
         replay(notepad, [{"click": "Café"}, {"expect": "Café"}, {"expect": "Body"},
                          {"back": True}, {"expect": "Notes"}], data=tmp)
+        folders = ["--tap", "24", "22", "--advance-ms", "1000", "--click", "Create or edit folders"]
+        new = [*folders, "--tap", "180", "72", "--input", "Work", "--tap", "362", "72"]
+        dialog = [*folders, "--focus-at", "1", "--tap", "24", "128"]
+        replay(notepad, [{"expect": "Edit Folders"}], data=tmp, setup=new, size="390x844")
+        for choice in ("Cancel", "Delete Folder"):
+            replay(notepad, [{"expect": "Delete folder?"}, {"click": choice, "wait_ms": 850},
+                             {"expect": "Edit Folders"}, {"back": True}, {"expect": "Notes"}],
+                   data=tmp, setup=dialog, size="390x844")
+        drawer = ["--tap", "24", "22", "--advance-ms", "1000", "--click"]
+        replay(notepad, [{"expect": "Backup file 'notepad_backup.nbu' created successfully in your sdcard"}],
+               data=tmp, setup=[*drawer, "Backup data"])
+        replay(notepad, [{"expect": "Temporary"}], data=tmp,
+               setup=["--click", "Café", "--input-at", "1", "Temporary", "--back"])
+        replay(notepad, [{"expect": "Restore Data"}, {"click": "Restore"}], data=tmp,
+               setup=[*drawer, "Restore data", "--click", "notepad_backup.nbu", "--advance-ms", "1000"])
+        replay(notepad, [{"expect": "Body"}], data=tmp)
         replay(apk("swpieview-1.3.2.apk", "org.voidptr.swpieview"),
                [{"images": 3}, {"image": True}, {"images": 1}, {"back": True}, {"images": 3}],
                setup=["--documents", assets])

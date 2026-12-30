@@ -144,7 +144,7 @@ static BOOL acceptsInput(DroidlessHost *host) {
     if (![super becomeFirstResponder]) return NO;
     if (!self.editable) return YES;
     int result = host.running ? host.callback(host.context, 10, (size_t)self.tag, NULL, NULL) : 0;
-    if (!result) host.running = NO;
+    if (!result) (host.owner ?: host).running = NO;
     if (result != 2) { [self abortEditing]; return NO; }
     return YES;
 }
@@ -154,11 +154,11 @@ static BOOL acceptsInput(DroidlessHost *host) {
 - (void)quit:(id)sender { (void)sender; self.running = NO; }
 - (void)clicked:(NSControl *)sender {
     if (!acceptsInput(self)) return;
-    if (!self.callback(self.context, 1, (size_t)sender.tag, NULL, NULL)) self.running = NO;
+    if (!self.callback(self.context, 1, (size_t)sender.tag, NULL, NULL)) (self.owner ?: self).running = NO;
 }
 - (void)cellClicked:(DroidlessClick *)sender {
     if (!acceptsInput(self)) return;
-    if (!self.callback(self.context, 1, sender.handle, NULL, NULL)) self.running = NO;
+    if (!self.callback(self.context, 1, sender.handle, NULL, NULL)) (self.owner ?: self).running = NO;
 }
 - (void)menuNeedsUpdate:(NSMenu *)menu {
     if (menu != self.options || !self.running) return;
@@ -174,12 +174,12 @@ static BOOL acceptsInput(DroidlessHost *host) {
 }
 - (void)optionSelected:(NSMenuItem *)sender {
     if (!acceptsInput(self)) return;
-    if (self.running && !self.callback(self.context, 9, (size_t)sender.tag, NULL, NULL)) self.running = NO;
+    if (self.running && !self.callback(self.context, 9, (size_t)sender.tag, NULL, NULL)) (self.owner ?: self).running = NO;
 }
 - (void)controlTextDidChange:(NSNotification *)notification {
     if (!acceptsInput(self)) return;
     NSTextField *field = notification.object;
-    if (!self.callback(self.context, 2, (size_t)field.tag, field.stringValue.UTF8String, NULL)) self.running = NO;
+    if (!self.callback(self.context, 2, (size_t)field.tag, field.stringValue.UTF8String, NULL)) (self.owner ?: self).running = NO;
 }
 - (BOOL)windowShouldClose:(NSWindow *)sender {
     (void)sender;
@@ -199,7 +199,7 @@ static BOOL acceptsInput(DroidlessHost *host) {
         NativeMotion motion = self.lastMotion;
         motion.action = 3;
         motion.time = (uint64_t)(MAX(0.0, NSProcessInfo.processInfo.systemUptime + self.clockOffset) * 1000.0);
-        if (!self.callback(self.context, 7, 0, NULL, &motion)) self.running = NO;
+        if (!self.callback(self.context, 7, 0, NULL, &motion)) (self.owner ?: self).running = NO;
     }
 }
 @end

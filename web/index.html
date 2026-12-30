@@ -64,7 +64,11 @@
           <button type="button" id="select">Choose folder</button>
           <button type="button" id="cancel">Cancel</button>
         </div>
-        <div id="viewport"><div id="screen" role="group" aria-label="App controls" tabindex="-1"></div></div>
+        <div id="viewport"><div id="screen" role="group" aria-label="App controls" tabindex="-1">
+          <div class="surface" id="main-window"></div>
+          <div id="shade" hidden></div>
+          <div class="surface" id="dialog" role="dialog" aria-modal="true" tabindex="-1" hidden></div>
+        </div></div>
       </div>
     </section>
   </main>

@@ -10,7 +10,7 @@ extern uint32_t droidless_read(uint64_t, uint8_t *, size_t);
 
 typedef struct { uint64_t session; void *window; int status; bool picker; double origin, wake; } Surface;
 
-static void drawNode(Surface *s, NSDictionary *node, size_t parentTarget) {
+static void drawNode(Surface *s, NSDictionary *node, size_t parentTarget, double alpha) {
     NSDictionary *v = node[@"view"], *r = node[@"rect"];
     if ([v[@"visible"] intValue] != 0) return;
     NSString *description = v[@"content_description"];
@@ -27,7 +27,7 @@ static void drawNode(Surface *s, NSDictionary *node, size_t parentTarget) {
         .image_scale = [v[@"image_scale"] intValue],
         .x = [r[@"x"] floatValue], .y = [r[@"y"] floatValue],
         .width = [r[@"width"] floatValue], .height = [r[@"height"] floatValue],
-        .text_size = [v[@"text_size"] floatValue], .alpha = [v[@"alpha"] floatValue],
+        .text_size = [v[@"text_size"] floatValue], .alpha = alpha * [v[@"alpha"] floatValue],
         .text = [v[@"text"] UTF8String],
         .description = description.length ? description.UTF8String : NULL,
         .click_target = [node[@"target"] unsignedLongLongValue] ?: parentTarget,
@@ -46,7 +46,7 @@ static void drawNode(Surface *s, NSDictionary *node, size_t parentTarget) {
         }
     }
     dl_view(s->window, &view);
-    for (NSDictionary *child in node[@"children"]) drawNode(s, child, view.click_target);
+    for (NSDictionary *child in node[@"children"]) drawNode(s, child, view.click_target, view.alpha);
 }
 
 static int refresh(Surface *s) {
@@ -61,14 +61,31 @@ static int refresh(Surface *s) {
     }
     if ([frame[@"trace"] length]) fputs([frame[@"trace"] UTF8String], stderr);
     s->picker = [frame[@"picker"] boolValue];
+    if ([frame[@"exit"] intValue] != 0) {
+        fprintf(stderr, "DROIDLESS: guest exited with code %d\n", [frame[@"exit"] intValue]);
+        s->status = 1;
+    }
     if (frame[@"tree"] == NSNull.null && !s->picker) return 0;
     if (!s->origin) s->origin = NSProcessInfo.processInfo.systemUptime - [frame[@"now"] doubleValue] / 1000;
     s->wake = [frame[@"wake"] longLongValue] < 0 ? 0 :
         s->origin + ([frame[@"now"] doubleValue] + [frame[@"wake"] doubleValue]) / 1000;
     NSString *title = [frame[@"label"] stringByAppendingString:@" — DROIDLESS"];
-    dl_begin(s->window, title.UTF8String, [frame[@"touch"] boolValue], [frame[@"tracking"] boolValue]);
-    if (frame[@"tree"] != NSNull.null) drawNode(s, frame[@"tree"], 0);
+    NSDictionary *dialog = frame[@"dialog"];
+    BOOL touch = [frame[@"touch"] boolValue], tracking = [frame[@"tracking"] boolValue];
+    dl_dialog_begin_frame(s->window);
+    dl_begin(s->window, title.UTF8String, !dialog && touch, !dialog && tracking);
+    NSDictionary *page = dialog ? frame[@"underlay"] : frame[@"tree"];
+    if (page != NSNull.null) drawNode(s, page, 0, 1);
     dl_end(s->window);
+    if (dialog) {
+        Surface panel = *s;
+        panel.window = dl_dialog(s->window, [dialog[@"handle"] unsignedLongLongValue],
+                                 [dialog[@"width"] floatValue], [dialog[@"height"] floatValue]);
+        dl_begin(panel.window, [dialog[@"title"] UTF8String], touch, tracking);
+        drawNode(&panel, frame[@"tree"], 0, 1);
+        dl_end(panel.window);
+    }
+    dl_dialog_end_frame(s->window);
     return 1;
 }
 
@@ -81,6 +98,8 @@ static int receive(void *context, uint32_t kind, size_t handle, const char *text
         case 2: op = "input"; break;
         case 5: op = "--back"; break;
         case 10: op = "focus"; break;
+        case 11: op = "close"; break;
+        case 12: op = "outside"; break;
         case 6:
             if (s->picker) {
                 s->picker = false;

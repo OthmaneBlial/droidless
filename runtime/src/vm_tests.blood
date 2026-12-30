@@ -762,3 +762,16 @@ test "Dialog failures unwind and guest exit never terminates the runtime" {
         assert (err.exit_code ?? -1) == 42 && err.exception.is_empty()
     }
 }
+
+test "Matrix pretranslation uses local scale and postconcatenation maps the existing offset" {
+    let vm = Vm {}
+    let h = vm.alloc(MATRIX)?
+    let m = vm.alloc(MATRIX)?
+    let _ = matrix_api(mut vm,"setScale(FF)V",[h,float32(2.0).bits,float32(-3.0).bits])?
+    let _ = matrix_api(mut vm,"preTranslate(FF)Z",[h,float32(4.0).bits,float32(2.0).bits])?
+    let _ = matrix_api(mut vm,"setScale(FF)V",[m,float32(3.0).bits,float32(4.0).bits])?
+    let _ = matrix_api(mut vm,"postConcat(Landroid/graphics/Matrix;)Z",[h,m])?
+    assert fp(vm.field(h,"dx")?) == 24.0 && fp(vm.field(h,"dy")?) == -24.0
+    let _ = matrix_api(mut vm,"preConcat(Landroid/graphics/Matrix;)Z",[h,h])?
+    assert fp(vm.field(h,"dx")?) == 168.0 && fp(vm.field(h,"sy")?) == 144.0
+}

@@ -1,5 +1,6 @@
 const $ = id => document.getElementById(id);
 const screen = $('screen');
+const main = $('main-window'), dialog = $('dialog'), shade = $('shade');
 const width = 390, height = 620;
 const controls = new Map();
 const images = new Map();
@@ -26,7 +27,11 @@ function stop(message, error = false) {
   pointer = null;
   screen.classList.remove('touch');
   clearTimeout(watchdog);
-  screen.replaceChildren();
+  main.replaceChildren();
+  main.inert = false;
+  dialog.replaceChildren();
+  dialog.hidden = shade.hidden = true;
+  shade.onclick = null;
   controls.clear();
   for (const url of images.values()) URL.revokeObjectURL(url);
   images.clear();
@@ -56,7 +61,7 @@ function arm() {
 }
 
 // Snapshot positions are absolute. Keep live editors in place across frames.
-function draw(node, active, inherited = 0) {
+function draw(node, active, parent = main, inherited = 0, alpha = 1) {
   const {handle, control, rect, view: v} = node;
   if (v.visible) return;
   const target = node.target || inherited;
@@ -69,7 +74,7 @@ function draw(node, active, inherited = 0) {
       el.onfocus = () => send('focus', handle);
       el.oninput = () => send('input', handle, el.value);
     }
-    screen.append(el);
+    parent.append(el);
     controls.set(handle, el);
   }
   active.add(handle);
@@ -77,12 +82,14 @@ function draw(node, active, inherited = 0) {
   el.style.top = rect.y + 'px';
   el.style.width = rect.width + 'px';
   el.style.height = rect.height + 'px';
-  el.style.opacity = v.alpha;
+  el.style.opacity = alpha * v.alpha;
   el.style.color = v.text_color ? color(v.text_color) : '';
   el.style.backgroundColor = v.background ? color(v.background) : '';
   el.style.fontSize = Math.min(256, Math.max(1, v.text_size)) + 'px';
   el.style.textAlign = (v.gravity & 7) === 5 ? 'right' : (v.gravity & 7) === 1 ? 'center' : '';
   el.style.justifyContent = el.style.textAlign === 'right' ? 'flex-end' : el.style.textAlign;
+  if (node.live) el.setAttribute('aria-live', node.live === 2 ? 'assertive' : 'polite');
+  else if (node.live === 0) el.removeAttribute('aria-live');
   const description = v.content_description || v.hint;
   if (description) el.setAttribute('aria-label', description);
   else el.removeAttribute('aria-label');
@@ -126,7 +133,7 @@ function draw(node, active, inherited = 0) {
       if (!event.detail || !screen.classList.contains('touch')) send('click', target);
     } : null;
   }
-  for (const child of node.children) draw(child, active, target);
+  for (const child of node.children) draw(child, active, parent, target, alpha * v.alpha);
 }
 
 function show({frame, timing, error, images: added, activeImages}) {
@@ -160,7 +167,22 @@ function show({frame, timing, error, images: added, activeImages}) {
     $('select').focus({preventScroll: true});
   } else {
     fit();
-    draw(frame.tree, active);
+    const modal = frame.dialog;
+    const wasOpen = !dialog.hidden;
+    main.inert = Boolean(modal);
+    dialog.hidden = shade.hidden = !modal;
+    if (modal) {
+      if (frame.underlay) draw(frame.underlay, active);
+      dialog.style.width = modal.width + 'px';
+      dialog.style.height = modal.height + 'px';
+      dialog.setAttribute('aria-label', modal.title || 'Dialog');
+      shade.onclick = () => send('outside', modal.handle);
+      draw(frame.tree, active, dialog);
+      if (!wasOpen) dialog.focus({preventScroll: true});
+    } else {
+      draw(frame.tree, active);
+      if (wasOpen) screen.focus({preventScroll: true});
+    }
   }
   for (const [handle, el] of controls) {
     if (!active.has(handle)) { el.remove(); controls.delete(handle); }
@@ -198,6 +220,7 @@ let pointer = null;
 for (const [type, action] of [['pointerdown', 0], ['pointerup', 1], ['pointermove', 2], ['pointercancel', 3]]) {
   screen.addEventListener(type, event => {
     if (!screen.classList.contains('touch') || !event.isPrimary) return;
+    if (event.target === shade) return;
     if (action === 0) {
       if (event.button !== 0 || event.target.matches('input, textarea')) return;
       pointer = event.pointerId;
@@ -205,9 +228,10 @@ for (const [type, action] of [['pointerdown', 0], ['pointerup', 1], ['pointermov
     }
     if (pointer !== event.pointerId) return;
     event.preventDefault();
-    const box = screen.getBoundingClientRect();
-    const x = (event.clientX - box.left) * width / box.width;
-    const y = (event.clientY - box.top) * height / box.height;
+    const box = (dialog.hidden ? screen : dialog).getBoundingClientRect();
+    const scale = width / screen.getBoundingClientRect().width;
+    const x = (event.clientX - box.left) * scale;
+    const y = (event.clientY - box.top) * scale;
     send('touch', action, x + ',' + y);
     if (action === 1 || action === 3) pointer = null;
   });
@@ -245,7 +269,7 @@ document.onkeydown = event => {
   if (!$('picker').hidden) return;
   if (event.target.matches('input, textarea, summary') || event.target.closest('button:not(#screen button)')) return;
   const label = ({Enter: '=', '*': 'x'})[event.key] || event.key;
-  const button = [...screen.querySelectorAll('button:enabled')].find(el => el.textContent === label);
+  const button = [...(dialog.hidden ? main : dialog).querySelectorAll('button:enabled')].find(el => el.textContent === label);
   if (button) { event.preventDefault(); button.click(); }
 };
 

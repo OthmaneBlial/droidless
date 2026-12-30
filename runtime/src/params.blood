@@ -3,22 +3,25 @@ namespace droidless
 const LAYOUT_PARAMS: str = "Landroid/view/ViewGroup$$LayoutParams;"
 const MARGIN_PARAMS: str = "Landroid/view/ViewGroup$$MarginLayoutParams;"
 
-fn Vm.window_token(vm: Vm, h: u64) -> u64 fails { Error } {
+fn Vm.root_view(vm: Vm, h: u64) -> u64 fails { Error } {
     let v = h
     for _ in 0..129 {
-        let p = vm.field(v, "parent")?
-        if p == 0 {
-            for d in vm.dialogs {
-                if vm.field(d,"content")? == v { return vm.field(d,"token")? }
-            }
-            for a in vm.activities {
-                if vm.field(a, "content")? == v { return vm.field(a, "token")? }
-            }
-            return 0
-        }
+        let p = vm.field(v,"parent")?
+        if p == 0 { return v }
         v = p
     }
-    fail problem("window token parent depth limit")
+    fail problem("view parent depth limit")
+}
+
+fn Vm.window_token(vm: Vm, h: u64) -> u64 fails { Error } {
+    let v = vm.root_view(h)?
+    for d in vm.dialogs {
+        if vm.field(d,"content")? == v { return vm.field(d,"token")? }
+    }
+    for a in vm.activities {
+        if vm.field(a,"content")? == v { return vm.field(a,"token")? }
+    }
+    0
 }
 
 fn param_key(index: u64) -> str {

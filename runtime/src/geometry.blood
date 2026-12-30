@@ -85,11 +85,22 @@ fn matrix_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { E
                 vm.set(h, axis, v)?
             }
         }
-        "preTranslate(FF)Z" | "postTranslate(FF)Z" => {
-            let x = fp(vm.field(h, "dx")?) + fp(b)
-            let y = fp(vm.field(h, "dy")?) + fp(reg(args, 2)?)
-            vm.set(h, "dx", float32(x).bits)?
-            vm.set(h, "dy", float32(y).bits)?
+        "preTranslate(FF)Z" | "postTranslate(FF)Z" |
+        "preConcat(Landroid/graphics/Matrix;)Z" | "postConcat(Landroid/graphics/Matrix;)Z" => {
+            // All supported Matrix constructors preserve the coordinate axes.
+            let translate = sig.contains("Translate")
+            if !translate && vm.get(b)?.ty != MATRIX { fail problem("expected Matrix") }
+            for n in 0..2 {
+                let s = if n == 0 { "sx" } else { "sy" }
+                let d = if n == 0 { "dx" } else { "dy" }
+                let scale = fp(vm.default_field(h,s,0x3f800000)?)
+                let offset = fp(vm.field(h,d)?)
+                let factor = if translate { 1.0f32 } else { fp(vm.default_field(b,s,0x3f800000)?) }
+                let delta = if translate { fp(reg(args,n+1)?) } else { fp(vm.field(b,d)?) }
+                let value = if sig.starts_with("pre") { offset+scale*delta } else { offset*factor+delta }
+                vm.set(h,s,float32(scale*factor).bits)?
+                vm.set(h,d,float32(value).bits)?
+            }
             return .Some(truth(true))
         }
         "mapRect(Landroid/graphics/RectF;)Z" => {
