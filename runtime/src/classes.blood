@@ -3,7 +3,8 @@ namespace droidless
 fn init_class(apk: Apk, mut vm: Vm, ty: str) fails { Error } {
     let .Some(loc) = apk.classes.lookup(ty) else { return }
     if vm.initialized.lookup(ty) is .Some(state) {
-        if state == 3 { fail thrown("NoClassDefFoundError", ty.clone()) }
+        if state > REF { fail caused(mut vm, "NoClassDefFoundError", ty, state)? }
+        if state == 3 { fail problem("failed class initialization for $ty") }
         return
     }
     if vm.init_depth >= 128 { fail problem("class initialization depth exceeded") }
@@ -32,10 +33,14 @@ fn init_class(apk: Apk, mut vm: Vm, ty: str) fails { Error } {
         err => {
             vm.init_depth -= 1
             vm.initialized.insert(ty.clone(), 3)
-            if !err.exception.is_empty() && !apk.is_a(err.exception, "Ljava/lang/Error;") {
-                fail thrown("ExceptionInInitializerError", "$ty: ${err.message}")
+            if err.exception.is_empty() { fail err }
+            if apk.is_a(err.exception, "Ljava/lang/Error;") {
+                remember_failure(mut vm, ty, err.guest)
+                fail err
             }
-            fail err
+            let wrapper = caused(mut vm, "ExceptionInInitializerError", ty, err.guest)?
+            remember_failure(mut vm, ty, wrapper.guest)
+            fail wrapper
         }
     }
     vm.init_depth -= 1
@@ -64,4 +69,17 @@ fn field_instruction(apk: Apk, mut vm: Vm, f: Field, s: Step) -> ResultWord fail
         vm.heap[id].fields.insert(move key, as_kind(f.ty, s.value.bits).bits)
     }
     ResultWord {}
+}
+
+fn remember_failure(mut vm: Vm, ty: str, exception: u64) {
+    vm.initialized.insert(ty.clone(), exception)
+    vm.roots.push(exception)
+}
+
+fn caused(mut vm: Vm, name: str, message: str, cause: u64) -> Error fails { Error } {
+    let err = thrown(name, message.clone())
+    err.guest = vm.alloc(err.exception)?
+    vm.set_text(err.guest, message.clone())?
+    vm.set(err.guest, "cause", cause)?
+    err
 }

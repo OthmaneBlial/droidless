@@ -1,0 +1,149 @@
+namespace droidless
+
+fn Vm.text(vm: Vm, h: u64) -> str fails { Error } {
+    if h == 0 { return "" }
+    let obj = vm.get(h)?
+    match obj.ty {
+        "Ljava/lang/Integer;" => std.text.show(obj.bits.to_i32())
+        "Ljava/lang/Long;" => std.text.show(obj.bits.to_i64())
+        "Ljava/lang/Double;" => java_double(std.f64.from_bits(obj.bits))
+        "Ljava/lang/Float;" => std.text.show(std.f32.from_bits(obj.bits.to_u32()))
+        "Ljava/lang/Boolean;" => if obj.bits == 0 { "false" } else { "true" }
+        _ => obj.text.clone()
+    }
+}
+
+fn object_text(apk: Apk, mut vm: Vm, h: u64) -> str fails { Error } {
+    if h == 0 { return "null" }
+    if apk.resolve(vm.get(h)?.ty, "toString()Ljava/lang/String;").is_some() {
+        let v = call(apk, mut vm, "", "toString()Ljava/lang/String;", [h])?
+        return vm.text(v.bits)?
+    }
+    vm.text(h)?
+}
+
+@overflow(wrap)
+fn string_hash(s: str) -> i32 {
+    let v = 0i32
+    for ch in std.utf16.utf8_to_utf16(s) { v = v * 31 + ch.to_i32() }
+    v
+}
+
+fn text_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let a = reg(args, 0) ?? 0
+    let b = reg(args, 1) ?? 0
+    let c = reg(args, 2) ?? 0
+    if sig == "<init>()V" || sig == "<init>(I)V" { return .Some(ResultWord {}) }
+    if sig == "<init>(Ljava/lang/String;)V" || sig == "<init>(Ljava/lang/CharSequence;)V" {
+        let text = vm.text(b)?
+        vm.set_text(a, move text)?
+        return .Some(ResultWord {})
+    }
+    if sig == "<init>([BII)V" || sig == "<init>([CII)V" {
+        let src = vm.get(b)?.items
+        let end = c + args[3]
+        if end > src.len() { fail thrown("StringIndexOutOfBoundsException", "buffer range") }
+        let text = ""
+        if sig == "<init>([BII)V" {
+            let bytes: Vec<u8> = []
+            for j in c..end { bytes.push(src[j].to_u8()) }
+            text = utf8(bytes)?
+        } else {
+            let chars: Vec<u16> = []
+            for j in c..end { chars.push(src[j].to_u16()) }
+            text = utf16(chars)?
+        }
+        vm.set_text(a, move text)?
+        return .Some(ResultWord {})
+    }
+    if sig == "valueOf(Ljava/lang/Object;)Ljava/lang/String;" {
+        let text = object_text(apk, mut vm, a)?
+        return .Some(single(vm.string(move text)?))
+    }
+    if sig == "valueOf(I)Ljava/lang/String;" || sig == "valueOf(J)Ljava/lang/String;" ||
+        sig == "valueOf(Z)Ljava/lang/String;" || sig == "valueOf(F)Ljava/lang/String;" ||
+        sig == "valueOf(C)Ljava/lang/String;" || sig == "valueOf(D)Ljava/lang/String;" {
+        let text = primitive_text(sig[8..9], args)?
+        return .Some(single(vm.string(move text)?))
+    }
+    if sig.starts_with("append(") && (sig.ends_with(")Ljava/lang/StringBuilder;") || sig.ends_with(")Ljava/lang/StringBuffer;")) {
+        let tail = match sig[7..sig.find(")") ?? 7] {
+            "Ljava/lang/Object;" | "Ljava/lang/String;" | "Ljava/lang/CharSequence;" => object_text(apk, mut vm, b)?
+            "C" | "I" | "J" | "D" | "F" | "Z" => primitive_text(sig[7..8], args[1..args.len()])?
+            _ => fail problem("unsupported API $owner->$sig")
+        }
+        let i = vm.id(a)?
+        if vm.heap[i].text.len() + tail.len() > MIB { fail problem("StringBuilder size limit") }
+        vm.heap[i].text.push(tail)
+        return .Some(single(a))
+    }
+    if a == 0 { return .None }
+    let text = vm.text(a)?
+    let result = match sig {
+        "toString()Ljava/lang/String;" => {
+            if owner == "Ljava/lang/String;" { return .Some(single(a)) }
+            text.clone()
+        }
+        "equals(Ljava/lang/Object;)Z" => return .Some(truth(b != 0 && vm.get(b)?.ty == owner && vm.get(b)?.text == text))
+        "equalsIgnoreCase(Ljava/lang/String;)Z" => return .Some(truth(b != 0 && std.text.ascii_lower_str(text) == std.text.ascii_lower_str(vm.text(b)?)))
+        "hashCode()I" => return .Some(integer(string_hash(text)))
+        "length()I" => return .Some(single(units(text)))
+        "isEmpty()Z" => return .Some(truth(text.is_empty()))
+        "trim()Ljava/lang/String;" => text.trim()
+        "intern()Ljava/lang/String;" => return .Some(single(vm.intern(text)?))
+        "toLowerCase()Ljava/lang/String;" | "toLowerCase(Ljava/util/Locale;)Ljava/lang/String;" => std.text.ascii_lower_str(text)
+        "toUpperCase()Ljava/lang/String;" | "toUpperCase(Ljava/util/Locale;)Ljava/lang/String;" => std.text.ascii_upper_str(text)
+        "contains(Ljava/lang/CharSequence;)Z" => return .Some(truth(text.contains(vm.get(b)?.text)))
+        "startsWith(Ljava/lang/String;)Z" => return .Some(truth(text.starts_with(vm.get(b)?.text)))
+        "endsWith(Ljava/lang/String;)Z" => return .Some(truth(text.ends_with(vm.get(b)?.text)))
+        "replace(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Ljava/lang/String;" => text.replace(vm.get(b)?.text, vm.get(c)?.text)
+        "charAt(I)C" => {
+            let chars = std.utf16.utf8_to_utf16(text)
+            if b >= chars.len() { fail thrown("StringIndexOutOfBoundsException", "${b.to_i32()}") }
+            return .Some(single(chars[b].to_u64()))
+        }
+        "indexOf(I)I" | "lastIndexOf(I)I" => {
+            let chars = std.utf16.utf8_to_utf16(text)
+            let idx = -1i32
+            for i in 0..chars.len() {
+                if chars[i].to_u64() == b {
+                    idx = i.to_i32()
+                    if sig == "indexOf(I)I" { break }
+                }
+            }
+            return .Some(integer(idx))
+        }
+        "substring(I)Ljava/lang/String;" | "substring(II)Ljava/lang/String;" | "subSequence(II)Ljava/lang/CharSequence;" => {
+            let chars = std.utf16.utf8_to_utf16(text)
+            let end = if args.len() == 2 { chars.len() } else { c }
+            if b > end || end > chars.len() { fail thrown("StringIndexOutOfBoundsException", "range $b..$end") }
+            utf16(chars[b..end])?
+        }
+        "toCharArray()[C" => {
+            let chars = std.utf16.utf8_to_utf16(text)
+            let ar = vm.array("[C", chars.len().to_i32())?
+            let index = vm.id(ar)?
+            for i in 0..chars.len() { vm.heap[index].items[i] = chars[i].to_u64() }
+            return .Some(single(ar))
+        }
+        "compareTo(Ljava/lang/String;)I" | "compareTo(Ljava/lang/Object;)I" => {
+            let other = vm.get(b)?.text
+            return .Some(integer(if other == text { 0 } else if text < other { -1 } else { 1 }))
+        }
+        "setLength(I)V" => {
+            if b > MIB { fail thrown("StringIndexOutOfBoundsException", "invalid builder length") }
+            let chars = std.utf16.utf8_to_utf16(text)
+            if b < chars.len() { chars.truncate(b) }
+            chars.reserve(b - chars.len())
+            while chars.len() < b { chars.push(0) }
+            vm.set_text(a, utf16(chars)?)?
+            return .Some(ResultWord {})
+        }
+        _ => return .None
+    }
+    vm_reply(mut vm, move result)?
+}
+
+fn vm_reply(mut vm: Vm, move text: str) -> Option<ResultWord> fails { Error } {
+    .Some(single(vm.string(move text)?))
+}

@@ -1,0 +1,157 @@
+namespace droidless
+
+fn java_double(x: f64) -> str {
+    if x.is_nan() { return "NaN" }
+    if !x.is_finite() { return if x < 0.0 { "-Infinity" } else { "Infinity" } }
+    let raw = std.text.show(x)
+    let parts = raw.split("e")
+    let text = raw.clone()
+    if parts.len() == 2 {
+        let exponent = std.num.parse_i64(parts[1]) ?? 0
+        let sign = if raw.starts_with("-") { "-" } else { "" }
+        let digits = parts[0].replace("-", "").replace(".", "")
+        let pos = 1 + exponent
+        text = sign.clone()
+        if pos <= 0 {
+            text.push("0.")
+            for _ in 0..(-pos).to_u64() { text.push("0") }
+            text.push(digits)
+        } else if pos.to_u64() >= digits.len() {
+            text.push(digits)
+            for _ in digits.len()..pos.to_u64() { text.push("0") }
+        } else {
+            text.push(digits[0..pos.to_u64()])
+            text.push(".")
+            text.push(digits[pos.to_u64()..digits.len()])
+        }
+    }
+    if !text.contains(".") { text.push(".0") }
+    text
+}
+
+fn int_parse(vm: Vm, h: u64, small: bool) -> i64 fails { Error } {
+    if h == 0 { fail thrown("NumberFormatException", "null") }
+    let text = vm.get(h)?.text
+    let n = std.num.parse_i64(text) ?? fail thrown("NumberFormatException", "invalid integer $text")
+    if small && n.to_i32().to_i64() != n { fail thrown("NumberFormatException", "integer overflow") }
+    n
+}
+
+fn float_parse(vm: Vm, h: u64) -> f64 fails { Error } {
+    let text = vm.get(h)?.text.trim()
+    if text == "NaN" { return std.f64.from_bits(0x7ff8000000000000) }
+    if text == "Infinity" || text == "+Infinity" { return std.f64.from_bits(0x7ff0000000000000) }
+    if text == "-Infinity" { return std.f64.from_bits(0xfff0000000000000) }
+    let n = text.len()
+    let suffix = text.ends_with("d") || text.ends_with("f") || text.ends_with("D") || text.ends_with("F")
+    let end = if suffix { n - 1 } else { n }
+    std.num.parse_f64(text[0..end]) ?? fail thrown("NumberFormatException", "invalid double $text")
+}
+
+fn boxed(mut vm: Vm, ty: str, bits: u64) -> u64 fails { Error } {
+    let h = vm.alloc(ty)?
+    let i = vm.id(h)?
+    vm.heap[i].bits = bits
+    h
+}
+
+fn number_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let a = reg(args, 0) ?? 0
+    match sig {
+        "parseInt(Ljava/lang/String;)I" => return .Some(integer(int_parse(vm, a, true)?.to_i32()))
+        "parseLong(Ljava/lang/String;)J" => return .Some(wide(int_parse(vm, a, false)?.to_u64()))
+        "parseDouble(Ljava/lang/String;)D" => return .Some(float64(float_parse(vm, a)?))
+        "parseFloat(Ljava/lang/String;)F" => return .Some(float32(float_parse(vm, a)?.to_f32()))
+        "isNaN(D)Z" => return .Some(truth(std.f64.from_bits(pair(args, 0)?).is_nan()))
+        "isInfinite(D)Z" => {
+            let f = std.f64.from_bits(pair(args, 0)?)
+            return .Some(truth(!f.is_finite() && !f.is_nan()))
+        }
+        "valueOf(D)Ljava/lang/Double;" | "valueOf(J)Ljava/lang/Long;" =>
+            return .Some(single(boxed(mut vm, owner, pair(args, 0)?)?))
+        "valueOf(I)Ljava/lang/Integer;" | "valueOf(Z)Ljava/lang/Boolean;" | "valueOf(F)Ljava/lang/Float;" =>
+            return .Some(single(boxed(mut vm, owner, a)?))
+        "valueOf(Ljava/lang/String;)Ljava/lang/Integer;" | "valueOf(Ljava/lang/String;)Ljava/lang/Long;" => {
+            let v = int_parse(vm, a, owner == "Ljava/lang/Integer;")?
+            return .Some(single(boxed(mut vm, owner, v.to_u64())?))
+        }
+        "valueOf(Ljava/lang/String;)Ljava/lang/Double;" | "valueOf(Ljava/lang/String;)Ljava/lang/Float;" => {
+            let f = float_parse(vm, a)?
+            let v = if owner == "Ljava/lang/Float;" { f.to_f32().to_bits().to_u64() } else { f.to_bits() }
+            return .Some(single(boxed(mut vm, owner, v)?))
+        }
+        "<init>(I)V" | "<init>(Z)V" | "<init>(F)V" | "<init>(D)V" | "<init>(J)V" => {
+            let id = vm.id(a)?
+            vm.heap[id].bits = if args.len() == 3 { pair(args, 1)? } else { args[1] }
+            return .Some(ResultWord {})
+        }
+        "toString(I)Ljava/lang/String;" | "toString(J)Ljava/lang/String;" | "toString(D)Ljava/lang/String;" |
+        "toString(F)Ljava/lang/String;" | "toString(Z)Ljava/lang/String;" => {
+            let text = primitive_text(sig[9..10], args)?
+            return .Some(single(vm.string(move text)?))
+        }
+        "booleanValue()Z" => return .Some(truth(vm.get(a)?.bits != 0))
+        "intValue()I" | "shortValue()S" | "byteValue()B" | "longValue()J" | "doubleValue()D" | "floatValue()F" => {
+            let x = vm.get(a)?.bits
+            let d = match owner {
+                "Ljava/lang/Double;" => std.f64.from_bits(x)
+                "Ljava/lang/Float;" => std.f32.from_bits(x.to_u32()).to_f64()
+                "Ljava/lang/Long;" => x.to_i64().to_f64()
+                _ => x.to_i32().to_f64()
+            }
+            let n = if owner == "Ljava/lang/Long;" { x.to_i64() } else { d.to_i64() }
+            return .Some(match sig {
+                "longValue()J" => wide(n.to_u64())
+                "doubleValue()D" => float64(d)
+                "floatValue()F" => float32(d.to_f32())
+                "shortValue()S" => integer(n.to_i16().to_i32())
+                "byteValue()B" => integer(n.to_i8().to_i32())
+                _ => integer(if owner == "Ljava/lang/Long;" { n.to_i32() } else { d.to_i32() })
+            })
+        }
+        _ => {}
+    }
+    .None
+}
+
+fn math_api(sig: str, args: [u64]) -> ResultWord fails { Error } {
+    if sig == "max(II)I" { return integer(std.num.max(int_at(args, 0)?, int_at(args, 1)?)) }
+    if sig == "min(II)I" { return integer(std.num.min(int_at(args, 0)?, int_at(args, 1)?)) }
+    if sig == "abs(I)I" {
+        let v = int_at(args, 0)?
+        return integer(if v < 0 { int_op(1, 0, v)? } else { v })
+    }
+    if sig == "round(F)I" { return integer((std.f32.from_bits(args[0].to_u32()) + 0.5).floor().to_i32()) }
+    let x = if args.len() >= 2 { std.f64.from_bits(pair(args, 0)?) } else { 0.0f64 }
+    let y = if args.len() >= 4 { std.f64.from_bits(pair(args, 2)?) } else { 0.0f64 }
+    float64(match sig {
+        "sqrt(D)D" => x.sqrt()
+        "cbrt(D)D" => x.cbrt()
+        "pow(DD)D" => x.pow(y)
+        "abs(D)D" => x.abs()
+        "sin(D)D" => x.sin()
+        "cos(D)D" => x.cos()
+        "tan(D)D" => x.tan()
+        "log(D)D" => x.ln()
+        "log10(D)D" => x.log10()
+        "exp(D)D" => x.exp()
+        "floor(D)D" => x.floor()
+        "ceil(D)D" => x.ceil()
+        "toRadians(D)D" => x * 0.017453292519943295
+        "toDegrees(D)D" => x * 57.29577951308232
+        "max(DD)D" => if x > y { x } else { y }
+        "min(DD)D" => if x < y { x } else { y }
+        _ => fail problem("unsupported API Ljava/lang/Math;->$sig")
+    })
+}
+
+fn primitive_text(ty: str, args: [u64]) -> str fails { Error } {
+    match ty {
+        "Z" => if reg(args, 0)? == 0 { "false" } else { "true" }
+        "J" => std.text.show(pair(args, 0)?.to_i64())
+        "D" => java_double(std.f64.from_bits(pair(args, 0)?))
+        "F" => std.text.show(std.f32.from_bits(int_at(args, 0)?.to_u32()))
+        "C" => utf16([reg(args, 0)?.to_u16()])?
+        _ => std.text.show(int_at(args, 0)?)
+    }
+}

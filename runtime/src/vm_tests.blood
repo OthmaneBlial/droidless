@@ -15,12 +15,16 @@ test "compiled Java loop, wide calls, exception unwind and inherited dispatch" {
             assert call(apk, mut vm, name, "inheritedTypes()I", [])?.bits == 18
             assert call(apk, mut vm, name, "caught()I", [])?.bits == 7
             assert call(apk, mut vm, name, "finallyFault()I", [])?.bits == 1
-            for i in 0..9 {
-                let targets: [u64; 9] = [1, 1, 3, 4, 4, 2, 2, 2, 5]
+            for i in 0..17 {
+                let targets: [u64; 17] = [1, 1, 3, 4, 4, 2, 2, 2, 5, 6, 6, 7, 7, 8, 2, 6, 6]
                 assert call(apk, mut vm, name, "faults(I)I", [i])?.bits == targets[i]
             }
-            assert call(apk, mut vm, name, "faults(I)I", [13])?.bits == 8
-            assert call(apk, mut vm, name, "faults(I)I", [14])?.bits == 2
+            assert call(apk, mut vm, "Lorg/droidless/counter/FrameContract;", "contract()I", [])?.bits == 1
+            for sig in ["failedInit()I", "failedInitError()I"] {
+                assert call(apk, mut vm, name, sig, [])?.bits == 1
+                vm.collect()
+                assert call(apk, mut vm, name, sig, [])?.bits == 2
+            }
             assert vm.frames.is_empty()
         } catch { e => {
             std.sys.Stdio.eprintln(e.message)
@@ -43,4 +47,10 @@ test "collection keeps reachable objects and never revives dead handles" {
     vm.collect()
     assert vm.heap.is_empty()
     assert vm.string("fresh")? != unused && (try vm.id(root)).is_err()
+}
+
+test "Double text keeps the reference host's decimal notation" {
+    assert java_double(12.0) == "12.0"
+    assert java_double(-3.125) == "-3.125"
+    assert java_double(0.0000001) == "0.0000001"
 }
