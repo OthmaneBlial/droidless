@@ -29,7 +29,7 @@ fn desired(vm: Vm, h: u64, depth: u64) -> Rect fails { Error } {
         height = match v.kind {
             "NumberPicker" | "SeekBar" | "Button" | "EditText" | "CheckBox" | "RadioButton" | "Switch" => std.num.max(40.0, font + 20.0)
             "ImageView" | "ImageButton" => 80.0
-            "TextView" | "CheckedTextView" => font + 16.0
+            "TextView" | "CheckedTextView" => wrapped_height(vm,h,v,font)?
             _ => 0.0
         }
     }

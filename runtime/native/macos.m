@@ -459,6 +459,7 @@ void dl_view(void *opaque, const NativeView *node) {
         field.tag = (NSInteger)node->handle;
         field.enabled = node->enabled != 0;
         field.editable = node->editable != 0;
+        if (!field.editable) field.lineBreakMode = NSLineBreakByWordWrapping;
         field.selectable = node->editable != 0;
         field.font = viewFont(node);
         field.textColor = color(node->foreground);

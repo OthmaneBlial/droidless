@@ -52,6 +52,18 @@ priv fn text_lines(chars: [u16], capacity: u64, single_line: bool) -> Vec<u64> {
     offsets
 }
 
+fn wrapped_height(vm: Vm, h: u64, v: View, font: f64) -> f64 fails { Error } {
+    let count = 1u64
+    if v.height == -2.0 && vm.field(h,"singleLine")? == 0 && (v.width > 0.0 || v.text.contains("\n")) {
+        let w = positive(v.width-v.padding[0]-v.padding[2])
+        let capacity = if v.width < 0.0 { MIB } else { std.num.max(1u64,(w/(font*0.6)).to_u64()) }
+        let chars = std.utf16.utf8_to_utf16(v.text)
+        let lines = text_lines(chars.view_of(),capacity,false)
+        count = std.num.max(vm.field(h,"minLines")?,std.num.min(lines.len()-1,vm.default_field(h,"maxLines",0x7fffffff)?))
+    }
+    font + 16.0 + (std.num.max(count,1u64)-1).to_f64()*font*1.2
+}
+
 priv fn ellipsis(mut vm: Vm, layout: u64, mut chars: [u16], start: u64, end: u64, mode: u64, capacity: u64, hidden: bool) fails { Error } {
     let offsets: Vec<u64> = []
     for i in start..end {
@@ -122,4 +134,13 @@ fn text_layout_api(vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { 
         _ => return .None
     }
     .Some(single(value))
+}
+
+test "fixed width captions reserve room for wrapped words unless single line" {
+    let vm = Vm {}
+    let h = vm.alloc("Landroid/widget/TextView;")?
+    let v = View { kind: "TextView", text: "Shutter speed without filter", width: 130.0, height: -2.0 }
+    assert wrapped_height(vm,h,v,19.0)? > 80.0
+    vm.set(h,"singleLine",1)?
+    assert wrapped_height(vm,h,v,19.0)? == 35.0
 }
