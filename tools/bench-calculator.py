@@ -32,7 +32,7 @@ binary = target / "release/droidless"
 def sample(backend, case):
     p = subprocess.run(["/usr/bin/time", "-l", binary, "run", "--backend", backend,
                         "--ephemeral", "--size", cases["size"], apk],
-                       env=dict(os.environ, DROIDLESS_KEYS=case["keys"]),
+                       env=dict(os.environ, DROIDLESS_BACKGROUND="1", DROIDLESS_KEYS=case["keys"]),
                        capture_output=True, text=True, timeout=30)
     if p.returncode:
         raise SystemExit(p.stderr)

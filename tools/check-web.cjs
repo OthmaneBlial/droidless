@@ -109,6 +109,6 @@ async function check(browser) {
 }
 
 (async () => {
-  const browser = await chromium.launch({channel: 'chrome', headless: false});
+  const browser = await chromium.launch({channel: 'chrome', headless: !process.env.DROIDLESS_SHOW_BROWSER});
   try { await check(browser); } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

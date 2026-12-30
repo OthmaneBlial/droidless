@@ -210,7 +210,8 @@ static NSColor *color(uint32_t argb) {
 
 void *dl_open(const char *title, float width, float height, void *context, Callback callback, uint64_t uptime) {
     [NSApplication sharedApplication];
-    [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+    const BOOL background = getenv("DROIDLESS_BACKGROUND") != NULL;
+    [NSApp setActivationPolicy:background ? NSApplicationActivationPolicyAccessory : NSApplicationActivationPolicyRegular];
     NSMenu *menu = [NSMenu new];
     NSMenuItem *appItem = [NSMenuItem new];
     [menu addItem:appItem];
@@ -252,8 +253,14 @@ void *dl_open(const char *title, float width, float height, void *context, Callb
     host.window.delegate = host;
     host.window.contentView = [[DroidlessSurface alloc] initWithFrame:NSMakeRect(0,0,width,height)];
     [host.window center];
-    [host.window makeKeyAndOrderFront:nil];
-    [NSApp activateIgnoringOtherApps:YES];
+    if (background) {
+        host.window.alphaValue = 0;
+        host.window.ignoresMouseEvents = YES;
+        [host.window orderBack:nil];
+    } else {
+        [host.window makeKeyAndOrderFront:nil];
+        [NSApp activateIgnoringOtherApps:YES];
+    }
     [NSApp finishLaunching];
     if (getenv("DROIDLESS_NATIVE_TRACE")) fprintf(stderr, "native window %ld visible=%d frame=%s\n", (long)host.window.windowNumber, host.window.visible, NSStringFromRect(host.window.frame).UTF8String);
     return (__bridge_retained void *)host;
@@ -298,6 +305,10 @@ void *dl_dialog(void *opaque, size_t handle, float width, float height) {
         NSRect parent = owner.window.frame;
         [host.window setFrameOrigin:NSMakePoint(NSMidX(parent)-host.window.frame.size.width/2,
             NSMidY(parent)-host.window.frame.size.height/2)];
+        if (getenv("DROIDLESS_BACKGROUND")) {
+            host.window.alphaValue = 0;
+            host.window.ignoresMouseEvents = YES;
+        }
         [owner.window addChildWindow:host.window ordered:NSWindowAbove];
         owner.dialogs[key] = host;
     }
@@ -322,7 +333,7 @@ void dl_dialog_end_frame(void *opaque) {
         [owner.dialogs removeObjectForKey:key];
     }
     NSWindow *window = (owner.activeDialog ?: owner).window;
-    if (NSApp.isActive && !window.isKeyWindow) [window makeKeyAndOrderFront:nil];
+    if (!getenv("DROIDLESS_BACKGROUND") && NSApp.isActive && !window.isKeyWindow) [window makeKeyAndOrderFront:nil];
     owner.drawing = NO;
     for (DroidlessHost *host in owner.dialogs.allValues) host.drawing = NO;
 }
@@ -482,6 +493,7 @@ void dl_menu_item(void *opaque, size_t handle, const char *title, uint32_t enabl
 int dl_choose_directory(void *opaque, char **path) {
     DroidlessHost *host = (__bridge DroidlessHost *)opaque;
     *path = NULL;
+    if (getenv("DROIDLESS_BACKGROUND")) return 0;
     [host.window makeKeyAndOrderFront:nil];
     NSOpenPanel *panel = [NSOpenPanel openPanel];
     panel.title = @"Choose a folder";

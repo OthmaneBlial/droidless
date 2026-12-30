@@ -30,7 +30,7 @@ def replay(path, actions, *, trace=None, size="390x720", data=None):
     if trace:
         cmd.append("--trace-bytecode")
     proc = subprocess.run(cmd, capture_output=True, timeout=60, env=dict(
-        os.environ, DYLD_INSERT_LIBRARIES=str(driver), DROIDLESS_ACTIONS=json.dumps(actions)))
+        os.environ, DROIDLESS_BACKGROUND="1", DYLD_INSERT_LIBRARIES=str(driver), DROIDLESS_ACTIONS=json.dumps(actions)))
     if proc.returncode or proc.stdout.count(b"PASS ") != sum("expect" in action for action in actions):
         raise SystemExit(f"{path.name} failed: {proc.stdout!r} {proc.stderr[-1800:]!r}")
     if trace and hashlib.sha256(proc.stderr).hexdigest() != trace:
