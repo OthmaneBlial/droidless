@@ -19,7 +19,7 @@ fn describe(err: Error) -> str {
 fn render(app: Apk, vm: Vm) -> str fails { Error } {
     let activity = if vm.activities.is_empty() { "" } else { vm.get(vm.foreground()?)?.ty.clone() }
     let tree = snapshot(vm)?
-    "{\"package\":${std.json.encode(app.manifest.package)},\"label\":${std.json.encode(app.manifest.label)},\"activity\":${std.json.encode(activity)},\"instructions\":${vm.instructions},\"trace\":${std.json.encode(vm.trace)},\"tree\":$tree}"
+    "{\"package\":${std.json.encode(app.manifest.package)},\"label\":${std.json.encode(app.manifest.label)},\"activity\":${std.json.encode(activity)},\"instructions\":${vm.instructions},\"now\":${vm.now},\"wake\":${next_wake(vm)},\"trace\":${std.json.encode(vm.trace)},\"tree\":$tree}"
 }
 
 fn fault_json(err: Error) -> str { "{\"error\":${std.json.encode(describe(err))}}" }
@@ -43,11 +43,19 @@ fn request(mut s: Session, op: str, id: u64, text: str) fails { Error } {
     s.vm.trace = ""
     if op == "start" {
         if s.vm.application != 0 { fail problem("Activity already started") }
+        s.vm.epoch = std.num.min(id, 0x7fffffffffffffff)
         launch(app, mut s.vm)?
     } else {
         event(app, mut s.vm, op, id, text)?
     }
     s.reply = render(app, s.vm)?
+}
+
+@export("droidless_time")
+pub fn sync_time(handle: u64, elapsed: u64) -> bool {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return false }
+    s.vm.now = std.num.max(s.vm.now, std.num.min(elapsed, 0x7fffffffffffffff))
+    !std.hot.try_box_put(handle, move s).is_some()
 }
 
 @export("droidless_event")

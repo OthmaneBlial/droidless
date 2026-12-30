@@ -1,6 +1,12 @@
 namespace droidless
 
 fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> ResultWord fails { Error } {
+    if owner == MESSAGE && s.op >= 0x52 && s.op < 0x60 &&
+        (f.key == "what:I" || f.key == "arg1:I" || f.key == "arg2:I" || f.key == "obj:Ljava/lang/Object;") {
+        if s.op < 0x59 { return single(vm.field(s.obj, f.name)?) }
+        vm.set(s.obj, f.name, s.value.bits)?
+        return ResultWord {}
+    }
     if f.key == "TYPE:Ljava/lang/Class;" && !wrapper_type(owner).is_empty() {
         if s.op != 0x62 { fail thrown("IllegalAccessError", f.key.clone()) }
         return single(vm.class_object(wrapper_type(owner))?)
@@ -26,7 +32,38 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     if owner.starts_with("Ljava/util/") || owner.starts_with("Ldroidless/runtime/") {
         if collections(apk, mut vm, owner, sig, args)? is .Some(v) { return v }
     }
-    if owner == "Ljava/lang/Thread;" && sig == "holdsLock(Ljava/lang/Object;)Z" { return truth(vm.get(a)?.monitor > 0) }
+    if owner == THREAD || owner == "Ljava/lang/ThreadLocal;" || owner == "Ljava/lang/ThreadGroup;" {
+        if thread_api(apk, mut vm, owner, sig, args)? is .Some(v) { return v }
+    }
+    if owner == HANDLER {
+        if handler_api(apk, mut vm, sig, args)? is .Some(v) { return v }
+    }
+    if owner == MESSAGE {
+        if message_api(mut vm, sig, args)? is .Some(v) { return v }
+    }
+    if owner == LOOPER {
+        if looper_api(mut vm, sig, args)? is .Some(v) { return v }
+    }
+    if owner == "Landroid/os/SystemClock;" && (sig == "uptimeMillis()J" || sig == "elapsedRealtime()J") { return wide(vm.now) }
+    if owner == "Ljava/lang/System;" {
+        if sig == "nanoTime()J" { return wide((vm.now % 18000000000000) * 1000000) }
+        if sig == "currentTimeMillis()J" { return wide(vm.epoch + vm.now) }
+        if sig == "identityHashCode(Ljava/lang/Object;)I" { return integer(a.to_i32()) }
+    }
+    if owner == "Landroid/util/Log;" {
+        match sig {
+            "d(Ljava/lang/String;Ljava/lang/String;)I" | "e(Ljava/lang/String;Ljava/lang/String;)I" |
+            "v(Ljava/lang/String;Ljava/lang/String;)I" | "w(Ljava/lang/String;Ljava/lang/String;)I" |
+            "i(Ljava/lang/String;Ljava/lang/String;)I" | "e(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I" |
+            "w(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I" => {
+                let line = "${vm.text(a)?}: ${vm.text(args[1])?}"
+                if vm.trace_framework { vm.trace.push("log $line\n") }
+                return integer(line.len().to_i32())
+            }
+            "isLoggable(Ljava/lang/String;I)Z" => return truth(args[1] >= 4)
+            _ => {}
+        }
+    }
     if owner.starts_with("Landroid/") {
         if android_call(apk, mut vm, owner, sig, args)? is .Some(v) { return v }
     }

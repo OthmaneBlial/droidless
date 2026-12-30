@@ -99,7 +99,7 @@ fn options(args: [str], mut vm: Vm) -> Options fails { Error } {
                     fail problem("viewport dimensions must be 128..4096")
                 }
             }
-            "--click" | "--input" | "--input-at" | "--back" | "--focus-at" => {
+            "--advance-ms" | "--click" | "--input" | "--input-at" | "--back" | "--focus-at" => {
                 let item = Action { op: arg.clone() }
                 if arg == "--input-at" || arg == "--focus-at" {
                     item.id = std.num.parse_u64(operand(args, mut i)?.to_owned()) ?? fail problem("expected editor index")
@@ -123,7 +123,7 @@ extern service Screen {
     fn show(handle: u64, width: u32, height: u32) -> i32 = "droidless_window"
 }
 
-fn cli(args: [str], mut vm: Vm) -> str needs { std.sys.Fs, Screen } fails { Error } {
+fn cli(args: [str], mut vm: Vm) -> str needs { std.sys.Fs, std.sys.Clock, Screen } fails { Error } {
     let opts = options(args, mut vm)?
     let bytes = std.sys.Fs.read_regular_bounded(opts.file, MAX_APK) ?? fail problem("cannot read ${opts.file} (256 MiB limit)")
     let app = load_apk(bytes)?
@@ -132,6 +132,7 @@ fn cli(args: [str], mut vm: Vm) -> str needs { std.sys.Fs, Screen } fails { Erro
         return invoke_static(app, args)?
     }
     if opts.command != "run" { return inspect(app, opts.command)? }
+    vm.epoch = (std.sys.Clock.wall().ns / 1000000).to_u64()
     launch(app, mut vm)?
     for a in opts.actions { event(app, mut vm, a.op, a.id, a.text)? }
     if !opts.headless {

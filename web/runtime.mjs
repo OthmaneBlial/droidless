@@ -35,6 +35,9 @@ export function runtime(instance) {
 
   return {
     close,
+    clock(elapsed) {
+      if (!api.droidless_time(handle, BigInt(Math.floor(elapsed)))) throw Error('Clock update failed.');
+    },
     open(bytes, width, height, trace = false) {
       close();
       handle = buffer(bytes, (ptr, n) => api.droidless_open(ptr, n, width, height, +trace));

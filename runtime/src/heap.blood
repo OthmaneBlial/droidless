@@ -9,6 +9,7 @@ struct Object {
     fields: Map<str, u64> = Map.new<str, u64>()
     items: Vec<u64> = []
     monitor: u64 = 0
+    locker: u64 = 0
 }
 
 struct Frame {
@@ -22,6 +23,12 @@ struct Frame {
 }
 
 struct Vm {
+    now: u64 = 0
+    epoch: u64 = 0
+    thread: u64 = 0
+    main_thread: u64 = 0
+    jobs: Vec<Job> = []
+    waiting: Wait = Wait {}
     views: Vec<View> = []
     activities: Vec<u64> = []
     application: u64 = 0
@@ -123,6 +130,15 @@ fn Vm.mark(vm: Vm, mut marked: [bool], mut work: Vec<u64>, h: u64) {
     }
 }
 
+fn Vm.mark_frames(vm: Vm, mut marked: [bool], mut work: Vec<u64>, frames: [Frame]) {
+    for f in frames {
+        for h in f.regs { vm.mark(mut marked, mut work, h) }
+        for h in f.locks { vm.mark(mut marked, mut work, h) }
+        vm.mark(mut marked, mut work, f.caught)
+        if f.result.size == 1 { vm.mark(mut marked, mut work, f.result.bits) }
+    }
+}
+
 // Collect at host transaction boundaries. Guest references stay stable when
 // the live array is compacted and retired handles are never issued again.
 fn Vm.collect(mut vm: Vm) {
@@ -134,12 +150,13 @@ fn Vm.collect(mut vm: Vm) {
     for h in vm.statics.values_view() { vm.mark(mut marked, mut work, h) }
     for h in vm.interned.values_view() { vm.mark(mut marked, mut work, h) }
     for h in vm.classes.values_view() { vm.mark(mut marked, mut work, h) }
-    for f in vm.frames {
-        for h in f.regs { vm.mark(mut marked, mut work, h) }
-        for h in f.locks { vm.mark(mut marked, mut work, h) }
-        vm.mark(mut marked, mut work, f.caught)
-        if f.result.size == 1 { vm.mark(mut marked, mut work, f.result.bits) }
+    for job in vm.jobs {
+        vm.mark(mut marked, mut work, job.thread)
+        vm.mark(mut marked, mut work, job.message)
+        vm.mark(mut marked, mut work, job.wait.object)
+        vm.mark_frames(mut marked, mut work, job.frames.view_of())
     }
+    vm.mark_frames(mut marked, mut work, vm.frames.view_of())
     while !work.is_empty() {
         let i = work.pop() ?? 0
         for h in vm.heap[i].fields.values_view() { vm.mark(mut marked, mut work, h) }

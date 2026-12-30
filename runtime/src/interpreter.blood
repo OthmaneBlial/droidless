@@ -59,6 +59,8 @@ fn process(apk: Apk, mut vm: Vm, i: u64) -> Option<ResultWord> fails { Error } {
     } else if op == 0x1d || op == 0x1e {
         let obj = vm.id(s.obj)?
         if op == 0x1d {
+            if vm.heap[obj].monitor > 0 && vm.heap[obj].locker != vm.thread { fail block(mut vm, "monitor", s.obj, 0) }
+            vm.heap[obj].locker = vm.thread
             vm.frames[i].locks.push(s.obj)
             vm.heap[obj].monitor += 1
         } else {
@@ -168,7 +170,14 @@ fn execute(apk: Apk, mut vm: Vm, base: u64) -> ResultWord fails { Error } {
                     vm.frames[i - 1].result = v
                 }
             }
-            .Err(err) => unwind(apk, mut vm, base, err.clone())?
+            .Err(err) => {
+                if !vm.waiting.reason.is_empty() {
+                    if base == 0 { fail err }
+                    vm.waiting = Wait {}
+                    fail problem("unsupported suspension in nested framework callback")
+                }
+                unwind(apk, mut vm, base, err.clone())?
+            }
         }
     }
     fail problem("missing DEX return")

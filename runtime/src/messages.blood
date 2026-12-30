@@ -1,0 +1,117 @@
+namespace droidless
+
+fn message(mut vm: Vm, args: [u64]) -> u64 fails { Error } {
+    let h = vm.alloc(MESSAGE)?
+    if args.len() > 0 { vm.set(h, "target", args[0])? }
+    if args.len() > 1 { vm.set(h, "what", args[1])? }
+    if args.len() >= 4 {
+        vm.set(h, "arg1", args[2])?
+        vm.set(h, "arg2", args[3])?
+    }
+    if args.len() == 3 || args.len() == 5 { vm.set(h, "obj", args[args.len()-1])? }
+    h
+}
+
+fn schedule(mut vm: Vm, handler: u64, h: u64, due: u64) -> bool fails { Error } {
+    let l = vm.field(handler, "looper")?
+    if vm.field(l, "quit")? != 0 { return false }
+    if vm.field(h, "queued")? != 0 { fail thrown("IllegalStateException", "message already in use") }
+    let thread = vm.field(l, "thread")?
+    enqueue(mut vm, Job { thread, message: h, due })?
+    vm.set(h, "target", handler)?
+    vm.set(h, "when", due)?
+    vm.set(h, "queued", 1)?
+    true
+}
+
+fn message_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let a = reg(args, 0) ?? 0
+    match sig {
+        "obtain()Landroid/os/Message;" | "obtain(Landroid/os/Handler;)Landroid/os/Message;" |
+        "obtain(Landroid/os/Handler;I)Landroid/os/Message;" | "obtain(Landroid/os/Handler;ILjava/lang/Object;)Landroid/os/Message;" |
+        "obtain(Landroid/os/Handler;III)Landroid/os/Message;" | "obtain(Landroid/os/Handler;IIILjava/lang/Object;)Landroid/os/Message;" =>
+            return .Some(single(message(mut vm, args)?))
+        "<init>()V" => {}
+        "getTarget()Landroid/os/Handler;" => return .Some(single(vm.field(a, "target")?))
+        "getCallback()Ljava/lang/Runnable;" => return .Some(single(vm.field(a, "callback")?))
+        "getWhen()J" => return .Some(wide(vm.field(a, "when")?))
+        "setTarget(Landroid/os/Handler;)V" => vm.set(a, "target", args[1])?
+        "sendToTarget()V" => {
+            let handler = vm.field(a, "target")?
+            let now = vm.now
+            let _ = schedule(mut vm, handler, a, now)?
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+fn handle_message(apk: Apk, mut vm: Vm, handler: u64, h: u64) fails { Error } {
+    let runnable = vm.field(h, "callback")?
+    if runnable != 0 {
+        let _ = call(apk, mut vm, "", "run()V", [runnable])?
+        return
+    }
+    let cb = vm.field(handler, "callback")?
+    if cb != 0 && call(apk, mut vm, "", "handleMessage(Landroid/os/Message;)Z", [cb, h])?.bits != 0 { return }
+    let _ = call(apk, mut vm, "", "handleMessage(Landroid/os/Message;)V", [handler, h])?
+}
+
+fn handler_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    vm.prepare_main()?
+    let a = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    let now = vm.now
+    match sig {
+        "<init>()V" | "<init>(Landroid/os/Handler$$Callback;)V" | "<init>(Landroid/os/Looper;)V" |
+        "<init>(Landroid/os/Looper;Landroid/os/Handler$$Callback;)V" => {
+            let l = if sig.contains("Looper;") { b } else { vm.field(vm.thread, "looper")? }
+            if l == 0 { fail thrown("RuntimeException", "no Looper on this thread") }
+            vm.set(a, "looper", l)?
+            if sig.contains("Callback;") { vm.set(a, "callback", args[args.len()-1])? }
+        }
+        "getLooper()Landroid/os/Looper;" => return .Some(single(vm.field(a, "looper")?))
+        "obtainMessage()Landroid/os/Message;" | "obtainMessage(I)Landroid/os/Message;" |
+        "obtainMessage(III)Landroid/os/Message;" | "obtainMessage(ILjava/lang/Object;)Landroid/os/Message;" |
+        "obtainMessage(IIILjava/lang/Object;)Landroid/os/Message;" => return .Some(single(message(mut vm, args)?))
+        "post(Ljava/lang/Runnable;)Z" | "postDelayed(Ljava/lang/Runnable;J)Z" |
+        "postAtTime(Ljava/lang/Runnable;J)Z" | "postAtTime(Ljava/lang/Runnable;Ljava/lang/Object;J)Z" |
+        "sendMessage(Landroid/os/Message;)Z" | "sendMessageAtTime(Landroid/os/Message;J)Z" |
+        "sendMessageDelayed(Landroid/os/Message;J)Z" | "sendEmptyMessage(I)Z" | "sendEmptyMessageDelayed(IJ)Z" => {
+            let due = now
+            if args.len() >= 4 {
+                let t = pair(args, args.len() - 2)?
+                due = if sig.contains("AtTime") { std.num.max(0i64, t.to_i64()).to_u64() } else { delay(now, t) }
+            }
+            let h = b
+            if sig.starts_with("post") {
+                if b == 0 { fail null_error() }
+                h = vm.alloc(MESSAGE)?
+                vm.set(h, "callback", b)?
+                if args.len() == 5 { vm.set(h, "obj", args[2])? }
+            } else if sig.starts_with("sendEmpty") { h = message(mut vm, args[0..2])? }
+            return .Some(truth(schedule(mut vm, a, h, due)?))
+        }
+        "hasCallbacks(Ljava/lang/Runnable;)Z" | "hasMessages(I)Z" | "hasMessages(ILjava/lang/Object;)Z" |
+        "removeCallbacks(Ljava/lang/Runnable;)V" | "removeCallbacks(Ljava/lang/Runnable;Ljava/lang/Object;)V" |
+        "removeMessages(I)V" | "removeMessages(ILjava/lang/Object;)V" | "removeCallbacksAndMessages(Ljava/lang/Object;)V" => {
+            let all = sig.contains("AndMessages")
+            let token = if all { b } else { reg(args, 2) ?? 0 }
+            let n = vm.jobs.len()
+            while n > 0 {
+                n -= 1
+                let h = vm.jobs[n].message
+                if h == 0 || vm.field(h, "target")? != a || (token != 0 && vm.field(h, "obj")? != token) { continue }
+                if !all && vm.field(h, if sig.contains("Callbacks") { "callback" } else { "what" })? != b { continue }
+                if sig.starts_with("has") { return .Some(truth(true)) }
+                let _ = vm.jobs.remove(n) ?? fail modified()
+                vm.set(h, "queued", 0)?
+            }
+            if sig.starts_with("has") { return .Some(truth(false)) }
+        }
+        "dispatchMessage(Landroid/os/Message;)V" => handle_message(apk, mut vm, a, b)?
+        "handleMessage(Landroid/os/Message;)V" => {}
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}

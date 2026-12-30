@@ -1,6 +1,7 @@
 namespace droidless
 
 fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    if vm.thread != vm.main_thread { fail problem("unsupported UI access from worker thread") }
     let a = reg(args, 0)?
     let b = reg(args, 1) ?? 0
     let c = reg(args, 2) ?? 0

@@ -99,3 +99,34 @@ test "reflection initializes only the declaring class, dispatches constructors a
         assert vm.frames.is_empty()
     }
 }
+
+test "handler timing, FIFO dispatch, token cancellation and suspended workers" {
+    provide { std.sys.Host } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/scheduling.apk")?)?
+        let vm = Vm {}
+        let name = "Lorg/droidless/scheduling/MainActivity;"
+        try {
+            launch(apk, mut vm)?
+            let _ = call(apk, mut vm, name, "prepare()V", [])?
+            vm.collect()
+            pump(apk, mut vm)?
+            assert next_wake(vm) == 10
+            event(apk, mut vm, "--advance-ms", 0, "10")?
+            assert call(apk, mut vm, name, "result()I", [])?.bits == 1
+            event(apk, mut vm, "--click", 0, "Start worker")?
+            assert snapshot(vm)?.contains("Worker result: kept-consumer:payload")
+            event(apk, mut vm, "--click", 0, "Start timer")?
+            for _ in 0..3 {
+                assert next_wake(vm) == 1500
+                event(apk, mut vm, "--advance-ms", 0, "1500")?
+            }
+            assert snapshot(vm)?.contains("Timer done: 3")
+            event(apk, mut vm, "--click", 0, "Sleep, join and finish")?
+            event(apk, mut vm, "--advance-ms", 0, "20")?
+            assert vm.activities.is_empty()
+        } catch { e => {
+            std.sys.Stdio.eprintln(describe(e))
+            fail e
+        } }
+    }
+}

@@ -91,6 +91,12 @@ async function check(browser) {
       assert.match(await page.locator('#trace').textContent(), /->onClick/);
       await page.keyboard.press('Escape');
       await page.locator('#status').filter({hasText: 'closed'}).waitFor();
+      await choose(page, resolve(__dirname, '../fixtures/generated/scheduling.apk'));
+      await page.getByText('Start worker', {exact: true}).click();
+      await page.getByText('Worker result: kept-consumer:payload', {exact: true}).waitFor();
+      await page.getByText('Start timer', {exact: true}).click();
+      await page.getByText('Timer done: 3', {exact: true}).waitFor();
+      console.log('PASS guest worker, queued UI message and three delayed callbacks');
       const kas = resolve(__dirname, '../artifacts/apks/KasCalc.apk');
       assert.equal(sha(readFileSync(kas)), require('../compatibility/catalog.json').apps.find(
         a => a.package === 'com.kasroudra.kascalc').sha256);

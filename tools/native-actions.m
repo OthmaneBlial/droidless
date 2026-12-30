@@ -52,7 +52,8 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
     } else {
         NSCAssert(NO, @"Unknown test action %@", action);
     }
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100*NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    int delay = [action[@"wait_ms"] intValue] ?: 100;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay*NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         step(window, steps, i+1);
     });
 }

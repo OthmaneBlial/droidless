@@ -1,0 +1,123 @@
+namespace droidless
+
+// Guest threads cooperate at blocking invokes. The saved frame replays
+// that one invoke when its queue, lock or deadline becomes ready.
+struct Wait {
+    reason: str = ""
+    object: u64 = 0
+    until: u64 = 0
+}
+
+struct Job {
+    thread: u64
+    message: u64 = 0
+    due: u64 = 0
+    wait: Wait = Wait {}
+    frames: Vec<Frame> = []
+}
+
+const THREAD: str = "Ljava/lang/Thread;"
+const LOOPER: str = "Landroid/os/Looper;"
+const MESSAGE: str = "Landroid/os/Message;"
+const HANDLER: str = "Landroid/os/Handler;"
+
+fn Vm.prepare_main(mut vm: Vm) fails { Error } {
+    if vm.main_thread != 0 { return }
+    let h = shared_object(mut vm, THREAD)?
+    vm.thread = h
+    vm.main_thread = h
+    vm.set(h, "alive", 1)?
+    vm.set(h, "started", 1)?
+    let name = vm.intern("main")?
+    vm.set(h, "name", name)?
+    let looper = shared_object(mut vm, LOOPER)?
+    vm.set(looper, "thread", h)?
+    vm.set(h, "looper", looper)?
+}
+
+fn enqueue(mut vm: Vm, move job: Job) fails { Error } {
+    if vm.jobs.len() >= 16384 { fail problem("pending task limit reached") }
+    vm.jobs.push(move job)
+}
+
+fn block(mut vm: Vm, reason: str, object: u64, until: u64) -> Error {
+    if vm.thread == vm.main_thread || vm.frames.is_empty() || vm.init_depth > 0 {
+        return problem("unsupported blocking operation $reason on this thread")
+    }
+    vm.waiting = Wait { reason: reason.clone(), object, until }
+    problem("suspended $reason")
+}
+
+fn ready(vm: Vm, j: Job) -> bool fails { Error } {
+    if j.due > vm.now { return false }
+    let wait = j.wait
+    if wait.reason.is_empty() || vm.field(j.thread, "interrupted")? != 0 || (wait.until != 0 && wait.until <= vm.now) { return true }
+    let h = wait.object
+    match wait.reason {
+        "take" => !vm.get(h)?.items.is_empty()
+        "put" => vm.get(h)?.items.len() < vm.field(h, "limit")?
+        "join" => vm.field(h, "alive")? == 0
+        "monitor" => vm.get(h)?.monitor == 0
+        "loop" => vm.field(h, "quit")? != 0
+        _ => false
+    }
+}
+
+fn next_wake(vm: Vm) -> i64 {
+    let next = 0x7fffffffffffffffu64
+    for j in vm.jobs {
+        let when = if j.wait.reason.is_empty() { j.due } else { j.wait.until }
+        if when > 0 { next = std.num.min(next, when) }
+    }
+    if next == 0x7fffffffffffffff { return -1 }
+    if next <= vm.now { return 0 }
+    (next - vm.now).to_i64()
+}
+
+fn run_job(apk: Apk, mut vm: Vm, mut job: Job) fails { Error } {
+    let thread = job.thread
+    if !job.frames.is_empty() {
+        vm.frames = std.mem.replace(mut job.frames, [])
+        if job.wait.reason == "sleep" || job.wait.reason == "join" || job.wait.reason == "loop" {
+            vm.set(thread, "woke", 1)?
+        }
+        let _ = execute(apk, mut vm, 0)?
+    } else if job.message != 0 {
+        let target = vm.field(job.message, "target")?
+        let _ = call(apk, mut vm, "", "dispatchMessage(Landroid/os/Message;)V", [target, job.message])?
+    } else {
+        let _ = call(apk, mut vm, "", "run()V", [thread])?
+    }
+    if job.message != 0 { vm.set(job.message, "queued", 0)? }
+    else { vm.set(thread, "alive", 0)? }
+}
+
+fn pump(apk: Apk, mut vm: Vm) fails { Error } {
+    if !vm.frames.is_empty() { fail problem("nested guest poll") }
+    for _ in 0..1024 {
+        let best = NONE
+        for i in 0..vm.jobs.len() {
+            if (best == NONE || vm.jobs[i].due < vm.jobs[best].due) && ready(vm, vm.jobs[i])? { best = i }
+        }
+        if best == NONE { return }
+        let job = vm.jobs.remove(best) ?? fail problem("missing scheduled job")
+        vm.thread = job.thread
+        let result = try run_job(apk, mut vm, mut job)
+        vm.thread = vm.main_thread
+        if result is .Err(err) {
+            if vm.waiting.reason.is_empty() { fail err }
+            job.wait = std.mem.replace(mut vm.waiting, Wait {})
+            job.frames = std.mem.replace(mut vm.frames, [])
+            if job.frames.is_empty() { fail problem("cannot suspend a host callback") }
+            let n = job.frames.len() - 1
+            job.frames[n].pc = job.frames[n].at
+            enqueue(mut vm, move job)?
+        }
+    }
+    fail problem("guest callback budget exceeded")
+}
+
+fn delay(now: u64, millis: u64) -> u64 {
+    if millis.to_i64() <= 0 { return now }
+    std.num.min(millis, 0x7fffffffffffffff - now) + now
+}

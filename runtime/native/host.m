@@ -1,10 +1,11 @@
 // The same frame and event protocol is used in the browser.
 #import "macos.m"
 
+extern bool droidless_time(uint64_t, uint64_t);
 extern uint32_t droidless_event(uint64_t, const uint8_t *, size_t, uint64_t, const uint8_t *, size_t);
 extern uint32_t droidless_read(uint64_t, uint8_t *, size_t);
 
-typedef struct { uint64_t session; void *window; int status; } Surface;
+typedef struct { uint64_t session; void *window; int status; double origin, wake; } Surface;
 
 static void drawNode(void *window, NSDictionary *node, size_t parentTarget) {
     NSDictionary *v = node[@"view"], *r = node[@"rect"];
@@ -45,6 +46,9 @@ static int refresh(Surface *s) {
     }
     if ([frame[@"trace"] length]) fputs([frame[@"trace"] UTF8String], stderr);
     if (frame[@"tree"] == NSNull.null) return 0;
+    if (!s->origin) s->origin = NSProcessInfo.processInfo.systemUptime - [frame[@"now"] doubleValue] / 1000;
+    s->wake = [frame[@"wake"] longLongValue] < 0 ? 0 :
+        s->origin + ([frame[@"now"] doubleValue] + [frame[@"wake"] doubleValue]) / 1000;
     NSString *title = [frame[@"label"] stringByAppendingString:@" — DROIDLESS"];
     dl_begin(s->window, title.UTF8String, 0, 0);
     drawNode(s->window, frame[@"tree"], 0);
@@ -61,9 +65,14 @@ static int receive(void *context, uint32_t kind, size_t handle, const char *text
         case 2: op = "input"; break;
         case 5: op = "--back"; break;
         case 10: op = "focus"; break;
-        case 6: case 8: return 1;
+        case 6:
+            if (!s->wake || NSProcessInfo.processInfo.systemUptime < s->wake) return 1;
+            op = "tick"; break;
+        case 8: return 1;
         default: return 1;
     }
+    uint64_t elapsed = (uint64_t)(1000 * MAX(0, NSProcessInfo.processInfo.systemUptime - s->origin));
+    if (!droidless_time(s->session, elapsed)) { s->status = 1; return 0; }
     droidless_event(s->session, (const uint8_t *)op, strlen(op), handle, (const uint8_t *)text, text ? strlen(text) : 0);
     return refresh(s) ? 2 : 0;
 }

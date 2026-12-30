@@ -14,6 +14,7 @@ fn enter(apk: Apk, mut vm: Vm, ty: str) fails { Error } {
 
 fn launch(apk: Apk, mut vm: Vm) fails { Error } {
     if apk.manifest.main_activity.is_empty() { fail problem("manifest has no enabled MAIN/LAUNCHER Activity") }
+    vm.prepare_main()?
     let name = apk.manifest.application
     let app = if name.is_empty() { "Landroid/app/Application;" } else { descriptor(name) }
     init_class(apk, mut vm, app)?
@@ -22,6 +23,8 @@ fn launch(apk: Apk, mut vm: Vm) fails { Error } {
     let _ = call(apk, mut vm, app, "<init>()V", [object])?
     let _ = call(apk, mut vm, "", "onCreate()V", [object])?
     enter(apk, mut vm, descriptor(apk.manifest.main_activity))?
+    pump(apk, mut vm)?
+    advance(apk, mut vm)?
     vm.collect()
 }
 

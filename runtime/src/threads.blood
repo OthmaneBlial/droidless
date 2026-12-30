@@ -1,0 +1,139 @@
+namespace droidless
+
+fn interrupt_check(mut vm: Vm) fails { Error } {
+    let h = vm.thread
+    if h != 0 && vm.field(h, "interrupted")? != 0 {
+        vm.set(h, "interrupted", 0)?
+        fail thrown("InterruptedException", "interrupted")
+    }
+}
+
+fn thread_api(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    vm.prepare_main()?
+    let a = reg(args, 0) ?? 0
+    let b = reg(args, 1) ?? 0
+    let current = vm.thread
+    if ty == "Ljava/lang/ThreadGroup;" && sig == "<init>(Ljava/lang/String;)V" {
+        vm.set(a, "name", b)?
+        return .Some(ResultWord {})
+    }
+    if ty == "Ljava/lang/ThreadLocal;" {
+        let local = "value:$a"
+        match sig {
+            "<init>()V" => {}
+            "get()Ljava/lang/Object;" => {
+                if !vm.get(current)?.fields.contains(local) {
+                    let v = call(apk, mut vm, "", "initialValue()Ljava/lang/Object;", [a])?
+                    vm.set(current, local, v.bits)?
+                }
+                return .Some(single(vm.field(current, local)?))
+            }
+            "initialValue()Ljava/lang/Object;" => return .Some(single(0))
+            "set(Ljava/lang/Object;)V" => vm.set(current, local, b)?
+            "remove()V" => {
+                let i = vm.id(current)?
+                let _ = vm.heap[i].fields.remove(local)
+            }
+            _ => return .None
+        }
+        return .Some(ResultWord {})
+    }
+    match sig {
+        "currentThread()Ljava/lang/Thread;" => return .Some(single(current))
+        "holdsLock(Ljava/lang/Object;)Z" => return .Some(truth(vm.get(a)?.monitor != 0 && vm.get(a)?.locker == current))
+        "<init>()V" | "<init>(Ljava/lang/Runnable;)V" | "<init>(Ljava/lang/Runnable;Ljava/lang/String;)V" |
+        "<init>(Ljava/lang/String;)V" => {
+            if sig.contains("Runnable;") { vm.set(a, "target", b)? }
+            let name = if sig.ends_with("String;)V") { args[args.len()-1] } else { vm.string("Thread-${a.to_u32()}")? }
+            if name == 0 { fail null_error() }
+            vm.set(a, "name", name)?
+        }
+        "setName(Ljava/lang/String;)V" => {
+            if b == 0 { fail null_error() }
+            vm.set(a, "name", b)?
+        }
+        "getId()J" => return .Some(wide(a.to_u32().to_u64()))
+        "getName()Ljava/lang/String;" => return .Some(single(vm.field(a, "name")?))
+        "isAlive()Z" => return .Some(single(vm.field(a, "alive")?))
+        "isDaemon()Z" => return .Some(single(vm.field(a, "daemon")?))
+        "isInterrupted()Z" => return .Some(single(vm.field(a, "interrupted")?))
+        "interrupt()V" => {
+            if vm.field(a, "alive")? != 0 { vm.set(a, "interrupted", 1)? }
+        }
+        "interrupted()Z" => {
+            let v = vm.field(current, "interrupted")?
+            vm.set(current, "interrupted", 0)?
+            return .Some(single(v))
+        }
+        "run()V" => {
+            let target = vm.field(a, "target")?
+            if target != 0 { let _ = call(apk, mut vm, "", "run()V", [target])? }
+        }
+        "start()V" | "setDaemon(Z)V" => {
+            if vm.field(a, "started")? != 0 { fail thrown("IllegalThreadStateException", "thread already started") }
+            if sig == "setDaemon(Z)V" { vm.set(a, "daemon", b)? }
+            else {
+                let workers = 0u64
+                for job in vm.jobs { if job.message == 0 { workers += 1 } }
+                if workers >= 64 { fail problem("worker thread limit") }
+                enqueue(mut vm, Job { thread: a })?
+                vm.set(a, "alive", 1)?
+                vm.set(a, "started", 1)?
+            }
+        }
+        "sleep(J)V" | "sleep(JI)V" | "join()V" | "join(J)V" | "join(JI)V" => {
+            let join = sig.starts_with("join")
+            let ms = if sig == "join()V" { 0u64 } else { pair(args, if join { 1 } else { 0 })? }
+            let nanos = if sig.ends_with("JI)V") { args[args.len()-1] } else { 0u64 }
+            if ms.to_i64() < 0 || nanos > 999999 { fail thrown("IllegalArgumentException", "invalid delay") }
+            let woke = vm.field(current, "woke")? != 0
+            vm.set(current, "woke", 0)?
+            interrupt_check(mut vm)?
+            if !woke && (if join { vm.field(a, "alive")? != 0 } else { ms != 0 || nanos != 0 }) {
+                let time = if nanos > 0 && ms < 0x7fffffffffffffff { ms + 1 } else { ms }
+                let until = if time == 0 { 0u64 } else { delay(vm.now, time) }
+                if join { fail block(mut vm, "join", a, until) }
+                fail block(mut vm, "sleep", 0, until)
+            }
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+fn looper_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    vm.prepare_main()?
+    let current = vm.thread
+    let a = reg(args, 0) ?? 0
+    match sig {
+        "getMainLooper()Landroid/os/Looper;" => return .Some(single(vm.field(vm.main_thread, "looper")?))
+        "myLooper()Landroid/os/Looper;" => return .Some(single(vm.field(current, "looper")?))
+        "getThread()Ljava/lang/Thread;" => return .Some(single(vm.field(a, "thread")?))
+        "prepare()V" => {
+            if vm.field(current, "looper")? != 0 { fail thrown("RuntimeException", "Looper already prepared") }
+            let h = vm.alloc(LOOPER)?
+            vm.set(h, "thread", current)?
+            vm.set(current, "looper", h)?
+        }
+        "quit()V" | "quitSafely()V" => {
+            if vm.field(a, "thread")? == vm.main_thread { fail thrown("IllegalStateException", "cannot quit main Looper") }
+            vm.set(a, "quit", 1)?
+            let j = vm.jobs.len()
+            while j > 0 {
+                j -= 1
+                if vm.jobs[j].message != 0 && vm.jobs[j].thread == vm.field(a, "thread")? &&
+                    (sig == "quit()V" || vm.jobs[j].due > vm.now) {
+                    let _ = vm.jobs.remove(j) ?? fail modified()
+                }
+            }
+        }
+        "loop()V" => {
+            let h = vm.field(current, "looper")?
+            if h == 0 { fail thrown("RuntimeException", "Looper not prepared") }
+            if vm.field(h, "quit")? == 0 { fail block(mut vm, "loop", h, 0) }
+            vm.set(current, "woke", 0)?
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}

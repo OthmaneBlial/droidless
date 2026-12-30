@@ -2,7 +2,7 @@ const $ = id => document.getElementById(id);
 const screen = $('screen');
 const width = 390, height = 620;
 const controls = new Map();
-let engine, apk, started, watchdog;
+let engine, apk, started, watchdog, clock;
 let seq = 0, pending = 0;
 
 const color = value => '#' + (value & 0xffffff).toString(16).padStart(6, '0') +
@@ -18,6 +18,7 @@ screen.style.width = width + 'px';
 screen.style.height = height + 'px';
 
 function stop(message, error = false) {
+  clearTimeout(clock);
   engine?.terminate();
   engine = null;
   pending = seq = 0;
@@ -110,7 +111,9 @@ function show({frame, timing, error}) {
   clearTimeout(watchdog);
   if (error) return stop(apk.name + ' · ' + error, true);
   if (!frame.tree) return stop('The app closed. Choose a file to start again.');
+  clearTimeout(clock);
   if (--pending) arm();
+  else if (frame.wake >= 0) clock = setTimeout(() => send('tick'), Math.min(frame.wake, 2147483647));
   if (timing) {
     document.body.classList.add('loaded');
     $('running').hidden = $('device').hidden = false;

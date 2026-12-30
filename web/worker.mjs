@@ -1,6 +1,6 @@
 import {runtime} from './runtime.mjs';
 
-let engine;
+let engine, origin;
 const now = () => performance.now();
 
 async function open({file, width, height, trace}) {
@@ -18,7 +18,8 @@ async function open({file, width, height, trace}) {
   const read = now();
   const manifest = engine.open(apk, width, height, trace);
   const parsed = now();
-  const frame = engine.event('start');
+  const frame = engine.event('start', Date.now());
+  origin = now();
   const timing = {bytes: bytes.byteLength, fetch: fetched - t, compile: compiled - fetched,
     instantiate: ready - compiled, read: read - ready, parse: parsed - read, launch: now() - parsed};
   return {frame, manifest, timing};
@@ -27,6 +28,7 @@ async function open({file, width, height, trace}) {
 self.onmessage = async ({data}) => {
   try {
     const {op, id, text} = data;
+    if (op !== 'open') engine.clock(now() - origin);
     postMessage(op === 'open' ? await open(data) : {frame: engine.event(op, id, text)});
   } catch (e) {
     postMessage({error: e.message});

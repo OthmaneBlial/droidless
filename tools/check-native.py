@@ -45,6 +45,10 @@ with tempfile.TemporaryDirectory() as tmp:
     replay(root / "fixtures/generated/counter.apk",
            [{"click": "Increment"}, {"expect": "1"}, {"focus": 0}, {"type": "test"},
             {"click": "Copy input"}, {"expect": "Type heretest"}])
+    replay(root / "fixtures/generated/scheduling.apk",
+           [{"click": "Start worker"}, {"expect": "Worker result: kept-consumer:payload"},
+            {"click": "Start timer", "wait_ms": 1800}, {"expect": "Tick 1"},
+            {"click": "Cancel timer"}, {"expect": "Timer cancelled"}])
     if not args.fixtures_only:
         reference = json.loads((root / "compatibility/simple-calculator.json").read_text())
         calc = apk("SimpleCalculator.apk", "uk.ac.nott.cs.itxpm")

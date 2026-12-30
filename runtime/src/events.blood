@@ -14,6 +14,12 @@ fn advance(apk: Apk, mut vm: Vm) fails { Error } {
 fn event(apk: Apk, mut vm: Vm, action: str, id: u64, text: str) fails { Error } {
     vm.budget = 0
     match action {
+        "tick" => {}
+        "--advance-ms" => {
+            let delta = std.num.parse_u64(text) ?? fail problem("expected milliseconds")
+            if delta > 86400000 || vm.now > 0x7fffffffffffffff - delta { fail problem("clock interval out of bounds") }
+            vm.now += delta
+        }
         "--click" => click_text(apk, mut vm, text)?
         "click" => {
             if !vm.reachable()?.contains(id) || !perform_click(apk, mut vm, id)? { fail problem("inactive View") }
@@ -37,6 +43,7 @@ fn event(apk: Apk, mut vm: Vm, action: str, id: u64, text: str) fails { Error } 
         }
         _ => fail problem("unsupported input $action")
     }
+    pump(apk, mut vm)?
     advance(apk, mut vm)?
     vm.collect()
 }

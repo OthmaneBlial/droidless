@@ -204,8 +204,19 @@ fn fifo_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> f
             return .Some(truth(true))
         }
         "peek()Ljava/lang/Object;" => return .Some(single(if n == 0 { 0u64 } else { vm.heap[i].items[0] }))
+        "put(Ljava/lang/Object;)V" => {
+            interrupt_check(mut vm)?
+            if b == 0 { fail null_error() }
+            if n >= vm.field(h, "limit")? { fail block(mut vm, "put", h, 0) }
+            if n >= 1000000 { fail problem("queue limit") }
+            vm.heap[i].items.push(b)
+            vm.heap[i].bits += 1
+        }
         "poll()Ljava/lang/Object;" | "take()Ljava/lang/Object;" => {
-            if n == 0 && sig.starts_with("take") { fail problem("unsupported blocking take on empty queue") }
+            if sig.starts_with("take") {
+                interrupt_check(mut vm)?
+                if n == 0 { fail block(mut vm, "take", h, 0) }
+            }
             if n == 0 { return .Some(single(0)) }
             vm.heap[i].bits += 1
             return .Some(single(vm.heap[i].items.remove(0) ?? fail modified()))
@@ -337,6 +348,7 @@ fn collections(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<R
     }
     if ty == "Ljava/util/Hashtable;" {
         let i = vm.id(h)?
+        vm.heap[i].locker = vm.thread
         vm.heap[i].monitor += 1
         let result = try map_methods(apk, mut vm, ty, sig, args)
         vm.heap[i].monitor -= 1
