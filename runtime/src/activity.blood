@@ -16,7 +16,9 @@ fn enter(apk: Apk, mut vm: Vm, ty: str, intent: u64) fails { Error } {
     }
     vm.set(intent, "caller", 0)?
     let _ = call(apk, mut vm, ty, "<init>()V", [h])?
+    vm.set(h, "stage", 1)?
     let _ = call(apk, mut vm, "", "onCreate(Landroid/os/Bundle;)V", [h, 0])?
+    fragment_phase(apk, mut vm, h, 2)?
     let _ = vm.child(h, "token", "Landroid/os/Binder;")?
     phase(apk, mut vm, h, "Start")?
     phase(apk, mut vm, h, "Resume")?
@@ -51,6 +53,11 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
         "<init>()V" | "onRestart()V" | "onContentChanged()V" | "onActivityResult(IILandroid/content/Intent;)V" => {}
         "onCreate(Landroid/os/Bundle;)V" | "onStart()V" | "onResume()V" | "onPause()V" |
         "onStop()V" | "onDestroy()V" => observers(apk, mut vm, sig, h, b)?
+        "getFragmentManager()Landroid/app/FragmentManager;" => {
+            let m = vm.child(h, "fragments", MANAGER)?
+            vm.set(m, "host", h)?
+            return .Some(single(m))
+        }
         "getIntent()Landroid/content/Intent;" => return .Some(single(vm.field(h, "intent")?))
         "setIntent(Landroid/content/Intent;)V" => vm.set(h, "intent", b)?
         "startActivity(Landroid/content/Intent;)V" => start_activity(apk, mut vm, h, b, NONE)?
@@ -81,6 +88,9 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
 fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
     if owner == "Landroid/app/Application;" {
         if application_call(mut vm, sig, args)? is .Some(v) { return .Some(v) }
+    }
+    if owner == MANAGER || owner == TRANSACTION || owner == FRAGMENT {
+        return fragment_api(apk, mut vm, owner, sig, args)?
     }
     if owner == INTENT || owner == BUNDLE || owner == "Landroid/os/BaseBundle;" || owner == URI || owner == COMPONENT {
         return intent_api(apk, mut vm, owner, sig, args)?

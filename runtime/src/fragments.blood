@@ -1,0 +1,159 @@
+namespace droidless
+
+const FRAGMENT: str = "Landroid/app/Fragment;"
+const MANAGER: str = "Landroid/app/FragmentManager;"
+const TRANSACTION: str = "Landroid/app/FragmentTransaction;"
+
+fn fragment_to(apk: Apk, mut vm: Vm, f: u64, target: u64) fails { Error } {
+    let level = vm.field(f, "stage")?
+    while level < target {
+        level += 1
+        vm.set(f, "stage", level)?
+        match level {
+            1 => {
+                let activity = vm.field(f, "host")?
+                let _ = call(apk, mut vm, "", "onAttach(Landroid/app/Activity;)V", [f, activity])?
+                let _ = call(apk, mut vm, "", "onCreate(Landroid/os/Bundle;)V", [f, 0])?
+            }
+            2 => {
+                let activity = vm.field(f, "host")?
+                let inflater = vm.child(activity, "inflater", "Landroid/view/LayoutInflater;")?
+                vm.set(inflater, "context", activity)?
+                let root = call(apk, mut vm, "", "onCreateView(Landroid/view/LayoutInflater;Landroid/view/ViewGroup;Landroid/os/Bundle;)Landroid/view/View;",
+                    [f, inflater, 0, 0])?.bits
+                vm.set(f, "view", root)?
+                let _ = call(apk, mut vm, "", "onActivityCreated(Landroid/os/Bundle;)V", [f, 0])?
+            }
+            3 => { let _ = call(apk, mut vm, "", "onStart()V", [f])? }
+            4 => { let _ = call(apk, mut vm, "", "onResume()V", [f])? }
+            _ => fail problem("invalid Fragment state")
+        }
+    }
+    while level > target {
+        level -= 1
+        vm.set(f, "stage", level)?
+        match level {
+            3 => { let _ = call(apk, mut vm, "", "onPause()V", [f])? }
+            2 => { let _ = call(apk, mut vm, "", "onStop()V", [f])? }
+            1 => {
+                let _ = call(apk, mut vm, "", "onDestroyView()V", [f])?
+                vm.set(f, "view", 0)?
+            }
+            _ => {
+                let _ = call(apk, mut vm, "", "onDestroy()V", [f])?
+                let _ = call(apk, mut vm, "", "onDetach()V", [f])?
+                vm.set(f, "host", 0)?
+                vm.set(f, "manager", 0)?
+            }
+        }
+    }
+}
+
+fn fragment_phase(apk: Apk, mut vm: Vm, h: u64, target: u64) fails { Error } {
+    vm.set(h, "stage", target)?
+    let m = vm.field(h, "fragments")?
+    if m == 0 { return }
+    let members = vm.get(m)?.items.clone()
+    for f in members { fragment_to(apk, mut vm, f, target)? }
+    if target == 0 {
+        vm.set(h, "fragments", 0)?
+        let i = vm.id(m)?
+        vm.heap[i].items.clear()
+        vm.set(m, "host", 0)?
+    }
+}
+
+fn flush_fragments(apk: Apk, mut vm: Vm, m: u64) -> bool fails { Error } {
+    if m == 0 { return false }
+    if vm.field(m, "busy")? != 0 { fail thrown("IllegalStateException", "already executing Fragment transactions") }
+    let p = vm.field(m, "pending")?
+    if p == 0 { return false }
+    vm.set(m, "pending", 0)?
+    vm.set(m, "busy", 1)?
+    let host = vm.field(m, "host")?
+    let pending = vm.get(p)?.items.clone()
+    try {
+        for f in pending {
+            if vm.field(f, "host")? != 0 || host == 0 { fail thrown("IllegalStateException", "invalid Fragment attachment") }
+            vm.set(f, "host", host)?
+            vm.set(f, "manager", m)?
+            let i = vm.id(m)?
+            vm.heap[i].items.push(f)
+            let stage = vm.field(host, "stage")?
+            fragment_to(apk, mut vm, f, stage)?
+        }
+    } catch { e => {
+        vm.set(m, "busy", 0)?
+        fail e
+    } }
+    vm.set(m, "busy", 0)?
+    !pending.is_empty()
+}
+
+fn fragment_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    if owner == MANAGER {
+        match sig {
+            "beginTransaction()Landroid/app/FragmentTransaction;" => {
+                let t = vm.alloc(TRANSACTION)?
+                vm.set(t, "manager", h)?
+                return .Some(single(t))
+            }
+            "findFragmentByTag(Ljava/lang/String;)Landroid/app/Fragment;" => {
+                let tag = vm.text(b)?
+                let members = vm.get(h)?.items
+                for n in 0..members.len() {
+                    let f = members[members.len() - n - 1]
+                    if b != 0 && vm.text(vm.field(f, "tag")?)? == tag { return .Some(single(f)) }
+                }
+                return .Some(single(0))
+            }
+            "executePendingTransactions()Z" => return .Some(truth(flush_fragments(apk, mut vm, h)?))
+            _ => return .None
+        }
+    }
+    if owner == TRANSACTION {
+        match sig {
+            "add(Landroid/app/Fragment;Ljava/lang/String;)Landroid/app/FragmentTransaction;" => {
+                let tag = reg(args, 2)?
+                let old = vm.field(b, "tag")?
+                if old != 0 && vm.text(old)? != vm.text(tag)? { fail thrown("IllegalStateException", "Fragment tag changed") }
+                vm.set(b, "tag", tag)?
+                let i = vm.id(h)?
+                vm.heap[i].items.push(b)
+                return .Some(single(h))
+            }
+            "commit()I" | "commitAllowingStateLoss()I" => {
+                if vm.field(h, "committed")? != 0 { fail thrown("IllegalStateException", "duplicate commit") }
+                vm.set(h, "committed", 1)?
+                let manager = vm.field(h, "manager")?
+                let queue = vm.child(manager, "pending", TRANSACTION)?
+                let i = vm.id(queue)?
+                let members = vm.get(h)?.items.clone()
+                for member in members { vm.heap[i].items.push(member) }
+                return .Some(integer(-1))
+            }
+            _ => return .None
+        }
+    }
+    match sig {
+        "<init>()V" | "onAttach(Landroid/app/Activity;)V" | "onCreate(Landroid/os/Bundle;)V" |
+        "onActivityCreated(Landroid/os/Bundle;)V" | "onStart()V" | "onResume()V" | "onPause()V" |
+        "onStop()V" | "onDestroyView()V" | "onDestroy()V" | "onDetach()V" => {}
+        "onCreateView(Landroid/view/LayoutInflater;Landroid/view/ViewGroup;Landroid/os/Bundle;)Landroid/view/View;" => return .Some(single(0))
+        "getActivity()Landroid/app/Activity;" => return .Some(single(vm.field(h, "host")?))
+        "getView()Landroid/view/View;" => return .Some(single(vm.field(h, "view")?))
+        "getFragmentManager()Landroid/app/FragmentManager;" => return .Some(single(vm.field(h, "manager")?))
+        "getArguments()Landroid/os/Bundle;" => return .Some(single(vm.field(h, "args")?))
+        "getTag()Ljava/lang/String;" => return .Some(single(vm.field(h, "tag")?))
+        "isAdded()Z" => return .Some(truth(vm.field(h, "host")? != 0))
+        "isResumed()Z" => return .Some(truth(vm.field(h, "stage")? == 4))
+        "setArguments(Landroid/os/Bundle;)V" => {
+            if vm.field(h, "host")? != 0 { fail thrown("IllegalStateException", "Fragment already active") }
+            vm.set(h, "args", b)?
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}

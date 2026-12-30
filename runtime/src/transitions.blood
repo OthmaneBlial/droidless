@@ -80,7 +80,17 @@ fn deliver_results(apk: Apk, mut vm: Vm, h: u64) fails { Error } {
 
 fn phase(apk: Apk, mut vm: Vm, h: u64, stage: str) fails { Error } {
     let _ = call(apk, mut vm, "", "on$stage()V", [h])?
-    if stage == "Destroy" { vm.set(h, "token", 0)? }
+    match stage {
+        "Start" => fragment_phase(apk, mut vm, h, 3)?
+        "Resume" => fragment_phase(apk, mut vm, h, 4)?
+        "Pause" => fragment_phase(apk, mut vm, h, 3)?
+        "Stop" => fragment_phase(apk, mut vm, h, 2)?
+        "Destroy" => {
+            fragment_phase(apk, mut vm, h, 0)?
+            vm.set(h, "token", 0)?
+        }
+        _ => {}
+    }
 }
 
 fn uncover(apk: Apk, mut vm: Vm, h: u64) fails { Error } {
@@ -104,6 +114,8 @@ fn advance(apk: Apk, mut vm: Vm) fails { Error } {
         }
         if vm.activities.is_empty() { return }
         let h = vm.foreground()?
+        let manager = vm.field(h, "fragments")?
+        if flush_fragments(apk, mut vm, manager)? { continue }
         if !vm.starts.is_empty() {
             let intent = vm.starts.pop() ?? break
             phase(apk, mut vm, h, "Pause")?

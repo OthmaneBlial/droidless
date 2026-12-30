@@ -170,3 +170,50 @@ test "real Activity results are copied at finish and delivered after restart bef
         } }
     }
 }
+
+test "DEX observers, queued headless fragments and interrupted Back retain Android ordering" {
+    provide { std.sys.Host } {
+        let data = std.sys.Fs.read("../fixtures/generated/intents.apk")?
+        let apk = load_apk(data)?
+        let vm = Vm {}
+        let name = descriptor(apk.manifest.main_activity)
+        let frag = "Lorg/droidless/intents/FragmentProbe;"
+        let app = descriptor(apk.manifest.application)
+        let sig = "eventLog()Ljava/lang/String;"
+        try {
+            launch(apk, mut vm)?
+            assert call(apk, mut vm, name, "bundleValues()I", [])?.bits == 1
+            let initial = "initial:attach;initial:create;initial:view;initial:activity;initial:start;initial:resume;"
+            let first = call(apk, mut vm, frag, sig, [])?.bits
+            assert vm.text(first)? == initial
+            let log = call(apk, mut vm, app, sig, [])?.bits
+            assert vm.text(log)? == "mutator:home:create;removed:home:create;permanent:home:create;permanent:home:start;late:home:start;permanent:home:resume;late:home:resume;"
+            let ref = call(apk, mut vm, frag, "initial()Landroid/app/Fragment;", [])?.bits
+            event(apk, mut vm, "--click", 0, "Open detail")?
+            event(apk, mut vm, "--back", 0, "")?
+            let history = call(apk, mut vm, name, sig, [])?.bits
+            assert vm.text(history)? == "home:create;home:start;home:resume;home:callback-return;home:pause;detail:create;detail:start;detail:resume;home:stop;detail:pause;home:restart;home:start;home:resume;detail:stop;detail:destroy;"
+            event(apk, mut vm, "--back", 0, "")?
+            let last = call(apk, mut vm, frag, sig, [])?.bits
+            assert vm.text(last)? == "${initial}initial:pause;initial:stop;initial:start;initial:resume;initial:pause;initial:stop;initial:destroyView;initial:destroy;initial:detach;"
+            assert vm.slots[ref - REF - 1] == NONE
+            vm = Vm {}
+            launch(apk, mut vm)?
+            let _ = call(apk, mut vm, frag, "addLater()V", [])?
+            let before = call(apk, mut vm, frag, sig, [])?.bits
+            assert vm.text(before)? == initial
+            event(apk, mut vm, "tick", 0, "")?
+            let after = call(apk, mut vm, frag, sig, [])?.bits
+            assert vm.text(after)?.ends_with("late:resume;")
+            assert call(apk, mut vm, frag, "errors()I", [])?.bits == 6
+            event(apk, mut vm, "--click", 0, "Open guarded")?
+            event(apk, mut vm, "--back", 0, "")?
+            assert vm.activities.len() == 2
+            event(apk, mut vm, "--back", 0, "")?
+            assert vm.activities.len() == 1
+        } catch { e => {
+            std.sys.Stdio.eprintln(e.message)
+            fail e
+        } }
+    }
+}
