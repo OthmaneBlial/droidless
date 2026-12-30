@@ -25,22 +25,48 @@ fn inspect(app: Apk, command: str) -> str fails { Error } {
     out.trim()
 }
 
+// Inspect a compiled static method in isolation. Arguments are primitive
+// register words, so command-line input cannot manufacture guest references.
+fn invoke_static(app: Apk, args: [str]) -> str fails { Error } {
+    let parts = args[2].split("->")
+    if parts.len() != 2 { fail problem("expected a DEX method descriptor") }
+    let .Some(loc) = app.resolve(parts[0], parts[1]) else { fail problem("unknown guest method") }
+    let m = app.method_at(loc)
+    if m.access & 8 == 0 || m.name.starts_with("<") { fail problem("expected a static guest method") }
+    let regs: Vec<u64> = []
+    for i in 3..args.len() {
+        let v = std.num.parse_i64(args[i]) ?? fail problem("expected a decimal register word")
+        if v < -2147483648 || v > 4294967295 { fail problem("register word outside 32 bits") }
+        regs.push(v.to_u32().to_u64())
+    }
+    let vm = Vm {}
+    let result = call(app, mut vm, parts[0], parts[1], regs)?
+    let text = if result.size == 1 && result.bits > NONE { vm.get(result.bits)?.text.clone() }
+        else if result.size == 0 { "void" }
+        else if m.sig.ends_with(")D") { std.text.show(std.f64.from_bits(result.bits)) }
+        else if result.size == 2 { std.text.show(result.bits.to_i64()) }
+        else { std.text.show(result.bits.to_i32()) }
+    vm.collect()
+    text
+}
+
 pub fn main() {
     provide { std.sys.Host } {
         let args = std.os.args()
-        if args.len() != 2 {
-            std.sys.Stdio.eprintln("Usage: droidless inspect|manifest|dex|methods|classes|resources APK")
+        if args.len() < 2 || (if args[0] == "invoke" { args.len() < 3 } else { args.len() != 2 }) {
+            std.sys.Stdio.eprintln("Usage: droidless inspect|manifest|dex|methods|classes|resources APK or droidless invoke APK METHOD [WORD ...]")
             provide { std.os.Libc } { std.os.exit(2) }
             return
         }
         try {
             let data = std.sys.Fs.read_regular_bounded(args[1], MAX_APK)?
             let app = load_apk(data)?
-            let output = inspect(app, args[0])?
+            let output = if args[0] == "invoke" { invoke_static(app, args)? } else { inspect(app, args[0])? }
             std.sys.Stdio.write_out("$output\n")?
         } catch {
-            Error { message, .. } => {
-                std.sys.Stdio.eprintln("DROIDLESS: ${args[1]}: $message")
+            Error { message, exception, .. } => {
+                let prefix = if exception.is_empty() { "" } else { "$exception " }
+                std.sys.Stdio.eprintln("DROIDLESS: ${args[1]}: $prefix$message")
                 provide { std.os.Libc } { std.os.exit(1) }
             }
             _ => {

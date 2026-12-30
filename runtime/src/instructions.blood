@@ -1,0 +1,190 @@
+namespace droidless
+
+// Pure register instructions return op 0. Heap operations keep the original
+// opcode, so field / array widths and invocation kinds survive dispatch.
+struct Step {
+    op: u64 = 0
+    dest: u64 = 0
+    index: u64 = 0
+    obj: u64 = 0
+    value: ResultWord = ResultWord {}
+    args: Vec<u64> = []
+}
+
+fn unit(code: [u16], mut pc: u64) -> u64 fails { Error } {
+    if pc >= code.len() { fail problem("truncated DEX instruction") }
+    pc += 1
+    code[pc - 1].to_u64()
+}
+
+fn word(code: [u16], mut pc: u64) -> u64 fails { Error } {
+    let a = unit(code, mut pc)?
+    a | (unit(code, mut pc)? << 16)
+}
+
+fn branch(code: [u16], at: u64, delta: i64) -> u64 fails { Error } {
+    let pc = at.to_i64() + delta
+    if pc < 0 || pc.to_u64() >= code.len() { fail problem("DEX branch outside method") }
+    pc.to_u64()
+}
+
+fn condition(op: u64, a: u64, b: u64) -> bool fails { Error } {
+    if op <= 1 { return if op == 0 { a == b } else { a != b } }
+    let x = primitive(a)?.to_i32()
+    let y = primitive(b)?.to_i32()
+    match op { 2 => x < y, 3 => x >= y, 4 => x > y, _ => x <= y }
+}
+
+fn switch_pc(code: [u16], at: u64, next: u64, table: u64, key: i32, packed: bool) -> u64 fails { Error } {
+    let p = table
+    let sig = unit(code, mut p)?
+    if sig != (if packed { 0x100u64 } else { 0x200u64 }) { fail problem("invalid DEX switch payload") }
+    let n = unit(code, mut p)?
+    let i = 0u64
+    if packed {
+        let start = word(code, mut p)?.to_i32().to_i64()
+        let offset = key.to_i64() - start
+        if offset < 0 || offset.to_u64() >= n { return next }
+        i = offset.to_u64()
+    } else {
+        if p + 4 * n > code.len() { fail problem("truncated sparse-switch") }
+        let targets = p + n * 2
+        while i < n {
+            if word(code, mut p)?.to_i32() == key { break }
+            i += 1
+        }
+        if i >= n { return next }
+        p = targets
+    }
+    p += 2 * i
+    branch(code, at, word(code, mut p)?.to_i32().to_i64())?
+}
+
+fn typed_reg(r: [u64], reg_id: u64, kind: u64) -> ResultWord fails { Error } {
+    if kind == 1 { return wide(pair(r, reg_id)?) }
+    let v = reg(r, reg_id)?
+    if kind == 2 { return single(reference(v)?) }
+    single(primitive(v)?)
+}
+
+fn arguments(r: [u64], a: u64, list: u64, range: bool) -> Vec<u64> fails { Error } {
+    if range {
+        if list + a > r.len() { fail problem("invalid DEX range arguments") }
+        return r[list..list + a].to_vec()
+    }
+    let n = a >> 4
+    if n > 5 { fail problem("invalid DEX 35c argument count") }
+    let arg = list | ((a & 15) << 16)
+    let out = Vec.with_capacity<u64>(n)
+    for i in 0..n { out.push(reg(r, (arg >> (4 * i)) & 15)?) }
+    out
+}
+
+fn step(code: [u16], mut r: [u64], mut pc: u64, mut pending: ResultWord, mut caught: u64) -> Step fails { Error } {
+    let at = pc
+    let inst = unit(code, mut pc)?
+    let op = inst & 255
+    let a = inst >> 8
+    let lo = a & 15
+    let hi = a >> 4
+    let result = pending
+    pending = ResultWord {}
+    if op == 0 {
+        if inst != 0 { fail problem("execution entered a DEX payload") }
+    } else if op <= 9 {
+        let form = (op - 1) % 3
+        let dest = if form == 0 { lo } else if form == 1 { a } else { unit(code, mut pc)? }
+        let src = if form == 0 { hi } else { unit(code, mut pc)? }
+        let v = typed_reg(r, src, (op - 1) / 3)?
+        put(mut r, dest, v)?
+    } else if op <= 12 {
+        if result.size != (if op == 11 { 2u64 } else { 1u64 }) { fail problem("move-result width mismatch") }
+        if op == 12 { let _ = reference(result.bits)? }
+        if op == 10 { let _ = primitive(result.bits)? }
+        put(mut r, a, result)?
+    } else if op == 13 {
+        if caught == 0 { fail problem("move-exception outside a handler") }
+        put(mut r, a, single(caught))?
+        caught = 0
+    } else if op <= 17 {
+        let v = if op == 14 { ResultWord {} } else { typed_reg(r, a, op - 15)? }
+        return Step { op, value: v }
+    } else if op <= 25 {
+        let v = match op {
+            0x12 => integer((inst.to_i16() >> 12).to_i32())
+            0x13 => integer(unit(code, mut pc)?.to_i16().to_i32())
+            0x14 => single(word(code, mut pc)?)
+            0x15 => single(unit(code, mut pc)? << 16)
+            0x16 => wide(unit(code, mut pc)?.to_i16().to_u64())
+            0x17 => wide(word(code, mut pc)?.to_i32().to_u64())
+            0x18 => {
+                let low = word(code, mut pc)?
+                wide(low | (word(code, mut pc)? << 32))
+            }
+            _ => wide(unit(code, mut pc)? << 48)
+        }
+        put(mut r, if op == 0x12 { lo } else { a }, v)?
+    } else if op == 0x1a || op == 0x1b || op == 0x1c || op == 0x22 {
+        let index = if op == 0x1b { word(code, mut pc)? } else { unit(code, mut pc)? }
+        return Step { op, dest: a, index }
+    } else if op == 0x1d || op == 0x1e || op == 0x27 {
+        return Step { op, obj: reference(reg(r, a)?)? }
+    } else if op == 0x1f || op == 0x20 || op == 0x21 || op == 0x23 {
+        let index = if op == 0x21 { 0u64 } else { unit(code, mut pc)? }
+        let obj = reg(r, if op == 0x1f { a } else { hi })?
+        if op == 0x23 { let _ = primitive(obj)? } else { let _ = reference(obj)? }
+        return Step { op, index, obj, dest: lo }
+    } else if op == 0x24 || op == 0x25 || (op >= 0x6e && op <= 0x72) || (op >= 0x74 && op <= 0x78) {
+        let index = unit(code, mut pc)?
+        let list = unit(code, mut pc)?
+        let args = arguments(r, a, list, op == 0x25 || op >= 0x74)?
+        return Step { op, index, args }
+    } else if op == 0x26 || op == 0x2b || op == 0x2c {
+        let table = branch(code, at, word(code, mut pc)?.to_i32().to_i64())?
+        if op == 0x26 { return Step { op, obj: reference(reg(r, a)?)?, index: table } }
+        pc = switch_pc(code, at, pc, table, int_at(r, a)?, op == 0x2b)?
+    } else if op >= 0x28 && op <= 0x2a {
+        let offset = match op {
+            0x28 => a.to_i8().to_i64()
+            0x29 => unit(code, mut pc)?.to_i16().to_i64()
+            _ => word(code, mut pc)?.to_i32().to_i64()
+        }
+        pc = branch(code, at, offset)?
+    } else if op >= 0x2d && op <= 0x31 {
+        let bc = unit(code, mut pc)?
+        let v = compare(r, op, bc & 255, bc >> 8)?
+        put(mut r, a, integer(v))?
+    } else if op >= 0x32 && op <= 0x3d {
+        let delta = unit(code, mut pc)?.to_i16().to_i64()
+        let x = reg(r, if op < 0x38 { lo } else { a })?
+        let y = if op < 0x38 { reg(r, hi)? } else { 0u64 }
+        if condition((op - 0x32) % 6, x, y)? { pc = branch(code, at, delta)? }
+    } else if op >= 0x44 && op <= 0x6d {
+        let data = unit(code, mut pc)?
+        let array = op < 0x52
+        let instance = op >= 0x52 && op < 0x60
+        let obj = if array { reg(r, data & 255)? } else if instance { reg(r, hi)? } else { 0u64 }
+        let index = if array { primitive(reg(r, data >> 8)?)? } else { data }
+        let dest = if instance { lo } else { a }
+        let write = (op - 0x44) % 14 >= 7
+        let value = if write { typed_reg(r, dest, (op - 0x44) % 7)? } else { ResultWord {} }
+        return Step { op, obj: reference(obj)?, index, dest, value }
+    } else if op >= 0x7b && op <= 0x8f {
+        let v = unary(r, op, hi)?
+        put(mut r, lo, v)?
+    } else if op >= 0x90 && op <= 0xcf {
+        let two = op >= 0xb0
+        let bc = if two { lo | (hi << 8) } else { unit(code, mut pc)? }
+        let v = binary(r, if two { op - 32 } else { op }, bc & 255, bc >> 8)?
+        put(mut r, if two { lo } else { a }, v)?
+    } else if op >= 0xd0 && op <= 0xe2 {
+        let data = unit(code, mut pc)?
+        let short = op < 0xd8
+        let x = int_at(r, if short { hi } else { data & 255 })?
+        let lit = if short { data.to_i16().to_i32() } else { (data >> 8).to_i8().to_i32() }
+        let oper = if short { op - 0xd0 } else { op - 0xd8 }
+        let v = if oper == 1 { int_op(1, lit, x)? } else { int_op(oper, x, lit)? }
+        put(mut r, if short { lo } else { a }, integer(v))?
+    } else { fail problem("unsupported DEX opcode 0x${hex(op, 2)}") }
+    Step {}
+}

@@ -1,0 +1,46 @@
+namespace droidless
+
+test "compiled Java loop, wide calls, exception unwind and inherited dispatch" {
+    provide { std.sys.Host } {
+        let data = std.sys.Fs.read("../fixtures/generated/counter.apk")?
+        let apk = load_apk(data)?
+        let vm = Vm {}
+        let name = "Lorg/droidless/counter/MainActivity;"
+        try {
+            assert call(apk, mut vm, name, "sum(I)I", [100])?.bits == 4953
+            assert call(apk, mut vm, name, "wideMath(JI)J", [3, 0, 3])?.bits == 24
+            assert call(apk, mut vm, name, "squares(DD)D", [0, 0x40080000, 0, 0x40100000])?.bits == 25.0f64.to_bits()
+            assert call(apk, mut vm, name, "arrays()I", [])?.bits == 20
+            assert call(apk, mut vm, name, "dispatch()I", [])?.bits == 18
+            assert call(apk, mut vm, name, "inheritedTypes()I", [])?.bits == 18
+            assert call(apk, mut vm, name, "caught()I", [])?.bits == 7
+            assert call(apk, mut vm, name, "finallyFault()I", [])?.bits == 1
+            for i in 0..9 {
+                let targets: [u64; 9] = [1, 1, 3, 4, 4, 2, 2, 2, 5]
+                assert call(apk, mut vm, name, "faults(I)I", [i])?.bits == targets[i]
+            }
+            assert call(apk, mut vm, name, "faults(I)I", [13])?.bits == 8
+            assert call(apk, mut vm, name, "faults(I)I", [14])?.bits == 2
+            assert vm.frames.is_empty()
+        } catch { e => {
+            std.sys.Stdio.eprintln(e.message)
+            fail e
+        } }
+    }
+}
+
+test "collection keeps reachable objects and never revives dead handles" {
+    let vm = Vm {}
+    let unused = vm.string("unreachable")?
+    let root = vm.alloc("Ljava/lang/Object;")?
+    let child = vm.string("retained")?
+    vm.set(root, "property", child)?
+    vm.roots.push(root)
+    vm.collect()
+    assert vm.heap.len() == 2 && vm.get(child)?.text == "retained"
+    assert (try vm.id(unused)).is_err()
+    vm.roots.clear()
+    vm.collect()
+    assert vm.heap.is_empty()
+    assert vm.string("fresh")? != unused && (try vm.id(root)).is_err()
+}

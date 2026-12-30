@@ -1,0 +1,175 @@
+namespace droidless
+
+// Empty owner requests virtual dispatch using the receiver's runtime class.
+fn begin(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    if vm.frames.len() >= 128 { fail problem("guest call stack limit reached") }
+    vm.calls += 1
+    let ty = if owner.is_empty() { vm.get(reg(args, 0)?)?.ty.clone() } else { owner.clone() }
+    if vm.trace_methods { vm.trace.push("invoke $ty->$sig\n") }
+    if apk.resolve(ty, sig) is .Some(loc) {
+        let m = apk.method_at(loc)
+        if m.access & 8 != 0 && m.name != "<clinit>" { init_class(apk, mut vm, m.owner)? }
+        if m.code.insns.is_empty() { fail problem("unsupported native or abstract method $ty->$sig") }
+        if m.code.ins != args.len() { fail problem("argument width mismatch for $ty->$sig") }
+        let regs = Vec.filled<u64>(m.code.regs, 0)
+        let at = m.code.regs - args.len()
+        for i in 0..args.len() { regs[at + i] = args[i] }
+        vm.frames.push(Frame { method: loc, regs })
+        return .None
+    }
+    let base = apk.base(ty)?
+    if vm.trace_framework { vm.trace.push("framework: $base->$sig\n") }
+    .Some(framework(apk, mut vm, base, sig, args)?)
+}
+
+fn call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultWord fails { Error } {
+    let base = vm.frames.len()
+    if begin(apk, mut vm, owner, sig, args)? is .Some(v) { return v }
+    execute(apk, mut vm, base)?
+}
+
+fn decode(mut f: Frame, code: [u16]) -> Step fails { Error } {
+    f.at = f.pc
+    step(code, mut f.regs, mut f.pc, mut f.result, mut f.caught)?
+}
+
+fn process(apk: Apk, mut vm: Vm, i: u64) -> Option<ResultWord> fails { Error } {
+    let loc = vm.frames[i].method
+    let d = apk.dex[loc.module]
+    let m = d.methods[loc.index]
+    let pc = vm.frames[i].pc
+    if pc >= m.code.insns.len() { fail problem("DEX PC outside method") }
+    vm.budget += 1
+    vm.instructions += 1
+    if vm.budget > 5000000 { fail problem("guest instruction budget exceeded") }
+    if vm.tracing {
+        if vm.trace.len() > 64 * MIB { fail problem("trace size limit") }
+        vm.trace.push("${m.owner}->${m.sig} ${hex(pc, 4)}: ${hex(m.code.insns[pc].to_u64(), 4)}\n")
+    }
+    let s = decode(mut vm.frames[i], m.code.insns.view_of())?
+    let op = s.op
+    if op == 0 { return .None }
+    if op <= 17 {
+        if !vm.frames[i].locks.is_empty() { fail problem("unbalanced monitor on return") }
+        return .Some(s.value)
+    }
+    let v = ResultWord {}
+    if op == 0x1a || op == 0x1b {
+        v = single(vm.intern(at_string(d.strings, s.index)?.to_owned())?)
+    } else if op == 0x1d || op == 0x1e {
+        let obj = vm.id(s.obj)?
+        if op == 0x1d {
+            vm.frames[i].locks.push(s.obj)
+            vm.heap[obj].monitor += 1
+        } else {
+            let locks = vm.frames[i].locks
+            if locks.is_empty() || locks[locks.len() - 1] != s.obj { fail thrown("IllegalMonitorStateException", "not owned") }
+            let _ = vm.frames[i].locks.pop() ?? 0
+            vm.heap[obj].monitor -= 1
+        }
+    } else if op == 0x21 {
+        let o = vm.get(s.obj)?
+        let _ = component(o.ty)?
+        v = single(o.items.len())
+    } else if op == 0x26 {
+        fill_array(mut vm, s.obj, m.code.insns.view_of(), s.index)?
+    } else if op == 0x27 {
+        let o = vm.get(s.obj)?
+        if !apk.is_a(o.ty, "Ljava/lang/Throwable;") { fail problem("throw requires a Throwable") }
+        fail Error { message: o.text.clone(), exception: o.ty.clone(), guest: s.obj }
+    } else if op <= 0x25 {
+        let ty = at_string(d.types, s.index)?.to_owned()
+        match op {
+            0x1c => v = single(vm.class_object(ty)?)
+            0x1f => {
+                if s.obj != 0 && !apk.is_a(vm.get(s.obj)?.ty, ty) { fail thrown("ClassCastException", "${vm.get(s.obj)?.ty} to $ty") }
+            }
+            0x20 => v = truth(s.obj != 0 && apk.is_a(vm.get(s.obj)?.ty, ty))
+            0x22 => {
+                init_class(apk, mut vm, ty)?
+                v = single(vm.alloc(ty)?)
+            }
+            0x23 => v = single(vm.array(ty, s.obj.to_i32())?)
+            0x24 | 0x25 => {
+                if is_wide(component(ty)?) { fail problem("filled-new-array with wide elements") }
+                let h = vm.array(ty, s.args.len().to_i32())?
+                for n in 0..s.args.len() { array_set(apk, mut vm, h, n, s.args[n])? }
+                vm.frames[i].result = single(h)
+            }
+            _ => fail problem("invalid DEX type event")
+        }
+    } else if op <= 0x51 {
+        v = array_instruction(apk, mut vm, s)?
+    } else if op <= 0x6d {
+        if s.index >= d.fields.len() { fail format_error("invalid DEX field ID") }
+        v = field_instruction(apk, mut vm, d.fields[s.index], s)?
+    } else {
+        if s.index >= d.methods.len() { fail format_error("invalid DEX method ID") }
+        let callee = d.methods[s.index]
+        let kind = if op >= 0x74 { op - 6 } else { op }
+        if s.args.len() != callee.words + (if kind == 0x71 { 0u64 } else { 1u64 }) || s.args.len() > m.code.outs {
+            fail problem("invalid call width for ${callee.owner}->${callee.sig}")
+        }
+        if kind != 0x71 { let _ = vm.id(s.args[0])? }
+        let owner = if kind == 0x6e || kind == 0x72 { "" } else { callee.owner.clone() }
+        if begin(apk, mut vm, owner, callee.sig, s.args.view_of())? is .Some(result) {
+            vm.frames[i].result = result
+        }
+    }
+    if v.size != 0 { put(mut vm.frames[i].regs, s.dest, v)? }
+    .None
+}
+
+fn unwind(apk: Apk, mut vm: Vm, base: u64, move err: Error) fails { Error } {
+    let fault = err.guest
+    if !err.exception.is_empty() && fault == 0 {
+        fault = vm.alloc(err.exception)?
+        vm.set_text(fault, err.message.clone())?
+    }
+    let details = err.message.clone()
+    let count = 0u64
+    while vm.frames.len() > base {
+        let i = vm.frames.len() - 1
+        let loc = vm.frames[i].method
+        let at = vm.frames[i].at
+        let m = apk.method_at(loc)
+        if fault != 0 {
+            for handler in m.code.handlers {
+                if at >= handler.start && at < handler.limit && (handler.ty.is_empty() || apk.is_a(err.exception, handler.ty)) {
+                    vm.frames[i].pc = handler.pc
+                    vm.frames[i].caught = fault
+                    vm.frames[i].result = ResultWord {}
+                    return
+                }
+            }
+        }
+        if count < 5 && details.len() < 2048 {
+            details.push("\n  at ${m.owner}->${m.sig} (DEX ${loc.module + 1}, pc 0x${hex(at, 4)})")
+        }
+        count += 1
+        for h in vm.frames[i].locks {
+            let idx = vm.id(h)?
+            if vm.heap[idx].monitor > 0 { vm.heap[idx].monitor -= 1 }
+        }
+        vm.frames.truncate(i)
+    }
+    fail Error { message: details, guest: fault, exception: err.exception }
+}
+
+fn execute(apk: Apk, mut vm: Vm, base: u64) -> ResultWord fails { Error } {
+    while vm.frames.len() > base {
+        let i = vm.frames.len() - 1
+        let action = try process(apk, mut vm, i)
+        match action {
+            .Ok(result) => {
+                if result is .Some(v) {
+                    vm.frames.truncate(i)
+                    if i == base { return v }
+                    vm.frames[i - 1].result = v
+                }
+            }
+            .Err(err) => unwind(apk, mut vm, base, err.clone())?
+        }
+    }
+    fail problem("missing DEX return")
+}

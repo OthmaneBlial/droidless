@@ -1,0 +1,80 @@
+namespace droidless
+
+fn component(ty: str) -> view str fails { Error } {
+    if !ty.starts_with("[") || ty.len() < 2 { fail problem("expected array, got $ty") }
+    ty[1..ty.len()]
+}
+
+fn is_ref(ty: str) -> bool { ty.starts_with("L") || ty.starts_with("[") }
+
+fn check_kind(ty: str, kind: u64) fails { Error } {
+    let ok = match kind {
+        0 => ty == "I" || ty == "F"
+        1 => is_wide(ty)
+        2 => is_ref(ty)
+        3 => ty == "Z"
+        4 => ty == "B"
+        5 => ty == "C"
+        6 => ty == "S"
+        _ => false
+    }
+    if !ok { fail problem("incompatible DEX operand for $ty") }
+}
+
+fn as_kind(ty: str, v: u64) -> ResultWord {
+    match ty {
+        "J" | "D" => wide(v)
+        "B" => integer(v.to_i8().to_i32())
+        "S" => integer(v.to_i16().to_i32())
+        "Z" => single(v & 1)
+        "C" => single(v & 65535)
+        "I" | "F" => single(v & NONE)
+        _ => single(v)
+    }
+}
+
+fn array_set(apk: Apk, mut vm: Vm, h: u64, index: u64, v: u64) fails { Error } {
+    let i = vm.array_pos(h, index)?
+    let ty = component(vm.heap[i].ty)?
+    if is_ref(ty) && v != 0 && !apk.is_a(vm.get(v)?.ty, ty) {
+        fail thrown("ArrayStoreException", "incompatible value for $ty")
+    }
+    let bits = as_kind(ty, v).bits
+    vm.heap[i].items[index] = bits
+}
+
+fn fill_array(mut vm: Vm, h: u64, code: [u16], offset: u64) fails { Error } {
+    let id = vm.id(h)?
+    let ty = component(vm.heap[id].ty)?
+    let width = match ty {
+        "B" | "Z" => 1u64
+        "C" | "S" => 2u64
+        "F" | "I" => 4u64
+        "D" | "J" => 8u64
+        _ => fail problem("invalid fill-array-data component")
+    }
+    let p = offset
+    if unit(code, mut p)? != 0x300 || unit(code, mut p)? != width { fail problem("invalid fill-array-data payload") }
+    let count = word(code, mut p)?
+    if count > vm.heap[id].items.len() { fail thrown("ArrayIndexOutOfBoundsException", "fill-array-data") }
+    if p + (count * width + 1) / 2 > code.len() { fail problem("truncated array data") }
+    let elem = ty.to_owned()
+    for i in 0..count {
+        let v = 0u64
+        for j in 0..width {
+            let at = i * width + j
+            let a = code[p + at / 2].to_u64()
+            v |= ((a >> (8 * (at & 1))) & 255) << (j * 8)
+        }
+        vm.heap[id].items[i] = as_kind(elem, v).bits
+    }
+}
+
+fn array_instruction(apk: Apk, mut vm: Vm, s: Step) -> ResultWord fails { Error } {
+    let i = vm.array_pos(s.obj, s.index)?
+    let ty = component(vm.heap[i].ty)?
+    check_kind(ty, (s.op - 0x44) % 7)?
+    if s.op < 0x4b { return as_kind(ty, vm.heap[i].items[s.index]) }
+    array_set(apk, mut vm, s.obj, s.index, s.value.bits)?
+    ResultWord {}
+}

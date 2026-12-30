@@ -1,0 +1,146 @@
+namespace droidless
+
+// One tagged word contains 32 primitive bits or a nonzero object handle.
+// Only wide values pack both 32-bit halves, always least significant first.
+const REF: u64 = 1u64 << 32
+@derive(Copy)
+struct ResultWord { bits: u64 = 0, size: u64 = 0 }
+
+fn single(bits: u64) -> ResultWord { ResultWord { bits, size: 1 } }
+fn integer(i: i32) -> ResultWord { single(i.to_u32().to_u64()) }
+fn wide(bits: u64) -> ResultWord { ResultWord { bits, size: 2 } }
+fn float32(f: f32) -> ResultWord { single(f.to_bits().to_u64()) }
+fn float64(f: f64) -> ResultWord { wide(f.to_bits()) }
+fn truth(v: bool) -> ResultWord { single(if v { 1 } else { 0 }) }
+fn thrown(name: str, move message: str) -> Error { Error { exception: "Ljava/lang/$name;", message } }
+fn null_error() -> Error { thrown("NullPointerException", "null reference") }
+
+fn reg(r: [u64], i: u64) -> u64 fails { Error } {
+    if i >= r.len() { fail problem("register v$i out of bounds") }
+    r[i]
+}
+
+fn primitive(v: u64) -> u64 fails { Error } {
+    if v >= REF { fail problem("reference used as primitive") }
+    v
+}
+
+fn reference(v: u64) -> u64 fails { Error } {
+    if v != 0 && (v <= REF || v >> 32 != 1) { fail problem("primitive used as reference") }
+    v
+}
+
+fn int_at(r: [u64], i: u64) -> i32 fails { Error } { primitive(reg(r, i)?)?.to_i32() }
+
+fn pair(r: [u64], i: u64) -> u64 fails { Error } {
+    primitive(reg(r, i)?)? | (primitive(reg(r, i + 1)?)? << 32)
+}
+
+fn put(mut r: [u64], i: u64, v: ResultWord) fails { Error } {
+    if v.size == 0 || i + v.size > r.len() { fail problem("invalid register write to v$i") }
+    if v.size == 1 { r[i] = v.bits }
+    else {
+        r[i] = v.bits & NONE
+        r[i + 1] = v.bits >> 32
+    }
+}
+
+@overflow(wrap)
+fn int_op(op: u64, x: i32, y: i32) -> i32 fails { Error } {
+    if op == 3 || op == 4 {
+        if y == 0 { fail thrown("ArithmeticException", "/ by zero") }
+        if y == -1 { return if op == 3 { -x } else { 0 } }
+    }
+    match op {
+        0 => x + y
+        1 => x - y
+        2 => x * y
+        3 => x / y
+        4 => x % y
+        5 => x & y
+        6 => x | y
+        7 => x ^ y
+        8 => x << (y & 31)
+        9 => x >> (y & 31)
+        10 => (x.to_u32() >> (y.to_u32() & 31)).to_i32()
+        _ => fail problem("invalid int operation")
+    }
+}
+
+@overflow(wrap)
+fn long_op(op: u64, x: i64, y: i64) -> i64 fails { Error } {
+    if op == 3 || op == 4 {
+        if y == 0 { fail thrown("ArithmeticException", "/ by zero") }
+        if y == -1 { return if op == 3 { -x } else { 0 } }
+    }
+    match op {
+        0 => x + y
+        1 => x - y
+        2 => x * y
+        3 => x / y
+        4 => x % y
+        5 => x & y
+        6 => x | y
+        7 => x ^ y
+        8 => x << (y & 63)
+        9 => x >> (y & 63)
+        10 => (x.to_u64() >> (y.to_u64() & 63)).to_i64()
+        _ => fail problem("invalid long operation")
+    }
+}
+
+fn binary(r: [u64], op: u64, b: u64, c: u64) -> ResultWord fails { Error } {
+    if op <= 0x9a { return integer(int_op(op - 0x90, int_at(r, b)?, int_at(r, c)?)?) }
+    if op <= 0xa5 {
+        let y = if op >= 0xa3 { int_at(r, c)?.to_i64() } else { pair(r, c)?.to_i64() }
+        return wide(long_op(op - 0x9b, pair(r, b)?.to_i64(), y)?.to_u64())
+    }
+    if op <= 0xaa {
+        let x = std.f32.from_bits(int_at(r, b)?.to_u32())
+        let y = std.f32.from_bits(int_at(r, c)?.to_u32())
+        return float32(match op { 0xa6 => x + y, 0xa7 => x - y, 0xa8 => x * y, 0xa9 => x / y, _ => x % y })
+    }
+    let x = std.f64.from_bits(pair(r, b)?)
+    let y = std.f64.from_bits(pair(r, c)?)
+    float64(match op { 0xab => x + y, 0xac => x - y, 0xad => x * y, 0xae => x / y, _ => x % y })
+}
+
+@overflow(wrap)
+fn unary(r: [u64], op: u64, b: u64) -> ResultWord fails { Error } {
+    let v = int_at(r, b)?
+    match op {
+        0x7b => integer(-v)
+        0x7c => integer(v ^ -1)
+        0x7d => wide(0 - pair(r, b)?)
+        0x7e => wide(pair(r, b)? ^ std.u64.MAX)
+        0x7f => float32(-std.f32.from_bits(v.to_u32()))
+        0x80 => float64(-std.f64.from_bits(pair(r, b)?))
+        0x81 => wide(v.to_u64())
+        0x82 => float32(v.to_f32())
+        0x83 => float64(v.to_f64())
+        0x84 => integer(pair(r, b)?.to_i32())
+        0x85 => float32(pair(r, b)?.to_i64().to_f32())
+        0x86 => float64(pair(r, b)?.to_i64().to_f64())
+        0x87 => integer(std.f32.from_bits(v.to_u32()).to_i32())
+        0x88 => wide(std.f32.from_bits(v.to_u32()).to_i64().to_u64())
+        0x89 => float64(std.f32.from_bits(v.to_u32()).to_f64())
+        0x8a => integer(std.f64.from_bits(pair(r, b)?).to_i32())
+        0x8b => wide(std.f64.from_bits(pair(r, b)?).to_i64().to_u64())
+        0x8c => float32(std.f64.from_bits(pair(r, b)?).to_f32())
+        0x8d => integer(v.to_i8().to_i32())
+        0x8e => integer(v.to_u16().to_i32())
+        0x8f => integer(v.to_i16().to_i32())
+        _ => fail problem("invalid numeric conversion")
+    }
+}
+
+fn compare(r: [u64], op: u64, b: u64, c: u64) -> i32 fails { Error } {
+    if op == 0x31 {
+        let x = pair(r, b)?.to_i64()
+        let y = pair(r, c)?.to_i64()
+        return if x == y { 0 } else if x < y { -1 } else { 1 }
+    }
+    let x = if op < 0x2f { std.f32.from_bits(int_at(r, b)?.to_u32()).to_f64() } else { std.f64.from_bits(pair(r, b)?) }
+    let y = if op < 0x2f { std.f32.from_bits(int_at(r, c)?.to_u32()).to_f64() } else { std.f64.from_bits(pair(r, c)?) }
+    if x == y { 0 } else if x < y { -1 } else if x > y || op == 0x2e || op == 0x30 { 1 } else { -1 }
+}

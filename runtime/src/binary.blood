@@ -5,6 +5,7 @@ namespace droidless
 pub struct Error {
     message: str
     guest: u64 = 0
+    exception: str = ""
 }
 
 fn problem(move message: str) -> Error { Error { message } }

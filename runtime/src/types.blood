@@ -1,0 +1,258 @@
+namespace droidless
+
+fn platform_parent(ty: str) -> str {
+    match ty {
+        "Ljava/lang/ArithmeticException;"
+        | "Ljava/lang/NullPointerException;"
+        | "Ljava/lang/ClassCastException;"
+        | "Ljava/lang/NegativeArraySizeException;"
+        | "Ljava/lang/ArrayStoreException;"
+        | "Ljava/lang/IllegalArgumentException;"
+        | "Ljava/lang/IllegalStateException;"
+        | "Ljava/lang/IllegalMonitorStateException;"
+        | "Ljava/lang/UnsupportedOperationException;"
+        | "Ljava/util/concurrent/RejectedExecutionException;"
+        | "Ljava/util/NoSuchElementException;"
+        | "Ljava/util/ConcurrentModificationException;"
+        | "Ljava/lang/IndexOutOfBoundsException;"
+        | "Ljava/util/MissingResourceException;"
+        | "Landroid/content/res/Resources$$NotFoundException;"
+        | "Landroid/database/sqlite/SQLiteException;" => "Ljava/lang/RuntimeException;"
+        "Ljava/lang/NumberFormatException;"
+        | "Ljava/util/regex/PatternSyntaxException;"
+        | "Ljava/lang/IllegalThreadStateException;" => "Ljava/lang/IllegalArgumentException;"
+        "Ljava/util/concurrent/CancellationException;"
+        | "Ljava/nio/channels/NonReadableChannelException;"
+        | "Ljava/nio/channels/NonWritableChannelException;" => "Ljava/lang/IllegalStateException;"
+        "Ljava/util/concurrent/ExecutionException;"
+        | "Ljava/util/concurrent/TimeoutException;"
+        | "Ljava/lang/InterruptedException;"
+        | "Lorg/xml/sax/SAXException;"
+        | "Ljava/lang/RuntimeException;"
+        | "Ljava/lang/ReflectiveOperationException;"
+        | "Ljava/io/IOException;" => "Ljava/lang/Exception;"
+        "Ljava/lang/ArrayIndexOutOfBoundsException;"
+        | "Ljava/lang/StringIndexOutOfBoundsException;" => "Ljava/lang/IndexOutOfBoundsException;"
+        "Landroid/database/sqlite/SQLiteDoneException;" => "Landroid/database/sqlite/SQLiteException;"
+        "Ljava/lang/ClassNotFoundException;"
+        | "Ljava/lang/NoSuchFieldException;"
+        | "Ljava/lang/NoSuchMethodException;"
+        | "Ljava/lang/reflect/InvocationTargetException;"
+        | "Ljava/lang/InstantiationException;"
+        | "Ljava/lang/IllegalAccessException;" => "Ljava/lang/ReflectiveOperationException;"
+        "Ljava/lang/ExceptionInInitializerError;"
+        | "Ljava/lang/NoClassDefFoundError;"
+        | "Ljava/lang/IncompatibleClassChangeError;" => "Ljava/lang/LinkageError;"
+        "Ljava/lang/LinkageError;"
+        | "Ljava/lang/AssertionError;" => "Ljava/lang/Error;"
+        "Ljava/lang/NoSuchFieldError;"
+        | "Ljava/lang/IllegalAccessError;" => "Ljava/lang/IncompatibleClassChangeError;"
+        "Ljava/lang/Error;"
+        | "Ljava/lang/Exception;" => "Ljava/lang/Throwable;"
+        "Ljava/io/FileNotFoundException;"
+        | "Ljava/io/UnsupportedEncodingException;"
+        | "Ljava/nio/channels/ClosedChannelException;" => "Ljava/io/IOException;"
+        "Landroid/app/Dialog$$ListenersHandler;" => "Landroid/os/Handler;"
+        "Landroid/view/MotionEvent;" => "Landroid/view/InputEvent;"
+        "Landroid/text/TextPaint;" => "Landroid/graphics/Paint;"
+        "Landroid/text/SpannableStringBuilder;" => "Landroid/text/Editable;"
+        "Landroid/text/Editable;"
+        | "Landroid/text/SpannableString;" => "Landroid/text/Spannable;"
+        "Landroid/text/Spannable;"
+        | "Landroid/text/SpannedString;" => "Landroid/text/Spanned;"
+        "Landroid/text/Spanned;" => "Ljava/lang/CharSequence;"
+        "Ljava/util/ListResourceBundle;" => "Ljava/util/ResourceBundle;"
+        "Landroid/text/TextUtils$$TruncateAt;" => "Ljava/lang/Enum;"
+        "Ljava/lang/ref/WeakReference;" => "Ljava/lang/ref/Reference;"
+        "Ljava/io/FileInputStream;" => "Ljava/io/InputStream;"
+        "Ljava/io/FileOutputStream;" => "Ljava/io/OutputStream;"
+        "Ljava/nio/channels/FileChannel;" => "Ljava/nio/channels/spi/AbstractInterruptibleChannel;"
+        "Ljava/nio/channels/SeekableByteChannel;" => "Ljava/nio/channels/ByteChannel;"
+        "Ljava/nio/channels/GatheringByteChannel;" => "Ljava/nio/channels/WritableByteChannel;"
+        "Ljava/nio/channels/ScatteringByteChannel;" => "Ljava/nio/channels/ReadableByteChannel;"
+        "Ljava/nio/channels/ReadableByteChannel;"
+        | "Ljava/nio/channels/WritableByteChannel;" => "Ljava/nio/channels/Channel;"
+        "Ljava/nio/channels/Channel;" => "Ljava/io/Closeable;"
+        "Ljava/io/Closeable;" => "Ljava/lang/AutoCloseable;"
+        "Ljava/lang/Double;"
+        | "Ljava/lang/Integer;"
+        | "Ljava/lang/Long;"
+        | "Ljava/lang/Float;"
+        | "Ljava/lang/Short;"
+        | "Ljava/lang/Byte;" => "Ljava/lang/Number;"
+        "Landroid/graphics/drawable/ColorDrawable;"
+        | "Landroid/graphics/drawable/DrawableContainer;"
+        | "Landroid/graphics/drawable/BitmapDrawable;"
+        | "Landroid/graphics/drawable/GradientDrawable;"
+        | "Landroid/graphics/drawable/LayerDrawable;"
+        | "Landroid/graphics/drawable/RippleDrawable;"
+        | "Landroid/graphics/drawable/InsetDrawable;" => "Landroid/graphics/drawable/Drawable;"
+        "Landroid/graphics/drawable/StateListDrawable;" => "Landroid/graphics/drawable/DrawableContainer;"
+        "Landroid/animation/ObjectAnimator;" => "Landroid/animation/ValueAnimator;"
+        "Landroid/animation/ValueAnimator;" => "Landroid/animation/Animator;"
+        "Ljava/lang/reflect/Constructor;"
+        | "Ljava/lang/reflect/Field;" => "Ljava/lang/reflect/AccessibleObject;"
+        "Landroid/view/ViewGroup$$MarginLayoutParams;"
+        | "Landroid/view/WindowManager$$LayoutParams;"
+        | "Landroid/widget/AbsListView$$LayoutParams;" => "Landroid/view/ViewGroup$$LayoutParams;"
+        "Landroid/widget/TableLayout$$LayoutParams;"
+        | "Landroid/widget/TableRow$$LayoutParams;" => "Landroid/widget/LinearLayout$$LayoutParams;"
+        "Landroid/widget/LinearLayout$$LayoutParams;"
+        | "Landroid/widget/FrameLayout$$LayoutParams;" => "Landroid/view/ViewGroup$$MarginLayoutParams;"
+        "Ljava/util/concurrent/ThreadPoolExecutor;" => "Ljava/util/concurrent/ExecutorService;"
+        "Ljava/util/concurrent/ExecutorService;" => "Ljava/util/concurrent/Executor;"
+        "Ljava/util/concurrent/FutureTask;" => "Ljava/util/concurrent/RunnableFuture;"
+        "Ljava/util/concurrent/RunnableFuture;" => "Ljava/util/concurrent/Future;"
+        "Ljava/util/HashSet;"
+        | "Ljava/util/TreeSet;" => "Ljava/util/AbstractSet;"
+        "Ljava/util/HashMap;"
+        | "Ljava/util/WeakHashMap;" => "Ljava/util/AbstractMap;"
+        "Ljava/util/Hashtable;" => "Ljava/util/Dictionary;"
+        "Ljava/util/LinkedHashMap;"
+        | "Ljava/util/concurrent/ConcurrentHashMap;" => "Ljava/util/HashMap;"
+        "Ljava/util/ArrayList;"
+        | "Ljava/util/Vector;" => "Ljava/util/AbstractList;"
+        "Ljava/util/Stack;" => "Ljava/util/Vector;"
+        "Ldroidless/runtime/UnmodifiableRandomAccessList;" => "Ldroidless/runtime/UnmodifiableList;"
+        "Ljava/util/concurrent/LinkedBlockingQueue;" => "Ljava/util/AbstractQueue;"
+        "Ljava/util/AbstractSet;"
+        | "Ljava/util/AbstractList;"
+        | "Ljava/util/AbstractQueue;" => "Ljava/util/AbstractCollection;"
+        "Landroid/widget/Button;"
+        | "Landroid/widget/EditText;"
+        | "Landroid/widget/CheckedTextView;" => "Landroid/widget/TextView;"
+        "Landroid/widget/ImageButton;" => "Landroid/widget/ImageView;"
+        "Landroid/view/ViewStub;"
+        | "Landroid/widget/ImageView;"
+        | "Landroid/widget/Space;"
+        | "Landroid/widget/TextView;"
+        | "Landroid/view/ViewGroup;"
+        | "Landroid/widget/ProgressBar;" => "Landroid/view/View;"
+        "Landroid/widget/GridView;"
+        | "Landroid/widget/ListView;" => "Landroid/widget/AbsListView;"
+        "Landroid/widget/AbsListView;" => "Landroid/widget/AdapterView;"
+        "Landroid/widget/AdapterView;"
+        | "Landroid/widget/RelativeLayout;"
+        | "Landroid/widget/ScrollView;"
+        | "Landroid/widget/HorizontalScrollView;"
+        | "Landroid/widget/LinearLayout;"
+        | "Landroid/widget/FrameLayout;"
+        | "Landroid/widget/Toolbar;"
+        | "Landroid/widget/GridLayout;" => "Landroid/view/ViewGroup;"
+        "Landroid/widget/ListAdapter;"
+        | "Landroid/widget/SpinnerAdapter;" => "Landroid/widget/Adapter;"
+        "Landroid/database/DataSetObservable;" => "Landroid/database/Observable;"
+        "Ldroidless/runtime/GridObserver;" => "Landroid/database/DataSetObserver;"
+        "Landroid/widget/TableRow;"
+        | "Landroid/widget/TableLayout;"
+        | "Landroid/widget/RadioGroup;" => "Landroid/widget/LinearLayout;"
+        "Landroid/app/Activity;"
+        | "Landroid/app/Application;"
+        | "Landroid/view/ContextThemeWrapper;" => "Landroid/content/ContextWrapper;"
+        "Landroid/content/ContextWrapper;" => "Landroid/content/Context;"
+        "Landroid/widget/CompoundButton;" => "Landroid/widget/Button;"
+        "Landroid/widget/CheckBox;"
+        | "Landroid/widget/RadioButton;"
+        | "Landroid/widget/Switch;"
+        | "Landroid/widget/ToggleButton;" => "Landroid/widget/CompoundButton;"
+        "Landroid/app/AlertDialog;" => "Landroid/app/Dialog;"
+        "Landroid/widget/SeekBar;" => "Landroid/widget/ProgressBar;"
+        "Ljava/lang/Object;" | "" => ""
+        _ => "Ljava/lang/Object;"
+    }
+}
+
+fn Apk.parent(apk: Apk, ty: str) -> str {
+    if apk.classes.lookup(ty) is .Some(loc) { return apk.class_at(loc).parent.clone() }
+    platform_parent(ty)
+}
+
+fn platform_interface(ty: str, goal: str) -> bool {
+    match goal {
+        "Ljava/lang/CharSequence;" => ty == "Ljava/lang/String;" || ty == "Ljava/lang/StringBuilder;" || ty == "Ljava/lang/StringBuffer;"
+        "Ljava/lang/Comparable;" => ty == "Ljava/lang/String;" || ty == "Ljava/lang/Number;"
+        "Ljava/io/Serializable;" => ty == "Ljava/lang/String;" || ty == "Ljava/lang/Number;" || ty == "Ljava/lang/Boolean;" ||
+            ty == "Ljava/util/HashMap;" || ty == "Ljava/util/ArrayList;" || ty == "Ljava/util/HashSet;"
+        "Ljava/util/List;" | "Ljava/util/RandomAccess;" => ty == "Ljava/util/AbstractList;" || ty == "Ljava/util/concurrent/CopyOnWriteArrayList;"
+        "Ljava/util/Set;" => ty == "Ljava/util/AbstractSet;"
+        "Ljava/util/Map;" => ty == "Ljava/util/AbstractMap;" || ty == "Ljava/util/Hashtable;"
+        "Ljava/util/Collection;" | "Ljava/lang/Iterable;" => ty == "Ljava/util/AbstractCollection;" || ty == "Ljava/util/concurrent/CopyOnWriteArrayList;"
+        "Ljava/lang/Runnable;" => ty == "Ljava/lang/Thread;" || ty == "Ljava/util/TimerTask;" || ty == "Ljava/util/concurrent/RunnableFuture;"
+        "Landroid/os/Parcelable;" => ty == "Landroid/net/Uri;" || ty == "Landroid/os/Bundle;" || ty == "Landroid/content/Intent;"
+        "Landroid/os/Parcelable$$Creator;" => ty == "Landroid/os/Parcelable$$ClassLoaderCreator;"
+        "Landroid/os/IBinder;" => ty == "Landroid/os/Binder;"
+        "Landroid/view/ViewParent;" => ty == "Landroid/view/ViewGroup;"
+        "Landroid/view/LayoutInflater$$Factory;" => ty == "Landroid/view/LayoutInflater$$Factory2;"
+        "Landroid/widget/Adapter;" | "Landroid/widget/ListAdapter;" | "Landroid/widget/SpinnerAdapter;" => ty == "Landroid/widget/BaseAdapter;"
+        "Landroid/view/Window$$Callback;" => ty == "Landroid/app/Activity;" || ty == "Landroid/app/Dialog;"
+        "Landroid/content/DialogInterface;" => ty == "Landroid/app/Dialog;"
+        "Landroid/graphics/drawable/Drawable$$Callback;" => ty == "Landroid/view/View;"
+        "Landroid/view/GestureDetector$$OnGestureListener;" | "Landroid/view/GestureDetector$$OnDoubleTapListener;" =>
+            ty == "Landroid/view/GestureDetector$$SimpleOnGestureListener;"
+        "Landroid/animation/TimeInterpolator;" | "Landroid/view/animation/Interpolator;" => ty.ends_with("Interpolator;")
+        "Landroid/animation/Animator$$AnimatorListener;" | "Landroid/animation/Animator$$AnimatorPauseListener;" =>
+            ty == "Landroid/animation/AnimatorListenerAdapter;"
+        _ => false
+    }
+}
+
+fn Apk.is_a(apk: Apk, ty: str, target: str) -> bool {
+    if ty == target { return true }
+    let i = 0u64
+    while i < ty.len() && ty.byte(i) == 91 {
+        if i >= target.len() { return false }
+        let goal = target[i..target.len()]
+        if goal == "Ljava/lang/Object;" || goal == "Ljava/lang/Cloneable;" || goal == "Ljava/io/Serializable;" { return true }
+        if target.byte(i) != 91 { return false }
+        i += 1
+    }
+    let from = ty[i..ty.len()]
+    let goal = target[i..target.len()]
+    if !from.starts_with("L") || !goal.starts_with("L") { return false }
+    if goal == "Ljava/lang/Object;" { return true }
+    let work: Vec<str> = [from.clone()]
+    let seen = Set.new<str>()
+    while !work.is_empty() && seen.len() < 128 {
+        let cur = work.pop() ?? break
+        if cur == goal || platform_interface(cur, goal) { return true }
+        if !seen.insert(cur.clone()) { continue }
+        if apk.classes.lookup(cur) is .Some(loc) {
+            for s in apk.class_at(loc).interfaces { work.push(s.clone()) }
+        }
+        let parent = apk.parent(cur)
+        if !parent.is_empty() { work.push(move parent) }
+    }
+    false
+}
+
+fn Apk.resolve(apk: Apk, owner: str, sig: str) -> Option<Location> {
+    let name = owner.clone()
+    for _ in 0..128 {
+        let .Some(loc) = apk.classes.lookup(name) else { break }
+        let cls = apk.class_at(loc)
+        if cls.methods.lookup(sig) is .Some(index) { return .Some(Location { module: loc.module, index }) }
+        if sig.starts_with("<") { break }
+        name = cls.parent.clone()
+    }
+    .None
+}
+
+fn Apk.resolve_field(apk: Apk, owner: str, key: str) -> Option<Location> {
+    let name = owner.clone()
+    for _ in 0..128 {
+        let .Some(loc) = apk.classes.lookup(name) else { break }
+        let cls = apk.class_at(loc)
+        if cls.fields.lookup(key) is .Some(index) { return .Some(Location { module: loc.module, index }) }
+        name = cls.parent.clone()
+    }
+    .None
+}
+
+fn Apk.base(apk: Apk, owner: str) -> str fails { Error } {
+    let name = owner.clone()
+    for _ in 0..128 {
+        if !apk.classes.contains(name) { return name }
+        name = apk.parent(name)
+    }
+    fail problem("class hierarchy cycle at $owner")
+}

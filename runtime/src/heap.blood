@@ -1,0 +1,149 @@
+namespace droidless
+
+struct Object {
+    handle: u64
+    ty: str
+    text: str = ""
+    bits: u64 = 0
+    fields: Map<str, u64> = Map.new<str, u64>()
+    items: Vec<u64> = []
+    monitor: u64 = 0
+}
+
+struct Frame {
+    method: Location
+    regs: Vec<u64>
+    at: u64 = 0
+    pc: u64 = 0
+    result: ResultWord = ResultWord {}
+    caught: u64 = 0
+    locks: Vec<u64> = []
+}
+
+struct Vm {
+    heap: Vec<Object> = []
+    slots: Vec<u64> = []
+    frames: Vec<Frame> = []
+    statics: Map<str, u64> = Map.new<str, u64>()
+    initialized: Map<str, u64> = Map.new<str, u64>()
+    init_depth: u64 = 0
+    interned: Map<str, u64> = Map.new<str, u64>()
+    classes: Map<str, u64> = Map.new<str, u64>()
+    roots: Vec<u64> = []
+    instructions: u64 = 0
+    budget: u64 = 0
+    calls: u64 = 0
+    collections: u64 = 0
+    tracing: bool = false
+    trace_methods: bool = false
+    trace_framework: bool = false
+    trace: str = ""
+}
+
+fn Vm.alloc(mut vm: Vm, ty: str) -> u64 fails { Error } {
+    if vm.slots.len() >= 1000000 { fail problem("guest object limit reached") }
+    let h = REF + vm.slots.len() + 1
+    vm.slots.push(vm.heap.len())
+    vm.heap.push(Object { handle: h, ty: ty.clone() })
+    h
+}
+
+fn Vm.id(vm: Vm, h: u64) -> u64 fails { Error } {
+    if h == 0 { fail null_error() }
+    if h <= REF || h - REF > vm.slots.len() || vm.slots[h - REF - 1] == NONE { fail problem("invalid guest handle $h") }
+    vm.slots[h - REF - 1]
+}
+
+fn Vm.get(vm: Vm, h: u64) -> view Object fails { Error } { vm.heap[vm.id(h)?] }
+
+fn Vm.field(vm: Vm, h: u64, key: str) -> u64 fails { Error } { vm.get(h)?.fields.get(key) ?? 0 }
+
+fn Vm.set(mut vm: Vm, h: u64, key: str, bits: u64) fails { Error } {
+    let i = vm.id(h)?
+    vm.heap[i].fields.insert(key.clone(), bits)
+}
+
+fn Vm.set_text(mut vm: Vm, h: u64, move text: str) fails { Error } {
+    if text.len() > MIB { fail problem("guest text exceeds 1 MiB") }
+    let i = vm.id(h)?
+    vm.heap[i].text = move text
+}
+
+fn Vm.string(mut vm: Vm, move text: str) -> u64 fails { Error } {
+    let h = vm.alloc("Ljava/lang/String;")?
+    vm.set_text(h, move text)?
+    h
+}
+
+fn Vm.intern(mut vm: Vm, text: str) -> u64 fails { Error } {
+    if vm.interned.lookup(text) is .Some(h) { return h }
+    let h = vm.string(text.clone())?
+    vm.interned.insert(text.clone(), h)
+    h
+}
+
+fn Vm.class_object(mut vm: Vm, ty: str) -> u64 fails { Error } {
+    if vm.classes.lookup(ty) is .Some(h) { return h }
+    let h = vm.alloc("Ljava/lang/Class;")?
+    vm.set_text(h, ty.clone())?
+    vm.classes.insert(ty.clone(), h)
+    h
+}
+
+fn Vm.array(mut vm: Vm, ty: str, length: i32) -> u64 fails { Error } {
+    if !ty.starts_with("[") || ty.len() < 2 { fail problem("invalid array type $ty") }
+    if length < 0 { fail thrown("NegativeArraySizeException", "$length") }
+    if length > 1000000 { fail problem("guest array length limit") }
+    let h = vm.alloc(ty)?
+    let i = vm.id(h)?
+    vm.heap[i].items = Vec.filled<u64>(length.to_u64(), 0)
+    h
+}
+
+fn Vm.array_pos(vm: Vm, h: u64, index: u64) -> u64 fails { Error } {
+    let id = vm.id(h)?
+    if !vm.heap[id].ty.starts_with("[") { fail problem("expected array") }
+    if index >= vm.heap[id].items.len() { fail thrown("ArrayIndexOutOfBoundsException", "${index.to_i32()}") }
+    id
+}
+
+fn Vm.mark(vm: Vm, mut marked: [bool], mut work: Vec<u64>, h: u64) {
+    if h <= REF || h - REF > vm.slots.len() { return }
+    let i = vm.slots[h - REF - 1]
+    if i != NONE && !marked[i] {
+        marked[i] = true
+        work.push(i)
+    }
+}
+
+// Collect at host transaction boundaries. Guest references stay stable when
+// the live array is compacted and retired handles are never issued again.
+fn Vm.collect(mut vm: Vm) {
+    let marked = Vec.filled<bool>(vm.heap.len(), false)
+    let work: Vec<u64> = []
+    for h in vm.roots { vm.mark(mut marked, mut work, h) }
+    for h in vm.statics.values_view() { vm.mark(mut marked, mut work, h) }
+    for h in vm.interned.values_view() { vm.mark(mut marked, mut work, h) }
+    for h in vm.classes.values_view() { vm.mark(mut marked, mut work, h) }
+    for f in vm.frames {
+        for h in f.regs { vm.mark(mut marked, mut work, h) }
+        for h in f.locks { vm.mark(mut marked, mut work, h) }
+        vm.mark(mut marked, mut work, f.caught)
+        if f.result.size == 1 { vm.mark(mut marked, mut work, f.result.bits) }
+    }
+    while !work.is_empty() {
+        let i = work.pop() ?? 0
+        for h in vm.heap[i].fields.values_view() { vm.mark(mut marked, mut work, h) }
+        for h in vm.heap[i].items { vm.mark(mut marked, mut work, h) }
+    }
+    let i = vm.heap.len()
+    while i != 0 {
+        i -= 1
+        if !marked[i] {
+            vm.slots[vm.heap[i].handle - REF - 1] = NONE
+            let _ = vm.heap.swap_remove(i) ?? break
+            if i < vm.heap.len() { vm.slots[vm.heap[i].handle - REF - 1] = i }
+        }
+    }
+    vm.collections += 1
+}

@@ -1,0 +1,67 @@
+namespace droidless
+
+fn init_class(apk: Apk, mut vm: Vm, ty: str) fails { Error } {
+    let .Some(loc) = apk.classes.lookup(ty) else { return }
+    if vm.initialized.lookup(ty) is .Some(state) {
+        if state == 3 { fail thrown("NoClassDefFoundError", ty.clone()) }
+        return
+    }
+    if vm.init_depth >= 128 { fail problem("class initialization depth exceeded") }
+    vm.initialized.insert(ty.clone(), 1)
+    vm.init_depth += 1
+    let cls = apk.class_at(loc)
+    let d = apk.dex[loc.module]
+    try {
+        if !cls.parent.is_empty() && cls.access & 0x200 == 0 { init_class(apk, mut vm, cls.parent)? }
+        for i in 0..cls.values.len() {
+            let item = cls.values[i]
+            let f = d.fields[cls.statics[i]]
+            let bits = match item.kind {
+                23 => vm.intern(d.strings[item.bits])?
+                24 => vm.class_object(d.types[item.bits])?
+                0 | 2 | 3 | 4 | 6 | 16 | 17 | 30 | 31 => item.bits
+                _ => fail problem("unsupported static initializer ${item.kind} for $ty->${f.key}")
+            }
+            if is_ref(f.ty) && bits != 0 { let _ = vm.id(bits)? }
+            vm.statics.insert("$ty->${f.key}", as_kind(f.ty, bits).bits)
+        }
+        if cls.methods.contains("<clinit>()V") {
+            let _ = call(apk, mut vm, ty, "<clinit>()V", [])?
+        }
+    } catch {
+        err => {
+            vm.init_depth -= 1
+            vm.initialized.insert(ty.clone(), 3)
+            if !err.exception.is_empty() && !apk.is_a(err.exception, "Ljava/lang/Error;") {
+                fail thrown("ExceptionInInitializerError", "$ty: ${err.message}")
+            }
+            fail err
+        }
+    }
+    vm.init_depth -= 1
+    vm.initialized.insert(ty.clone(), 2)
+}
+
+fn field_instruction(apk: Apk, mut vm: Vm, f: Field, s: Step) -> ResultWord fails { Error } {
+    let global = s.op >= 0x60
+    let read = s.value.size == 0
+    check_kind(f.ty, (s.op - 0x44) % 7)?
+    let .Some(loc) = apk.resolve_field(f.owner, f.key) else {
+        let base = apk.base(f.owner)?
+        return platform_field(apk, mut vm, base, f, s)?
+    }
+    let field = apk.field_at(loc)
+    if (field.access & 8 != 0) != global { fail thrown("IncompatibleClassChangeError", field.key.clone()) }
+    let key = "${field.owner}->${field.key}"
+    if global {
+        init_class(apk, mut vm, field.owner)?
+        if read { return as_kind(f.ty, vm.statics.get(key) ?? 0) }
+        vm.statics.insert(move key, as_kind(f.ty, s.value.bits).bits)
+    } else {
+        let id = vm.id(s.obj)?
+        if !apk.is_a(vm.heap[id].ty, field.owner) { fail problem("invalid receiver for $key") }
+        if read { return as_kind(f.ty, vm.heap[id].fields.get(key) ?? 0) }
+        vm.heap[id].fields.insert(move key, as_kind(f.ty, s.value.bits).bits)
+    }
+    ResultWord {}
+}
