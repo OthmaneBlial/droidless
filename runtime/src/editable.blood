@@ -1,0 +1,116 @@
+namespace droidless
+
+const EDITABLE_TEXT: str = "Landroid/text/SpannableStringBuilder;"
+const CHANGED: str = "onTextChanged(Ljava/lang/CharSequence;III)V"
+
+fn Vm.buffer(mut vm: Vm, h: u64) -> u64 fails { Error } {
+    let old = vm.field(h,"buffer")?
+    if old != 0 { return old }
+    let text = vm.view(h)?.text.clone()
+    let fresh = vm.child(h,"buffer",EDITABLE_TEXT)?
+    vm.set_text(fresh,move text)?
+    vm.set(fresh,"editor",h)?
+    fresh
+}
+
+fn change_text(apk: Apk, mut vm: Vm, h: u64, text: str, append: bool = false) needs { Platform } fails { Error } {
+    let i = vm.view_id(h)?
+    let before = vm.views[i].text.clone()
+    let start = if append { units(before) } else { 0u64 }
+    let count = if append { 0u64 } else { units(before) }
+    let after = units(text)
+    if text.len() + (if append { before.len() } else { 0u64 }) > MIB { fail problem("TextView length limit") }
+    let observers = vm.field(h, "watchers")?
+    let listeners: Vec<u64> = []
+    if observers != 0 { listeners = vm.get(observers)?.items.clone() }
+    let hooked = apk.resolve(vm.get(h)?.ty,CHANGED).is_some()
+    if !listeners.is_empty() {
+        let old = vm.buffer(h)?
+        for cb in listeners {
+            let _ = call(apk, mut vm, "", "beforeTextChanged(Ljava/lang/CharSequence;III)V",[cb,old,start,count,after])?
+        }
+    }
+    let buffer = vm.field(h,"buffer")?
+    if append {
+        vm.views[i].text.push(text)
+        if buffer != 0 {
+            let at = vm.id(buffer)?
+            vm.heap[at].text.push(text)
+        }
+    } else {
+        vm.views[i].text = text.clone()
+        if buffer != 0 {
+            vm.set(buffer,"editor",0)?
+            vm.set(h,"buffer",0)?
+        }
+    }
+    if hooked || !listeners.is_empty() {
+        let current = vm.buffer(h)?
+        for cb in listeners { let _ = call(apk, mut vm,"",CHANGED,[cb,current,start,count,after])? }
+        if hooked { let _ = call(apk, mut vm,"",CHANGED,[h,current,start,count,after])? }
+        for cb in listeners { let _ = call(apk, mut vm,"","afterTextChanged(Landroid/text/Editable;)V",[cb,current])? }
+    }
+}
+
+fn sequence_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let a = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    let c = reg(args,2) ?? 0
+    if sig == "append(Ljava/lang/CharSequence;)Landroid/text/Editable;" ||
+        sig == "append(Ljava/lang/CharSequence;)Landroid/text/SpannableStringBuilder;" ||
+        sig == "append(C)Landroid/text/Editable;" || sig == "append(C)Landroid/text/SpannableStringBuilder;" {
+        let tail = if sig.starts_with("append(C)") { utf16([b.to_u16()])? } else { object_text(apk, mut vm,b)? }
+        let editor = vm.field(a, "editor")?
+        if editor != 0 { change_text(apk, mut vm, editor, tail, true)? }
+        else {
+            let i = vm.id(a)?
+            if vm.heap[i].text.len()+tail.len() > MIB { fail problem("editable length limit") }
+            vm.heap[i].text.push(tail)
+        }
+        return .Some(single(a))
+    }
+    if sig == "getSpans(IILjava/lang/Class;)[Ljava/lang/Object;" || sig == "nextSpanTransition(IILjava/lang/Class;)I" {
+        if b > c || c > units(vm.get(a)?.text) { fail thrown("IndexOutOfBoundsException","span query range") }
+        let kind = reg(args,3)?
+        let ty = if kind == 0 { "Ljava/lang/Object;" } else { vm.text(kind)? }
+        if !ty.starts_with("L") && !ty.starts_with("[") { fail problem("invalid span class") }
+        let selected: Vec<u64> = []
+        let next = c
+        for item in vm.get(a)?.items {
+            if kind != 0 && (item == 0 || !apk.is_a(vm.get(item)?.ty,ty)) { continue }
+            let start = vm.field(a,"start:$item")?
+            let end = vm.field(a,"end:$item")?
+            if start > b && start < next { next = start }
+            if end > b && end < next { next = end }
+            if start <= c && end >= b && (start == end || b == c || (start < c && end > b)) { selected.push(item) }
+        }
+        if sig.starts_with("next") { return .Some(single(next)) }
+        let array = vm.alloc("[$ty")?
+        let i = vm.id(array)?
+        vm.heap[i].items = move selected
+        return .Some(single(array))
+    }
+    if sig == "setSpan(Ljava/lang/Object;III)V" || sig == "removeSpan(Ljava/lang/Object;)V" {
+        let i = vm.id(a)?
+        for n in 0..vm.heap[i].items.len() {
+            if vm.heap[i].items[n] == b { let _ = vm.heap[i].items.remove(n) ?? 0; break }
+        }
+        if sig.starts_with("remove") { return .Some(ResultWord {}) }
+        let end = reg(args,3)?
+        if c > end || end > units(vm.heap[i].text) { fail thrown("IndexOutOfBoundsException","span set range") }
+        if vm.heap[i].items.len() >= 8192 { fail problem("span limit") }
+        vm.heap[i].items.push(b)
+        vm.set(a,"start:$b",c)?
+        vm.set(a,"end:$b",end)?
+        vm.set(a,"flags:$b",reg(args,4)?)?
+        return .Some(ResultWord {})
+    }
+    let key = match sig {
+        "getSpanStart(Ljava/lang/Object;)I" => "start"
+        "getSpanEnd(Ljava/lang/Object;)I" => "end"
+        "getSpanFlags(Ljava/lang/Object;)I" => "flags"
+        _ => return .None
+    }
+    if !vm.get(a)?.items.contains(b) { return .Some(single(if key == "flags" { 0u64 } else { NONE })) }
+    .Some(single(vm.field(a,"$key:$b")?))
+}

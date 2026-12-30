@@ -1,0 +1,75 @@
+namespace droidless
+
+const DATE: str = "Ljava/util/Date;"
+const LOCALE: str = "Ljava/util/Locale;"
+const RES_BUNDLE: str = "Ljava/util/ResourceBundle;"
+const LIST_BUNDLE: str = "Ljava/util/ListResourceBundle;"
+
+fn bundle_missing(move message: str) -> Error {
+    Error { exception: "Ljava/util/MissingResourceException;", message }
+}
+
+fn locale_call(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let a = reg(args,0) ?? 0
+    let b = reg(args,1) ?? 0
+    if ty == DATE {
+        match sig {
+            "<init>()V" => {
+                let ms = vm.epoch + vm.now
+                vm.set(a,"time",ms)?
+            }
+            "<init>(J)V" | "setTime(J)V" => vm.set(a,"time",pair(args,1)?)?
+            "getTime()J" => return .Some(wide(vm.field(a,"time")?))
+            "equals(Ljava/lang/Object;)Z" => return .Some(truth(b != 0 && apk.is_a(vm.get(b)?.ty,DATE) &&
+                vm.field(a,"time")? == vm.field(b,"time")?))
+            _ => return .None
+        }
+        return .Some(ResultWord {})
+    }
+    if ty == LOCALE {
+        // shortcut: the shared resource configuration is en_US until hosts supply locale overrides.
+        return match sig {
+            "getDefault()Ljava/util/Locale;" => .Some(single(shared_object(mut vm,LOCALE)?))
+            "getLanguage()Ljava/lang/String;" => vm_reply(mut vm,"en")?
+            "getCountry()Ljava/lang/String;" => vm_reply(mut vm,"US")?
+            "getVariant()Ljava/lang/String;" => vm_reply(mut vm,"")?
+            "toString()Ljava/lang/String;" => vm_reply(mut vm,"en_US")?
+            _ => .None
+        }
+    }
+    if sig == "<init>()V" { return .Some(ResultWord {}) }
+    if sig == "getBundle(Ljava/lang/String;Ljava/util/Locale;)Ljava/util/ResourceBundle;" ||
+        sig == "getBundle(Ljava/lang/String;)Ljava/util/ResourceBundle;" {
+        if a == 0 || (args.len() > 1 && b == 0) { fail null_error() }
+        let base = vm.text(a)?
+        for suffix in ["_en_US", "_en", ""] {
+            let name = descriptor("$base$suffix")
+            if !apk.classes.contains(name) || !apk.is_a(name,RES_BUNDLE) { continue }
+            init_class(apk, mut vm, name)?
+            let instance = vm.alloc(name)?
+            let _ = call(apk, mut vm, name,"<init>()V",[instance])?
+            return .Some(single(instance))
+        }
+        fail bundle_missing("resource bundle class $base")
+    }
+    if sig != "getString(Ljava/lang/String;)Ljava/lang/String;" && sig != "containsKey(Ljava/lang/String;)Z" { return .None }
+    if b == 0 { fail null_error() }
+    let key = vm.text(b)?
+    if vm.field(a,"indexed")? == 0 {
+        let contents = call(apk, mut vm,"","getContents()[[Ljava/lang/Object;",[a])?.bits
+        let rows = vm.get(contents)?.items.clone()
+        for row in rows {
+            let pair = vm.get(row)?.items
+            if pair.len() != 2 || pair[0] == 0 || pair[1] == 0 { fail problem("invalid resource bundle row") }
+            let name = vm.text(pair[0])?
+            let value = pair[1]
+            vm.set(a,"entry:$name",value)?
+        }
+        vm.set(a,"indexed",1)?
+    }
+    let value = vm.field(a,"entry:$key")?
+    if sig == "containsKey(Ljava/lang/String;)Z" { return .Some(truth(value != 0)) }
+    if value == 0 { fail bundle_missing("missing resource bundle key $key") }
+    if vm.get(value)?.ty != "Ljava/lang/String;" { fail thrown("ClassCastException","resource bundle value is not a string") }
+    .Some(single(value))
+}

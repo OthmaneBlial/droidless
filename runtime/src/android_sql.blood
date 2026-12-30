@@ -73,6 +73,15 @@ fn values_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { E
 }
 
 fn sql_ident(name: str) -> str {
+    // ContentValues may already use SQLite identifier quoting.
+    if name.len() >= 2 {
+        let q = name.byte(0)
+        if (q == 96 || q == 34 || q == 91) && name.byte(name.len()-1) == (if q == 91 { 93u8 } else { q }) {
+            let raw = name[1..name.len()-1].clone()
+            let clean = if q == 96 { raw.replace("``","`") } else if q == 34 { raw.replace("\"\"","\"") } else { raw.clone() }
+            return "\"${clean.replace("\"","\"\"")}\""
+        }
+    }
     let escaped = name.replace("\"", "\"\"")
     "\"$escaped\""
 }
@@ -156,4 +165,11 @@ fn database_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs {
         _ => return .None
     }
     .Some(ResultWord {})
+}
+
+test "ContentValues identifiers normalize SQLite quoting before binding" {
+    assert sql_ident("`Note`") == "\"Note\""
+    assert sql_ident("[group]") == "\"group\""
+    assert sql_ident("\"two\"\"quotes\"") == "\"two\"\"quotes\""
+    assert sql_ident("`a\"b`") == "\"a\"\"b\""
 }

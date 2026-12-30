@@ -38,7 +38,7 @@ fn valid_package(pkg: str) -> bool {
 }
 
 fn manifest(data: [u8]) -> Manifest fails { Error } {
-    let doc = xml(data)?
+    let doc = binary_xml(data)?
     let root = doc[0]
     let pkg = root.text("package")
     if root.name != "manifest" || !valid_package(pkg) { fail format_error("invalid manifest package") }

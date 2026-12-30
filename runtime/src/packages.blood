@@ -34,7 +34,7 @@ fn activity_info(apk: Apk, mut vm: Vm, component: u64, flags: u64) -> u64 fails 
     vm.set(h, "name", cls)?
     vm.set(h, "theme", apk.manifest.themes.get(name) ?? 0)?
     let .Some(raw) = apk.files.get_view("AndroidManifest.xml") else { fail format_error("missing manifest") }
-    let doc = xml(raw.view_of())?
+    let doc = binary_xml(raw.view_of())?
     for entry in doc {
         if entry.name != "activity" || qualify(apk.manifest.package, entry.text("name")) != name { continue }
         let parent = entry.text("parentActivityName")

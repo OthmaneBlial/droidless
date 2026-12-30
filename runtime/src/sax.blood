@@ -1,0 +1,125 @@
+namespace droidless
+
+const SAX_FACTORY: str = "Ljavax/xml/parsers/SAXParserFactory;"
+const SAX_PARSER: str = "Ljavax/xml/parsers/SAXParser;"
+const SAX_SOURCE: str = "Lorg/xml/sax/InputSource;"
+const SAX_ATTRIBUTES: str = "Lorg/xml/sax/Attributes;"
+const SAX_HANDLER: str = "Lorg/xml/sax/helpers/DefaultHandler;"
+const SAX_START: str = "startElement(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lorg/xml/sax/Attributes;)V"
+const SAX_END: str = "endElement(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"
+const STRING_READER: str = "Ljava/io/StringReader;"
+
+fn sax_error(move text: str) -> Error {
+    Error { exception: "Lorg/xml/sax/SAXException;", message: move text }
+}
+
+fn sax_events(apk: Apk, mut vm: Vm, h: u64, source: str) needs { Platform } fails { Error } {
+    if source.len() > MIB { fail sax_error("SAX input exceeds 1 MiB") }
+    let bytes: Vec<u8> = []
+    bytes.push_bytes(source)
+    let scan = xml.Scanner.new()
+    scan.push(bytes.view_of())
+    scan.finish()
+    let stack: Vec<str> = []
+    let root = false
+    let blank = vm.intern("")?
+    let _ = call(apk, mut vm,"","startDocument()V",[h])?
+    for _ in 0..65536 {
+        let offset = scan.offset()
+        let step = scan.next() ?? fail sax_error("malformed XML near byte $offset")
+        if step is .Eof {
+            if !root || !stack.is_empty() { fail sax_error("incomplete document") }
+            let _ = call(apk, mut vm,"","endDocument()V",[h])?
+            return
+        }
+        let .Token { token } = step else { fail sax_error("incomplete XML token") }
+        let buf = scan.buffer()
+        match token.kind {
+            .Declaration => fail sax_error("DTD disabled")
+            .Comment | .Pi => {}
+            .StartTag | .EmptyTag => {
+                if root && stack.is_empty() { fail sax_error("multiple roots") }
+                if stack.len() >= 128 { fail sax_error("XML nesting limit") }
+                root = true
+                let name = utf8(token.qualified(buf))?
+                let tag = vm.string(name.clone())?
+                let attrs = vm.alloc(SAX_ATTRIBUTES)?
+                let it = token.attrs(buf)
+                while it.next(buf) is .Some(attr) {
+                    let key = utf8(attr.qualified(buf))?
+                    let text = vm.string(attr.value(buf))?
+                    vm.set(attrs, "attr:$key", text)?
+                }
+                let _ = call(apk, mut vm,"",SAX_START,[h,blank,blank,tag,attrs])?
+                if token.kind is .EmptyTag {
+                    let _ = call(apk, mut vm,"",SAX_END,[h,blank,blank,tag])?
+                } else { stack.push(move name) }
+            }
+            .EndTag => {
+                let name = utf8(token.qualified(buf))?
+                if (stack.pop() ?? "") != name { fail sax_error("unexpected end element $name") }
+                let tag = vm.string(move name)?
+                let _ = call(apk, mut vm,"",SAX_END,[h,blank,blank,tag])?
+            }
+            .Text | .Cdata => {
+                let text = if token.kind is .Cdata { utf8(token.content(buf))? } else { xml.decode(token.content(buf)) }
+                if stack.is_empty() {
+                    if !text.trim().is_empty() || token.kind is .Cdata { fail sax_error("text outside XML root") }
+                    continue
+                }
+                let data = std.utf16.utf8_to_utf16(text)
+                let chars = vm.array("[C",data.len().to_i32())?
+                let i = vm.id(chars)?
+                for n in 0..data.len() { vm.heap[i].items[n] = data[n].to_u64() }
+                let _ = call(apk, mut vm,"","characters([CII)V",[h,chars,0,data.len()])?
+            }
+        }
+    }
+    fail sax_error("XML token limit")
+}
+
+fn sax_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let a = reg(args,0) ?? 0
+    let b = reg(args,1) ?? 0
+    if owner == SAX_FACTORY {
+        if sig == "newInstance()Ljavax/xml/parsers/SAXParserFactory;" { return .Some(single(vm.alloc(owner)?)) }
+        if sig == "newSAXParser()Ljavax/xml/parsers/SAXParser;" { return .Some(single(vm.alloc(SAX_PARSER)?)) }
+    }
+    if owner == STRING_READER && sig == "<init>(Ljava/lang/String;)V" {
+        if b == 0 { fail null_error() }
+        vm.set(a,"source",b)?
+    } else if owner == SAX_SOURCE && sig == "<init>(Ljava/io/Reader;)V" {
+        let source = vm.field(b,"source")?
+        if source == 0 { fail problem("unsupported SAX reader") }
+        vm.set(a,"source",source)?
+    } else if owner == SAX_HANDLER {
+        if sig != "<init>()V" && sig != SAX_START && sig != SAX_END && sig != "characters([CII)V" &&
+            sig != "startDocument()V" && sig != "endDocument()V" { return .None }
+    } else if owner == SAX_ATTRIBUTES && sig == "getValue(Ljava/lang/String;)Ljava/lang/String;" {
+        let key = vm.text(b)?
+        return .Some(single(vm.field(a,"attr:$key")?))
+    } else if owner == SAX_PARSER && sig == "parse(Lorg/xml/sax/InputSource;Lorg/xml/sax/helpers/DefaultHandler;)V" {
+        let source = vm.get(vm.field(b,"source")?)?.text.clone()
+        sax_events(apk, mut vm, reg(args,2)?,source)?
+    } else { return .None }
+    .Some(ResultWord {})
+}
+
+
+test "StringReader SAX delivery is bounded and rejects malformed documents and declarations" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm {}
+        let h = vm.alloc(SAX_HANDLER)?
+        sax_events(apk, mut vm,h,"<p a='A &amp; B'>Café &lt;<![CDATA[<]]><br/></p>")?
+        let attrs = 0u64
+        for obj in vm.heap { if obj.ty == SAX_ATTRIBUTES { attrs = obj.handle; break } }
+        assert attrs != 0
+        assert vm.text(vm.field(attrs,"attr:a")?)? == "A & B"
+        for text in ["<!DOCTYPE x><x/>","<p></b>","<a><b>","<one/><two/>","<x a='1' a='2'/>","<a/>text"] {
+            let failure = try sax_events(apk,mut vm,h,text)
+            let .Err(err) = failure else { fail problem("accepted malformed SAX input") }
+            assert err.exception == "Lorg/xml/sax/SAXException;"
+        }
+    }
+}

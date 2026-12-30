@@ -136,6 +136,11 @@ fn process(apk: Apk, mut vm: Vm, i: u64) -> Option<ResultWord> needs { Platform 
 }
 
 fn unwind(apk: Apk, mut vm: Vm, base: u64, move err: Error) fails { Error } {
+    if vm.trace_framework && !err.exception.is_empty() && vm.frames.len() > base {
+        let f = vm.frames[vm.frames.len()-1]
+        let site = apk.method_at(f.method)
+        vm.trace.push("throw ${err.exception} in ${site.owner}->${site.name} at 0x${hex(f.at,4)}: ${err.message}\n")
+    }
     let fault = err.guest
     if !err.exception.is_empty() && fault == 0 {
         fault = vm.alloc(err.exception)?

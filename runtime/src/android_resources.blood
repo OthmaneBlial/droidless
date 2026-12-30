@@ -72,6 +72,11 @@ fn resource_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWor
         _ => {}
     }
     if !sig.starts_with("get") || !sig.contains("(I") { return .None }
+    if sig == "getInteger(I)I" && b >= 0x010e0000 && b <= 0x010e0002 {
+        // Android's short, medium and long animation times.
+        let times: [u64;3] = [200,400,500]
+        return .Some(single(times[b-0x010e0000]))
+    }
     let resolve = sig != "getValue(ILandroid/util/TypedValue;Z)V" || reg(args, 3)? != 0
     let v = apk.resources.resolved([], Value { kind: 1, data: b }, resolve)?
     if v.value.kind == 0 || (v.value.kind == 1 && !apk.resources.entries.contains(v.id)) { fail resource_fault(b) }
@@ -82,7 +87,7 @@ fn resource_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWor
         }
         "getXml(I)Landroid/content/res/XmlResourceParser;" | "getLayout(I)Landroid/content/res/XmlResourceParser;" => {
             let .Some(file) = apk.files.get_view(v.value.text) else { fail resource_fault(b) }
-            .Some(single(vm.parser(xml(file.view_of())?)?))
+            .Some(single(vm.parser(binary_xml(file.view_of())?)?))
         }
         "getBoolean(I)Z" => .Some(truth(v.value.data != 0))
         "getInteger(I)I" => .Some(single(v.value.data))

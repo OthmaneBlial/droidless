@@ -74,6 +74,7 @@ fn next_wake(vm: Vm) -> i64 {
     for j in vm.jobs {
         let when = if j.wait.reason.is_empty() { j.due } else { j.wait.until }
         if j.wait.reason == "wait" && when <= vm.now && !(ready(vm, j) ?? false) { continue }
+        if when == 0 && (ready(vm, j) ?? false) { return 0 }
         if when > 0 { next = std.num.min(next, when) }
     }
     if next == 0x7fffffffffffffff { return -1 }

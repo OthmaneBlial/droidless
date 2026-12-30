@@ -104,6 +104,11 @@ fn app_service(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Optio
             _ => {}
         }
     }
+    if owner == "Landroid/text/TextUtils;" && sig == "indexOf(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)I" {
+        let src = std.utf16.utf8_to_utf16(vm.get(h)?.text)
+        let needle = std.utf16.utf8_to_utf16(vm.get(b)?.text)
+        return .Some(integer(java_index(src.view_of(),needle.view_of(),0,false)))
+    }
     if owner == "Landroid/text/TextUtils;" && sig == "isEmpty(Ljava/lang/CharSequence;)Z" {
         return .Some(truth(h == 0 || vm.get(h)?.text.is_empty()))
     }

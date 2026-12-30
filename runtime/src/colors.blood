@@ -30,7 +30,7 @@ fn color_list(apk: Apk, mut vm: Vm, a: Value) -> u64 fails { Error } {
     if a.kind >= 28 && a.kind <= 31 { return boxed(mut vm, COLORS, a.data)? }
     if a.kind != 3 || !a.text.ends_with(".xml") { fail problem("unsupported color type ${a.kind}") }
     let .Some(data) = apk.files.get_view(a.text) else { fail problem("color resource missing ${a.text}") }
-    let tree = xml(data.view_of())?
+    let tree = binary_xml(data.view_of())?
     if tree[0].name != "selector" { fail problem("unsupported color root ${tree[0].name}") }
     let h = vm.alloc(COLORS)?
     for idx in tree[0].children {

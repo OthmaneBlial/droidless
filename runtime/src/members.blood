@@ -134,11 +134,14 @@ fn reflect_args(apk: Apk, vm: Vm, sig: str, array: u64) -> Vec<u64> fails { Erro
 fn invoke_member(apk: Apk, mut vm: Vm, h: u64, ty: str, sig: str, args: [u64]) -> u64 needs { Platform } fails { Error } {
     let ctor = vm.get(h)?.ty == CTOR
     let flags = vm.get(h)?.bits
+    if vm.trace_framework { vm.trace.push("reflect: $ty->$sig\n") }
     let access = if apk.classes.lookup(ty) is .Some(loc) { apk.class_at(loc).access } else { 1u64 }
     if ctor && access & 0x600 != 0 { fail thrown("InstantiationException", ty.clone()) }
     if vm.field(h, "open")? == 0 {
         let caller = if vm.frames.is_empty() { "" } else { apk.method_at(vm.frames[vm.frames.len()-1].method).owner.clone() }
-        if caller != ty && (flags & 2 != 0 || (flags & access & 1 == 0 && package_name(caller) != package_name(ty))) {
+        // Public subscriber methods can live on package-private guest classes.
+        let public = flags & 1 != 0 && (!ctor || access & 1 != 0)
+        if caller != ty && (flags & 2 != 0 || (!public && package_name(caller) != package_name(ty))) {
             fail thrown("IllegalAccessException", java_name(ty))
         }
     }

@@ -16,7 +16,7 @@ fn inflate_layout(apk: Apk, mut vm: Vm, inflater: u64, parent: u64, layout: u64,
     if vm.thread != vm.main_thread { fail problem("unsupported layout inflation from worker") }
     let path = apk.resources.string(layout)?
     let .Some(data) = apk.files.get_view(path) else { fail problem("layout missing: $path") }
-    let tree = xml(data.view_of())?
+    let tree = binary_xml(data.view_of())?
     if tree[0].name == "merge" {
         if parent == 0 || !attach { fail Error { exception: "Landroid/view/InflateException;", message: "merge needs an attached parent" } }
         for n in tree[0].children {
@@ -64,6 +64,15 @@ fn inflate_element(apk: Apk, mut vm: Vm, inflater: u64, parent: u64, tree: [Elem
     }
     if vm.view(h)?.kind == "ImageView" || vm.view(h)?.kind == "ImageButton" {
         let src = if e.attr("src").kind == 1 { e.attr("src") } else { e.attr("srcCompat") }
+        // A text fallback lets keyboard and headless hosts address icon-only add actions.
+        let id = vm.view_id(h)?
+        if vm.views[id].kind == "ImageButton" && vm.views[id].text.is_empty() && vm.views[id].content_description.is_empty() {
+            if apk.resources.entries.get_view(src.data) is .Some(icon) {
+                for token in icon.name.split("_") {
+                    if token == "add" { vm.views[id].text = "＋"; break }
+                }
+            }
+        }
         if src.kind == 1 && src.data != 0 && vm.field(h, "drawable")? == 0 {
             set_image(apk, mut vm, h, src.data, "resource")?
         }
@@ -121,7 +130,11 @@ fn click_text(apk: Apk, mut vm: Vm, text: str) needs { Platform } fails { Error 
     for h in vm.reachable()? {
         let i = vm.view_id(h)?
         if vm.views[i].text == text || vm.views[i].content_description == text {
-            if perform_click(apk, mut vm, h)? { return }
+            let target = h
+            while target != 0 {
+                if perform_click(apk, mut vm, target)? { return }
+                target = vm.field(target,"parent")?
+            }
         }
     }
     fail problem("no enabled click listener for '$text'")
@@ -138,10 +151,10 @@ fn edit(vm: Vm, index: u64) -> u64 fails { Error } {
     fail problem("missing editable View $index")
 }
 
-fn set_input(mut vm: Vm, h: u64, text: str) fails { Error } {
+fn set_input(apk: Apk, mut vm: Vm, h: u64, text: str) needs { Platform } fails { Error } {
     let i = vm.view_id(h)?
     if !vm.views[i].editable || !vm.views[i].enabled { fail problem("View is not editable") }
     if text.len() > MIB { fail problem("input exceeds 1 MiB") }
-    vm.views[i].text = text.clone()
+    change_text(apk, mut vm, h, text)?
     vm.focus = h
 }

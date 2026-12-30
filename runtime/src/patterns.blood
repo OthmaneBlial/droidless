@@ -24,23 +24,73 @@ fn next_match(pattern: regex.PcreMatcher, text: str, at: u64) -> Option<regex.Sp
     found
 }
 
-fn replace_all(text: str, expr: str, replacement: str) -> str fails { Error } {
-    if replacement.contains("$$") || replacement.contains("\\") { fail problem("unsupported regex replacement template") }
+fn append_replacement(mut out: str, template: str, input: str, pattern: regex.PcreMatcher, groups: [Option<regex.Span>]) fails { Error } {
+    let i = 0u64
+    while i < template.len() {
+        let c = template.byte(i)
+        if c != 36 {
+            if c == 92 {
+                i += 1
+                if i == template.len() { fail thrown("IllegalArgumentException","dangling replacement escape") }
+            }
+            let end = next_char(template,i)
+            out.push(template[i..end])
+            i = end
+        } else {
+            i += 1
+            if i >= template.len() { fail thrown("IllegalArgumentException","missing group") }
+            let group = 0u64
+            if template.byte(i) == 123 {
+                i += 1
+                let from = i
+                while i < template.len() && template.byte(i) != 125 { i += 1 }
+                if i == template.len() { fail thrown("IllegalArgumentException","unterminated named group") }
+                group = (pattern.capture_index(template[from..i]) ?? fail thrown("IllegalArgumentException","unknown named group")).to_u64()
+                i += 1
+            } else {
+                let start = i
+                while i < template.len() && template.byte(i) >= 48 && template.byte(i) <= 57 {
+                    let candidate = group*10 + template.byte(i).to_u64() - 48
+                    if candidate >= groups.len() && i > start { break }
+                    group = candidate
+                    i += 1
+                }
+                if i == start { fail thrown("IllegalArgumentException","invalid group reference") }
+            }
+            if group >= groups.len() { fail thrown("IndexOutOfBoundsException","missing group $group") }
+            if groups[group] is .Some(m) {
+                if m.lo > m.hi || m.hi > input.len() || (m.lo < input.len() && input.byte(m.lo) & 192 == 128) ||
+                    (m.hi < input.len() && input.byte(m.hi) & 192 == 128) { fail problem("invalid regex group span") }
+                out.push(input[m.lo..m.hi])
+            }
+        }
+        if out.len() > MIB { fail problem("replacement output limit") }
+    }
+}
+
+fn replace_all(text: str, expr: str, replacement: str, first: bool = false) -> str fails { Error } {
     let pattern = compile_expression(expr)?
     let output = ""
     let pos = 0u64
     let at = 0u64
+    let input: Vec<u8> = []
+    let expand = replacement.contains("$$") || replacement.contains("\\")
+    if expand { input.push_bytes(text) }
     for _ in 0..65536 {
         let .Some(m) = next_match(pattern, text, at)? else {
             if output.len() + text.len()-pos > MIB { fail problem("replacement output limit") }
             output.push(text[pos..text.len()])
             return output
         }
-        if output.len() + m.lo-pos + replacement.len() > MIB { fail problem("replacement output limit") }
+        if output.len() + m.lo-pos > MIB { fail problem("replacement output limit") }
         output.push(text[pos..m.lo])
-        output.push(replacement)
+        if expand {
+            let groups = pattern.try_captures_at(input.view_of(), at) ?? fail problem("regex group match budget exceeded")
+            let .Some(spans) = groups else { fail problem("regex group match missing") }
+            append_replacement(mut output,replacement,text,pattern,spans.view_of())?
+        } else { output.push(replacement) }
         pos = m.hi
-        at = if m.lo == m.hi { next_char(text, pos) } else { pos }
+        at = if first { text.len()+1 } else if m.lo == m.hi { next_char(text, pos) } else { pos }
     }
     fail problem("too many regex replacements")
 }
@@ -99,6 +149,10 @@ test "bounded regex lookup, empty match progress and suffix lookahead" {
     assert match1.lo == 1 && match1.hi == 4
     assert replace_all("12a3b", "[0-9]+(?=a)", "")? == "a3b"
     assert replace_all("é", "^|$$", "*")? == "*é*"
+    assert replace_all("note 12","([0-9]+)","#$$1")? == "note #12"
+    assert replace_all("notes notes","(notes)","<$$1>",true)? == "<notes> notes"
+    assert replace_all("A","A","\\$$0")? == "$$0"
+    assert (try replace_all("A","A","$$3")).is_err()
     let invalid = try compile_expression("[")
     assert invalid is .Err(_)
 }

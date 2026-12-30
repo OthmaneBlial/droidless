@@ -78,6 +78,9 @@ fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> Result
         return ResultWord {}
     }
     if owner.starts_with("Landroid/") && f.ty == owner && s.op == 0x62 {
+        if owner == "Landroid/view/ViewOutlineProvider;" && f.name == "BOUNDS" {
+            return single(shared_object(mut vm,owner)?)
+        }
         let names = graphics_names(owner)
         for n in 0..names.len() {
             if names[n] == f.name { return single(enum_member(mut vm, owner, f.name, n)?) }
@@ -138,6 +141,9 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     if owner == PULL || owner == XML_PARSER || owner == ATTR_SET || owner == "Landroid/util/Xml;" {
         if parser_api(mut vm, sig, args)? is .Some(v) { return v }
     }
+    if owner == STRING_READER || owner.starts_with("Lorg/xml/sax/") || owner.starts_with("Ljavax/xml/parsers/") {
+        if sax_call(apk, mut vm, owner, sig,args)? is .Some(v) { return v }
+    }
     if owner == PATTERN || owner == MATCHER {
         if pattern_api(mut vm, owner, sig, args)? is .Some(v) { return v }
     }
@@ -168,6 +174,25 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     }
     if owner == "Ljava/lang/Class;" || owner == "Ljava/lang/Package;" || owner == "Ljava/lang/ClassLoader;" {
         if reflection(apk, mut vm, owner, sig, args)? is .Some(v) { return v }
+    }
+    if owner.starts_with("Landroid/animation/") || owner.starts_with("Landroid/view/animation/") {
+        if animation_api(apk, mut vm, owner, sig, args)? is .Some(v) { return v }
+    }
+    if owner == "Landroid/os/Trace;" && (sig == "beginSection(Ljava/lang/String;)V" || sig == "endSection()V") {
+        if vm.trace_framework && !args.is_empty() {
+            let name = vm.text(a)?
+            vm.trace.push("section $name\n")
+        }
+        return ResultWord {}
+    }
+    if owner == "Ljava/util/concurrent/Executors;" && sig == "newCachedThreadPool()Ljava/util/concurrent/ExecutorService;" {
+        return single(vm.alloc("Ljava/util/concurrent/ThreadPoolExecutor;")?)
+    }
+    if owner == "Ljava/util/BitSet;" {
+        if bitset(mut vm, sig, args)? is .Some(v) { return v }
+    }
+    if owner == DATE || owner == LOCALE || owner == LIST_BUNDLE || owner == RES_BUNDLE {
+        if locale_call(apk, mut vm, owner, sig, args)? is .Some(v) { return v }
     }
     if owner == TIMER || owner == TIMER_TASK {
         if timer_api(mut vm, owner, sig, args)? is .Some(v) { return v }
@@ -225,8 +250,12 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
         if android_call(apk, mut vm, owner, sig, args)? is .Some(v) { return v }
     }
     if owner == "Ljava/lang/Math;" || owner == "Ljava/lang/StrictMath;" { return math_api(sig, args)? }
+    if owner == EDITABLE_TEXT || owner == "Landroid/text/SpannableString;" || owner == "Landroid/text/SpannedString;" {
+        if sequence_api(apk, mut vm, sig,args)? is .Some(v) { return v }
+    }
     if owner == "Ljava/lang/String;" || owner == "Ljava/lang/StringBuilder;" || owner == "Ljava/lang/StringBuffer;" ||
-        owner == "Ljava/lang/CharSequence;" || owner == "Landroid/text/Editable;" || owner == "Landroid/text/SpannableStringBuilder;" {
+        owner == "Ljava/lang/CharSequence;" || owner == "Landroid/text/Editable;" || owner == EDITABLE_TEXT ||
+        owner == "Landroid/text/SpannableString;" || owner == "Landroid/text/SpannedString;" {
         if text_api(apk, mut vm, owner, sig, args)? is .Some(v) { return v }
     }
     if owner == "Ljava/lang/Integer;" || owner == "Ljava/lang/Boolean;" || owner == "Ljava/lang/Long;" ||
@@ -240,18 +269,27 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     if owner == "Ljava/lang/Object;" && sig == "<init>()V" { return ResultWord {} }
     if owner == "Ljava/lang/System;" && sig == "gc()V" { return ResultWord {} }
     if apk.is_a(owner, "Ljava/lang/Throwable;") {
-        if sig == "<init>()V" { return ResultWord {} }
-        if sig == "<init>(Ljava/lang/String;)V" {
-            let text = if args[1] == 0 { "" } else { vm.get(args[1])?.text.clone() }
-            vm.set(a, "message", args[1])?
+        if sig == "<init>()V" || sig == "<init>(Ljava/lang/String;)V" || sig == "<init>(Ljava/lang/String;Ljava/lang/Throwable;)V" ||
+            sig == "<init>(Ljava/lang/Throwable;)V" {
+            let alone = sig == "<init>(Ljava/lang/Throwable;)V"
+            let cause = reg(args,if alone { 1 } else { 2 }) ?? 0
+            let message = if alone && cause != 0 {
+                let text = object_text(apk, mut vm, cause)?
+                vm.string(move text)?
+            } else { reg(args,1) ?? 0 }
+            let text = vm.text(message)?
+            vm.set(a, "message", message)?
+            vm.set(a, "cause", cause)?
             vm.set_text(a, move text)?
+            let fill = "fillInStackTrace()Ljava/lang/Throwable;"
+            if apk.resolve(vm.get(a)?.ty,fill).is_some() { let _ = call(apk,mut vm,"",fill,[a])? }
             return ResultWord {}
         }
         if sig == "fillInStackTrace()Ljava/lang/Throwable;" { return single(a) }
         if sig == "getCause()Ljava/lang/Throwable;" { return single(vm.field(a, "cause")?) }
         if sig == "getMessage()Ljava/lang/String;" {
             let saved = vm.field(a, "message")?
-            if saved != 0 { return single(saved) }
+            if saved != 0 || vm.get(a)?.text.is_empty() { return single(saved) }
             let text = vm.get(a)?.text.clone()
             return single(vm.string(move text)?)
         }

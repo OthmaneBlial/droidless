@@ -90,7 +90,7 @@ fn typed(b: [u8], offset: u64, strings: [str]) -> Value fails { Error } {
     Value { kind, data, text }
 }
 
-fn xml(input: [u8]) -> Vec<Element> fails { Error } {
+fn binary_xml(input: [u8]) -> Vec<Element> fails { Error } {
     let root = chunk(input, 0)?
     if root.kind != 3 || root.data.len() != input.len() { fail format_error("expected binary Android XML") }
     let strings: Vec<str> = []

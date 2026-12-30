@@ -41,9 +41,7 @@ fn launch(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
     vm.set(intent, "action", action)?
     vm.set(intent, "request", NONE)?
     enter(apk, mut vm, descriptor(apk.manifest.main_activity), intent)?
-    pump(apk, mut vm)?
-    advance(apk, mut vm)?
-    view_notifications(apk, mut vm)?
+    settle(apk, mut vm)?
     vm.collect()
 }
 

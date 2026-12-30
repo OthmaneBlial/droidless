@@ -50,16 +50,18 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
         "onTouchEvent(Landroid/view/MotionEvent;)Z" => return .Some(truth(view_touch(apk, mut vm, a, b)?))
         "performClick()Z" => return .Some(truth(perform_click(apk, mut vm, a)?))
         "getContext()Landroid/content/Context;" => return .Some(single(vm.field(a, "context")?))
-        "setText(Ljava/lang/CharSequence;)V" => vm.views[i].text = vm.text(b)?
-        "setText(I)V" => vm.views[i].text = if b == 0 { "" } else { apk.resources.string(b)? }
+        "addTextChangedListener(Landroid/text/TextWatcher;)V" | "removeTextChangedListener(Landroid/text/TextWatcher;)V" => {
+            let watches = vm.child(a,"watchers","Ljava/util/ArrayList;")?
+            vm.listen(watches,b,sig.starts_with("add"))?
+        }
+        "setText(Ljava/lang/CharSequence;)V" | "setText(I)V" | "append(Ljava/lang/CharSequence;)V" => {
+            let text = if sig == "setText(I)V" && b != 0 { apk.resources.string(b)? } else { vm.text(b)? }
+            change_text(apk, mut vm, a,text,sig.starts_with("append"))?
+        }
         "setHint(Ljava/lang/CharSequence;)V" => vm.views[i].hint = vm.text(b)?
         "setHint(I)V" => vm.views[i].hint = apk.resources.string(b)?
-        "append(Ljava/lang/CharSequence;)V" => {
-            let tail = vm.text(b)?
-            if vm.views[i].text.len() + tail.len() > MIB { fail problem("TextView length limit") }
-            vm.views[i].text.push(tail)
-        }
-        "getText()Ljava/lang/CharSequence;" | "getText()Landroid/text/Editable;" => {
+        "getText()Ljava/lang/CharSequence;" | "getText()Landroid/text/Editable;" | "getEditableText()Landroid/text/Editable;" => {
+            if vm.views[i].editable || sig.ends_with("Editable;") { return .Some(single(vm.buffer(a)?)) }
             let text = vm.views[i].text.clone()
             return vm_reply(mut vm, move text)?
         }
@@ -121,7 +123,12 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
             vm.views[child].height = args[3].to_i32().to_f64()
             vm.attach(a, b, -1)?
         }
-        "removeView(Landroid/view/View;)V" => vm.detach(a, b)?
+        "removeView(Landroid/view/View;)V" | "removeViewInLayout(Landroid/view/View;)V" => vm.detach(a,b)?
+        "removeViewAt(I)V" => {
+            let item = vm.get(a)?.items.get(b) ?? fail thrown("IndexOutOfBoundsException", "child $b")
+            vm.detach(a,item)?
+        }
+        "onScrollChanged(IIII)V" | "onTextChanged(Ljava/lang/CharSequence;III)V" | "childDrawableStateChanged(Landroid/view/View;)V" => {}
         "removeAllViews()V" => {
             let items = vm.get(a)?.items.clone()
             for h in items { vm.detach(a, h)? }

@@ -15,6 +15,8 @@ fn view_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
         "willNotDraw()Z" => return .Some(single(vm.field(h, "willNotDraw")?))
         "setTag(Ljava/lang/Object;)V" => vm.set(h, "tag", b)?
         "getTag()Ljava/lang/Object;" => return .Some(single(vm.field(h, "tag")?))
+        "getZ()F" => return .Some(float32(fp(vm.field(h,"elevation")?) + fp(vm.field(h,"translationZ")?)))
+        "setZ(F)V" => vm.set(h,"translationZ",float32(fp(b) - fp(vm.field(h,"elevation")?)).bits)?
         "setElevation(F)V" => vm.set(h, "elevation", b)?
         "getElevation()F" => return .Some(single(vm.field(h, "elevation")?))
         "setTranslationZ(F)V" => vm.set(h, "translationZ", b)?

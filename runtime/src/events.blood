@@ -25,11 +25,11 @@ fn event(apk: Apk, mut vm: Vm, action: str, id: u64, text: str) needs { Platform
         }
         "--input" | "--input-at" => {
             let h = edit(vm, id)?
-            set_input(mut vm, h, text)?
+            set_input(apk, mut vm, h, text)?
         }
         "input" => {
             if !vm.reachable()?.contains(id) { fail problem("inactive editor") }
-            set_input(mut vm, id, text)?
+            set_input(apk, mut vm, id, text)?
         }
         "focus" => {
             if !vm.reachable()?.contains(id) || !vm.view(id)?.editable { fail problem("inactive editor") }
@@ -42,11 +42,24 @@ fn event(apk: Apk, mut vm: Vm, action: str, id: u64, text: str) needs { Platform
         }
         _ => fail problem("unsupported input $action")
     }
-    pump(apk, mut vm)?
-    advance(apk, mut vm)?
-    view_notifications(apk, mut vm)?
+    settle(apk, mut vm)?
     if vm.touch.owner != 0 && (vm.activities.is_empty() || vm.foreground()? != vm.touch.owner || vm.content()? != vm.touch.root) {
         vm.touch = Touch {}
     }
     vm.collect()
+}
+
+fn settle(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
+    for _ in 0..32 {
+        pump(apk, mut vm)?
+        advance(apk, mut vm)?
+        view_notifications(apk, mut vm)?
+        // Lifecycle and layout callbacks can post zero-delay work at time zero.
+        let again = !vm.starts.is_empty()
+        for job in vm.jobs {
+            if ready(vm, job)? { again = true; break }
+        }
+        if !again { return }
+    }
+    fail problem("unstable layout or activity callbacks")
 }

@@ -1,0 +1,92 @@
+namespace droidless
+
+const ANIMATION: str = "Landroid/view/animation/Animation;"
+const LINEAR_INTERPOLATOR: str = "Landroid/view/animation/LinearInterpolator;"
+const ANIMATOR: str = "Landroid/animation/Animator;"
+const VALUE_ANIMATOR: str = "Landroid/animation/ValueAnimator;"
+const OBJECT_ANIMATOR: str = "Landroid/animation/ObjectAnimator;"
+const STATE_LIST: str = "Landroid/animation/StateListAnimator;"
+const LAYOUT_TRANSITION: str = "Landroid/animation/LayoutTransition;"
+
+fn nonnegative_millis(args: [u64], at: u64) -> u64 fails { Error } {
+    let ms = pair(args, at)?
+    if ms.to_i64() < 0 { fail thrown("IllegalArgumentException", "negative duration") }
+    ms
+}
+
+fn animation_api(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let a = reg(args,0) ?? 0
+    let b = reg(args,1) ?? 0
+    if ty == "Landroid/view/animation/AnimationUtils;" {
+        if sig == "currentAnimationTimeMillis()J" { return .Some(wide(vm.now)) }
+        if sig != "loadInterpolator(Landroid/content/Context;I)Landroid/view/animation/Interpolator;" { return .None }
+        if a == 0 { fail null_error() }
+        // shortcut: retain resource IDs and use linear interpolation until XML curves are decoded.
+        let h = vm.alloc(LINEAR_INTERPOLATOR)?
+        vm.set(h, "resource", b)?
+        return .Some(single(h))
+    }
+    if ty == LINEAR_INTERPOLATOR && sig == "getInterpolation(F)F" { return .Some(single(b)) }
+    if ty == ANIMATION {
+        match sig {
+            "<init>()V" => {}
+            "setDuration(J)V" => vm.set(a,"duration",nonnegative_millis(args,1)?)?
+            "getDuration()J" => return .Some(wide(vm.field(a,"duration")?))
+            "setStartOffset(J)V" => vm.set(a,"offset",pair(args,1)?)?
+            "getStartOffset()J" => return .Some(wide(vm.field(a,"offset")?))
+            "setInterpolator(Landroid/view/animation/Interpolator;)V" => vm.set(a,"interpolator",b)?
+            "getInterpolator()Landroid/view/animation/Interpolator;" => return .Some(single(vm.field(a,"interpolator")?))
+            "setAnimationListener(Landroid/view/animation/Animation$$AnimationListener;)V" => vm.set(a,"listener",b)?
+            _ => return .None
+        }
+        return .Some(ResultWord {})
+    }
+    if ty == LAYOUT_TRANSITION {
+        match sig {
+            "<init>()V" => vm.set(a,"animateParent",1)?
+            "setStagger(IJ)V" => vm.set(a,"stagger:$b",pair(args,2)?)?
+            "getStagger(I)J" => return .Some(wide(vm.field(a,"stagger:$b")?))
+            "setAnimateParentHierarchy(Z)V" => vm.set(a,"animateParent",b)?
+            _ => return .None
+        }
+        return .Some(ResultWord {})
+    }
+    if ty == STATE_LIST {
+        if sig == "<init>()V" { return .Some(ResultWord {}) }
+        if sig != "addState([ILandroid/animation/Animator;)V" { return .None }
+        let animator = reg(args,2)?
+        if b == 0 || animator == 0 { fail null_error() }
+        let i = vm.id(a)?
+        if vm.heap[i].items.len() >= 8192 { fail problem("animation state limit") }
+        vm.heap[i].items.push(b)
+        vm.heap[i].items.push(animator)
+        return .Some(ResultWord {})
+    }
+    if ty == OBJECT_ANIMATOR && sig == "ofFloat(Ljava/lang/Object;Ljava/lang/String;[F)Landroid/animation/ObjectAnimator;" {
+        let h = vm.alloc(ty)?
+        vm.set(h, "target", a)?
+        vm.set(h, "property", b)?
+        vm.set(h, "values", reg(args,2)?)?
+        vm.set(h, "duration", 300)?
+        return .Some(single(h))
+    }
+    if ty != ANIMATOR && ty != VALUE_ANIMATOR && ty != OBJECT_ANIMATOR { return .None }
+    match sig {
+        "<init>()V" => vm.set(a,"duration",300)?
+        "setDuration(J)Landroid/animation/ValueAnimator;" | "setDuration(J)Landroid/animation/Animator;" |
+        "setDuration(J)Landroid/animation/ObjectAnimator;" => {
+            vm.set(a,"duration",nonnegative_millis(args,1)?)?
+            return .Some(single(a))
+        }
+        "setStartDelay(J)V" => vm.set(a,"delay",std.num.max(pair(args,1)?.to_i64(), 0i64).to_u64())?
+        "getStartDelay()J" => return .Some(wide(vm.field(a,"delay")?))
+        "getDuration()J" => return .Some(wide(vm.field(a,"duration")?))
+        "setInterpolator(Landroid/animation/TimeInterpolator;)V" => vm.set(a,"interpolator",b)?
+        "getInterpolator()Landroid/animation/TimeInterpolator;" => return .Some(single(vm.field(a,"interpolator")?))
+        "setIntValues([I)V" | "setFloatValues([F)V" => vm.set(a,"values",b)?
+        "isStarted()Z" => return .Some(truth(vm.field(a,"started")? != 0))
+        "isRunning()Z" => return .Some(truth(vm.field(a,"running")? != 0))
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}

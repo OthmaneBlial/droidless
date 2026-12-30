@@ -28,6 +28,8 @@ fn view_geometry(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
         }
         "makeOptionalFitsSystemWindows()V" => vm.set(h, "optionalFits", 1)?
         "isLaidOut()Z" => return .Some(single(vm.field(h, "laidOut")?))
+        "offsetLeftAndRight(I)V" => vm.offset_rect(h,b.to_i32(),0)?
+        "offsetTopAndBottom(I)V" => vm.offset_rect(h,0,b.to_i32())?
         "getLeft()I" => return .Some(single(vm.field(h, "left")?))
         "getTop()I" => return .Some(single(vm.field(h, "top")?))
         "getRight()I" => return .Some(single(vm.field(h, "right")?))

@@ -127,3 +127,42 @@ fn graphics_names(ty: str) -> Vec<str> {
         _ => []
     }
 }
+
+fn bitset(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let i = vm.id(reg(args,0)?)?
+    let from = reg(args,1) ?? 0
+    if sig == "<init>(I)V" || sig == "<init>()V" {
+        if from.to_i32() < 0 { fail thrown("NegativeArraySizeException", "negative BitSet size") }
+        if from > 1000000 { fail problem("BitSet size limit") }
+        vm.heap[i].bytes = Vec.filled<u8>((from+7)/8, 0)
+        return .Some(ResultWord {})
+    }
+    if sig == "isEmpty()Z" {
+        for v in vm.heap[i].bytes { if v != 0 { return .Some(truth(false)) } }
+        return .Some(truth(true))
+    }
+    if sig == "clear()V" {
+        vm.heap[i].bytes.clear()
+        return .Some(ResultWord {})
+    }
+    if from.to_i32() < 0 { fail thrown("IndexOutOfBoundsException", "negative bit index") }
+    if sig == "get(I)Z" {
+        return .Some(truth(from/8 < vm.heap[i].bytes.len() && ((vm.heap[i].bytes[from/8] >> (from%8).to_u8()) & 1) != 0))
+    }
+    let to = if sig.starts_with("set(II") || sig == "clear(II)V" { reg(args,2)? } else { from+1 }
+    let value = match sig {
+        "set(IIZ)V" => reg(args,3)? != 0
+        "set(IZ)V" => reg(args,2)? != 0
+        "set(I)V" | "set(II)V" => true
+        "clear(I)V" | "clear(II)V" => false
+        _ => return .None
+    }
+    if to < from || to.to_i32() < 0 { fail thrown("IndexOutOfBoundsException", "invalid bit range") }
+    if to > 1000000 { fail problem("BitSet size limit") }
+    if value { while vm.heap[i].bytes.len() < (to+7)/8 { vm.heap[i].bytes.push(0) } }
+    for p in from..std.num.min(to, vm.heap[i].bytes.len()*8) {
+        let mask = 1u8 << (p%8).to_u8()
+        if value { vm.heap[i].bytes[p/8] |= mask } else { vm.heap[i].bytes[p/8] &= ~mask }
+    }
+    .Some(ResultWord {})
+}

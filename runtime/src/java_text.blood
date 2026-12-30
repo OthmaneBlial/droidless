@@ -101,6 +101,7 @@ fn text_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<R
         "contains(Ljava/lang/CharSequence;)Z" => return .Some(truth(text.contains(vm.get(b)?.text)))
         "startsWith(Ljava/lang/String;)Z" => return .Some(truth(text.starts_with(vm.get(b)?.text)))
         "endsWith(Ljava/lang/String;)Z" => return .Some(truth(text.ends_with(vm.get(b)?.text)))
+        "replaceFirst(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" => replace_all(text, vm.get(b)?.text, vm.get(c)?.text,true)?
         "replaceAll(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" => replace_all(text, vm.get(b)?.text, vm.get(c)?.text)?
         "replace(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Ljava/lang/String;" => text.replace(vm.get(b)?.text, vm.get(c)?.text)
         "charAt(I)C" => {
