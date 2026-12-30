@@ -5,6 +5,9 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use droidless_formats::dex::Method;
 
+#[cfg(feature = "blood")]
+mod blood;
+
 #[derive(Debug)]
 pub(crate) struct Thrown(pub Word, pub String);
 impl std::fmt::Display for Thrown {
@@ -118,6 +121,10 @@ impl Runtime {
                         self.frames[f].pc,
                         self.unit(f, 0)?
                     );
+                }
+                #[cfg(feature = "blood")]
+                if self.backend == crate::Backend::Blood {
+                    return self.blood_step(f);
                 }
                 self.step(f)
             })();
@@ -820,19 +827,13 @@ impl Runtime {
                     .iter()
                     .map(|n| self.reg(f, *n))
                     .collect::<Result<Vec<_>>>()?;
-                match self.begin_invoke(method, args, matches!(op, 0x6e | 0x72 | 0x74 | 0x78))? {
-                    Some(words) => self.frames[f].result = words,
-                    None => {
-                        let return_pc = self.frames[f].pc + 3;
-                        self.frames
-                            .last_mut()
-                            .context("missing invoked frame")?
-                            .return_pc
-                            .get_or_insert(return_pc);
-                        return Ok(Flow::Call);
-                    }
-                }
-                next = 3;
+                return self.invoke_from_dex(
+                    f,
+                    method,
+                    args,
+                    matches!(op, 0x6e | 0x72 | 0x74 | 0x78),
+                    self.frames[f].pc + 3,
+                );
             }
             0x7b..=0x8f => {
                 let b = hi;
@@ -928,6 +929,30 @@ impl Runtime {
         }
         Ok(Flow::Next(next))
     }
+    fn invoke_from_dex(
+        &mut self,
+        f: usize,
+        method: Method,
+        args: Vec<Word>,
+        virtual_call: bool,
+        resume: usize,
+    ) -> Result<Flow> {
+        match self.begin_invoke(method, args, virtual_call)? {
+            Some(words) => {
+                self.frames[f].result = words;
+                Ok(Flow::Jump(resume))
+            }
+            None => {
+                self.frames
+                    .last_mut()
+                    .context("missing invoked frame")?
+                    .return_pc
+                    .get_or_insert(resume);
+                Ok(Flow::Call)
+            }
+        }
+    }
+
     fn invoke_registers(&self, f: usize, range: bool) -> Result<Vec<usize>> {
         let word = self.unit(f, 0)?;
         let count = usize::from(if range { word >> 8 } else { word >> 12 });

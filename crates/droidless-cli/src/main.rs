@@ -1,6 +1,6 @@
 use anyhow::{Result, bail};
 use droidless_formats::apk::Apk;
-use droidless_runtime::{GuestExit, Runtime, Trace};
+use droidless_runtime::{Backend, GuestExit, Runtime, Trace};
 #[cfg(target_os = "macos")]
 mod native;
 
@@ -31,7 +31,7 @@ fn run() -> Result<()> {
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
     if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
         println!(
-            "DROIDLESS — Run Android apps without Android.\n\nUsage: droidless <command> <app.apk>\n\nCommands: run, inspect, inspect-ui, manifest, dex, classes, methods, resources\n\nRun options: --headless --click TEXT --menu-item TEXT --tap X Y --key CHAR --input TEXT --back --stats\n             --advance-ms MILLISECONDS (deterministic timer replay)\n             --data-dir APPS_ROOT | --ephemeral\n             --size WIDTHxHEIGHT (128..4096; default 420x720)\n             --trace-bytecode --trace-methods --trace-framework --trace-lifecycle\n\n--input edits the first enabled visible EditText.\n--input-at INDEX TEXT selects another editable field (zero-based).\n--focus-at INDEX requests guest focus for an editable field. Native Back: Escape.\nStorage defaults to a per-package host application-data directory.\nExperimental runtime; unsupported features fail explicitly."
+            "DROIDLESS — Run Android apps without Android.\n\nUsage: droidless <command> <app.apk>\n\nCommands: run, inspect, inspect-ui, manifest, dex, classes, methods, resources\n\nRun options: --backend rust|blood (default rust, build with --features blood for Blood)\n             --headless --click TEXT --menu-item TEXT --tap X Y --key CHAR --input TEXT --back --stats\n             --advance-ms MILLISECONDS (deterministic timer replay)\n             --data-dir APPS_ROOT | --ephemeral\n             --size WIDTHxHEIGHT (128..4096; default 420x720)\n             --trace-bytecode --trace-methods --trace-framework --trace-lifecycle\n\n--input edits the first enabled visible EditText.\n--input-at INDEX TEXT selects another editable field (zero-based).\n--focus-at INDEX requests guest focus for an editable field. Native Back: Escape.\nStorage defaults to a per-package host application-data directory.\nExperimental runtime; unsupported features fail explicitly."
         );
         return Ok(());
     }
@@ -43,6 +43,7 @@ fn run() -> Result<()> {
         args.insert(0, "run".into());
     }
     if args[0] == "run" || args[0] == "inspect-ui" {
+        let mut backend = None;
         let mut trace = Trace::default();
         let mut actions = vec![];
         let mut path = None;
@@ -54,6 +55,20 @@ fn run() -> Result<()> {
         let mut i = 1;
         while i < args.len() {
             match args[i].as_str() {
+                "--backend" => {
+                    anyhow::ensure!(backend.is_none(), "expected one --backend");
+                    i += 1;
+                    backend = Some(match args.get(i).map(String::as_str) {
+                        Some("rust") => Backend::Rust,
+                        #[cfg(feature = "blood")]
+                        Some("blood") => Backend::Blood,
+                        #[cfg(not(feature = "blood"))]
+                        Some("blood") => {
+                            bail!("Blood backend unavailable. Rebuild with --features blood")
+                        }
+                        _ => bail!("--backend requires rust or blood"),
+                    });
+                }
                 "--trace-bytecode" => trace.bytecode = true,
                 "--trace-methods" => trace.methods = true,
                 "--trace-framework" => trace.framework = true,
@@ -184,6 +199,7 @@ fn run() -> Result<()> {
         } else {
             Runtime::with_data_dir(apk, data_dir.map(Ok).unwrap_or_else(default_data_dir)?)?
         };
+        runtime.backend = backend.unwrap_or(Backend::Rust);
         runtime.trace = trace;
         if let Some((width, height)) = size {
             runtime.width = width;

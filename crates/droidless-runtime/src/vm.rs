@@ -51,7 +51,15 @@ impl Frame {
         )
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Backend {
+    Rust,
+    #[cfg(feature = "blood")]
+    Blood,
+}
+
 pub struct Runtime {
+    pub backend: Backend,
     pub apk: Apk,
     pub heap: Heap,
     pub activity: Option<Word>,
@@ -130,6 +138,7 @@ impl Runtime {
             .unwrap_or_else(|| apk.manifest.package.clone());
         Ok(Self {
             apk,
+            backend: Backend::Rust,
             heap: Heap::default(),
             activity: None,
             root: None,

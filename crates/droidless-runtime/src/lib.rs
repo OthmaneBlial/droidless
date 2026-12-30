@@ -51,4 +51,4 @@ mod xml_resource;
 pub use dialogs::DialogWindow;
 pub use menus::MenuEntry;
 pub use system::GuestExit;
-pub use vm::{Runtime, Trace};
+pub use vm::{Backend, Runtime, Trace};
