@@ -75,6 +75,8 @@ async function check(browser) {
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.locator('[data-key="c"]').click();
       assert.equal(await page.locator('output').textContent(), '');
+      await page.keyboard.type('1/10000000=');
+      assert.equal(await page.locator('output').textContent(), '0.0000001');
     }
     await page.close();
   }

@@ -121,7 +121,13 @@ function launch({activity, dex, layouts}, blood) {
         return [alloc('Ljava/lang/Double;', double(a, b))];
       case 'Ljava/lang/Double;->doubleValue()D': return wide(object(a).value);
       case 'Ljava/lang/Double;->isNaN(D)Z': return [BigInt(Number.isNaN(double(a, b)))];
-      case 'Ljava/lang/Double;->toString(D)Ljava/lang/String;': return [string(String(double(a, b)))];
+      case 'Ljava/lang/Double;->toString(D)Ljava/lang/String;': {
+        const value = double(a, b);
+        if (!Number.isFinite(value)) return [string(String(value))];
+        // Match the native java_double bridge's plain notation even below 1e-6.
+        const text = value.toLocaleString('en-US', {useGrouping: false, maximumSignificantDigits: 21});
+        return [string(text.includes('.') ? text : text + '.0')];
+      }
       case 'Ljava/lang/Long;->toString(J)Ljava/lang/String;': return [string(String(BigInt.asIntN(64, a | (b << 32n))))];
       default: throw Error('Unsupported API ' + name);
     }
