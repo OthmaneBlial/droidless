@@ -142,10 +142,19 @@ extern service Screen {
     fn show(handle: u64, width: u32, height: u32) -> i32 = "droidless_window"
 }
 
+fn report(mut vm: Vm, start: u64, loaded: u64, ready: u64, acted: u64) {
+    let end = std.perf.now_ns()
+    vm.trace.push("APK parse: ${(loaded - start).to_f64()/1000000.0} ms; total: ${(end - start).to_f64()/1000000.0} ms; ")
+    vm.trace.push("launch ns: ${ready-loaded}; input ns: ${acted-ready}; finish ns: ${end-acted}; ")
+    vm.trace.push("instructions: ${vm.instructions}; calls: ${vm.calls}; live objects: ${vm.heap.len()}; view slots: ${vm.views.len()}; collections: ${vm.collections}\n")
+}
+
 fn cli(args: [str], mut vm: Vm) -> str needs { std.sys.Fs, std.sys.Clock, Screen, Platform } fails { Error } {
     let opts = options(args, mut vm)?
+    let start = std.perf.now_ns()
     let bytes = std.sys.Fs.read_regular_bounded(opts.file, MAX_APK) ?? fail problem("cannot read ${opts.file} (256 MiB limit)")
     let app = load_apk(bytes)?
+    let loaded = std.perf.now_ns()
     if opts.command == "invoke" {
         if args.len() < 3 { fail problem("invoke requires a method descriptor") }
         return invoke_static(app, args)?
@@ -159,6 +168,7 @@ fn cli(args: [str], mut vm: Vm) -> str needs { std.sys.Fs, std.sys.Clock, Screen
     defer Screen.release(storage)
     vm.epoch = (std.sys.Clock.wall().ns / 1000000).to_u64()
     launch(app, mut vm)?
+    let ready = std.perf.now_ns()
     for a in opts.actions {
         if a.op == "--documents" {
             let folder = Screen.directory(a.text)
@@ -167,6 +177,7 @@ fn cli(args: [str], mut vm: Vm) -> str needs { std.sys.Fs, std.sys.Clock, Screen
             event(app, mut vm, a.op, folder.to_u64(), "")?
         } else { event(app, mut vm, a.op, a.id, a.text)? }
     }
+    let acted = std.perf.now_ns()
     if !opts.headless {
         let reply = render(app, vm)?
         let w = vm.width.to_u32()
@@ -180,6 +191,7 @@ fn cli(args: [str], mut vm: Vm) -> str needs { std.sys.Fs, std.sys.Clock, Screen
             vm = std.mem.replace(mut session.vm, Vm {})
             vm.trace = ""
             shutdown(guest, mut vm)?
+            if opts.stats { report(mut vm, start, loaded, ready, acted) }
         }
         return ""
     }
@@ -196,9 +208,7 @@ fn cli(args: [str], mut vm: Vm) -> str needs { std.sys.Fs, std.sys.Clock, Screen
         }
     }
     shutdown(app, mut vm)?
-    if opts.stats {
-        vm.trace.push("instructions: ${vm.instructions}; calls: ${vm.calls}; live objects: ${vm.heap.len()}; collections: ${vm.collections}\n")
-    }
+    if opts.stats { report(mut vm, start, loaded, ready, acted) }
     output
 }
 

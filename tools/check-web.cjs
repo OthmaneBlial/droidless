@@ -288,7 +288,84 @@ async function corpus(browser) {
   await page.close();
 }
 
+// A fresh worker for every observation. Time clicks inside Chrome, excluding
+// Playwright polling, pointer travel and the gaps between physical actions.
+async function benchmark(browser) {
+  const cases = [
+    ['calculator', 'SimpleCalculator.apk', 'uk.ac.nott.cs.itxpm', '7+5=', ['7', '', '5', '12']],
+    ['kascalc', 'KasCalc.apk', 'com.kasroudra.kascalc', '9√', ['9', '3.0']],
+    ['notepad', 'notepad-v1.0.0.apk', 'ir.cafebazaar.notepad', '＋', []],
+  ];
+  const module = readFileSync(resolve(__dirname, '../target/web/droidless.wasm'));
+  const report = {chrome: browser.version(), wasm: {bytes: module.length, sha256: sha(module)},
+    warmup: 1, rounds: 11, samples: {}, summary: {}};
+  const page = await browser.newPage({viewport: {width: 1280, height: 900}});
+  page.setDefaultTimeout(15000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  for (let n = 0; n <= report.rounds; ++n) {
+    for (const [name, file, pkg, keys, expected] of cases) {
+      const path = resolve(__dirname, '../artifacts/apks', file);
+      assert.equal(sha(readFileSync(path)), require('../compatibility/catalog.json').apps.find(a => a.package === pkg).sha256);
+      await page.goto(url);
+      await page.evaluate(() => document.fonts.ready);
+      assert(!await page.isChecked('#tracing') && !await page.isChecked('#persist'));
+      await choose(page, path);
+      await page.locator('#time').filter({hasText: 'ms'}).waitFor();
+      const sample = await page.evaluate(() => {
+        const first = performance.getEntriesByName('apk-to-frame')[0];
+        const {bytes, ...detail} = first.detail;
+        return {bytes, ...detail, first: first.duration, actions: 0};
+      });
+      assert.equal(sample.bytes, module.length);
+      delete sample.bytes;
+      const screen = page.locator('#screen');
+      for (const [i, key] of [...keys].entries()) {
+        await screen.evaluate(el => {
+          window.measured = new Promise(resolve => {
+            el.addEventListener('click', () => {
+              const start = performance.now();
+              const observer = new MutationObserver(() => {
+                observer.disconnect();
+                requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now() - start)));
+              });
+              observer.observe(el, {attributeFilter: ['data-frame']});
+            }, {capture: true, once: true});
+          });
+        });
+        await screen.locator(`[data-key="${key}"]`).click();
+        if (name === 'notepad') {
+          await screen.locator('input:not([readonly])').nth(1).waitFor();
+          assert.equal(await screen.locator('input:not([readonly])').count(), 2);
+        } else {
+          await page.locator('#screen[data-frame="' + (i + 2) + '"]').waitFor();
+          const value = name === 'calculator' ? await screen.locator('output').textContent() : await screen.locator('input').inputValue();
+          assert.equal(value, expected[i]);
+        }
+        sample.actions += await page.evaluate(() => Promise.race([window.measured, new Promise((_, reject) =>
+          setTimeout(() => reject(Error('Missing click or frame')), 5000))]));
+      }
+      (report.samples[name] ??= []).push(sample);
+    }
+    console.log('PASS Chrome benchmark round', n);
+  }
+  assert.deepEqual(errors, []);
+  assert.equal(sha(await (await page.request.get(url + 'droidless.wasm')).body()), report.wasm.sha256);
+  for (const [name, values] of Object.entries(report.samples)) {
+    const stats = report.summary[name] = {};
+    for (const key of Object.keys(values[0])) {
+      const a = values.slice(1).map(row => row[key]).sort((l, r) => l - r);
+      assert(a.every(t => Number.isFinite(t) && t >= 0));
+      stats[key] = {median: +a[5].toFixed(3), q1: +((a[2]+a[3])/2).toFixed(3), q3: +((a[7]+a[8])/2).toFixed(3)};
+    }
+    console.log(name, 'first ms', stats.first, 'actions ms', stats.actions);
+  }
+  writeFileSync(resolve(__dirname, '../artifacts/web.json'), JSON.stringify(report, null, 2) + '\n');
+  await page.close();
+}
+
 async function check(browser) {
+  if (process.argv.includes('--benchmark')) return benchmark(browser);
   if (process.argv.includes('--corpus')) return corpus(browser);
   const errors = [];
   const times = [];

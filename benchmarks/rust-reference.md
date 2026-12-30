@@ -42,10 +42,32 @@ Build paths can affect binary hashes. The reference checks were run before
 replacing any runtime code, with these two binaries copied together under
 `artifacts/reference`. The catalog pins the inputs.
 
+## Prepare the historical executable for paired AppKit runs
+
+The original window activates the user's desktop. To measure it without stealing focus, apply only the [background window change](https://github.com/OthmaneBlial/droidless/commit/48582f50c236ef6b85563d2b8bb45585179b6778) to the original AppKit bridge in a separate archive. Its Rust sources, DEX interpreter, APK reader and release flags stay at the reference revision. The benchmark driver checks for background mode before launching either binary.
+
+From the project root on a Mac with the historical toolchain installed, run
+
+```sh
+base=cf809ff87f694e3a598e749faff1e103109adf25
+bg=48582f50c236ef6b85563d2b8bb45585179b6778
+mkdir -p artifacts
+old=$(mktemp -d "$PWD/artifacts/historical.XXXXXX")
+git archive "$base" | tar -xf - -C "$old"
+git diff "$bg^" "$bg" -- runtime/native/macos.m |
+  sed 's@runtime/native/macos.m@crates/droidless-cli/src/macos.m@g' |
+  patch -d "$old" -p1
+(cd "$old" && cargo build --locked --release -p droidless)
+python3 tools/check-calculator.py --binary "$old/target/release/droidless"
+python3 tools/bench-calculator.py --reference "$old/target/release/droidless"
+```
+
+The measured background executable had SHA-256 `821de118ba122fabd1686934a62f73226a0f14bbde483952a053dfbddfd27345`. All build products remain local.
+
 ## Observable checkpoints
 
 The reference passed 150 tests, 4,096 deterministic mutations and five native
-control checks. [check-contract.py](../tools/check-contract.py) verifies 25
+control checks. [check-contract.py](../tools/check-contract.py) originally verified 25
 short checkpoints on four unmodified public apps and twelve compiled fixtures.
 Each failure names the first divergent step. Every fresh process gets the same
 case's private directory, with no cross-case reuse. Pass case names at the end
@@ -53,7 +75,7 @@ of the command to isolate one flow.
 
 - Simple Calculator and KasCalc exercised division and square root. The
   [calculator record](../compatibility/simple-calculator.json) preserves all
-  37 intermediate displays and eight DEX trace digests.
+  37 intermediate displays and eight DEX trace digests. The additional 26th checkpoint sends the four hardware keys `7-5=` to KasCalc. It returns `2.0` with the same DEX trace digest on the reference and the Blood CLI.
 - Notepad opened an empty list, created a note with title `Café` and body
   `Body`, saved through Back and restored both values in a new process.
 - SwpieView received a selected folder containing three authored images,
