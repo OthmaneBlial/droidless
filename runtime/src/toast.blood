@@ -1,0 +1,36 @@
+namespace droidless
+
+const TOAST: str = "Landroid/widget/Toast;"
+
+fn toast_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let a = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    match sig {
+        "makeText(Landroid/content/Context;Ljava/lang/CharSequence;I)Landroid/widget/Toast;" |
+        "makeText(Landroid/content/Context;II)Landroid/widget/Toast;" => {
+            let _ = vm.get(a)?
+            let toast = vm.alloc(TOAST)?
+            let h = vm.child(toast,"view","Landroid/widget/TextView;")?
+            let i = add_view(apk,mut vm,h,a)?
+            let message = if sig.contains(";II)") { apk.resources.string(b)? } else { vm.text(b)? }
+            vm.views[i].text = move message
+            vm.views[i].text_size = 14.0
+            vm.views[i].gravity = 17
+            vm.views[i].text_color = 0xffffffff
+            vm.views[i].background = 0xf02a2a2a
+            vm.set(toast,"duration",reg(args,2)?)?
+            return .Some(single(toast))
+        }
+        "show()V" => {
+            if vm.field(a,"view")? == 0 { fail problem("Toast has no view") }
+            vm.toast = a
+            vm.toast_until = delay(vm.now,if vm.field(a,"duration")? == 1 { 3500 } else { 2000 })
+        }
+        "cancel()V" => { if vm.toast == a { vm.toast = 0 } }
+        "setDuration(I)V" => vm.set(a,"duration",b)?
+        "getDuration()I" => return .Some(single(vm.field(a,"duration")?))
+        "getView()Landroid/view/View;" => return .Some(single(vm.field(a,"view")?))
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}

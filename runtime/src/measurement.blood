@@ -56,21 +56,57 @@ fn on_measure(apk: Apk, mut vm: Vm, h: u64, w: u64, height: u64) needs { Platfor
         let intrinsic = desired(vm, h, 0)?
         width = intrinsic.width-v.margins[0]-v.margins[2]
         size = intrinsic.height-v.margins[1]-v.margins[3]
-        if v.kind.ends_with("TextView") || v.kind == "Button" || v.kind == "EditText" { size = std.num.max(size,44.0) }
+        if v.kind.ends_with("TextView") || v.kind == "Button" || v.kind == "EditText" {
+            if w & MODE_MASK == 0 { width = units(v.text).to_f64()*v.text_size*0.6 + 24.0 + v.padding[0]+v.padding[2] }
+        }
     } else {
+        let horizontal = linear(vm.views[i]) && vm.views[i].orientation == 0
+        let vertical = linear(vm.views[i]) && vm.views[i].orientation == 1
+        let spec = if horizontal { w } else { height }
+        let remaining = (spec & SIZE_MASK).to_f64() - if horizontal { vm.views[i].padding[0]+vm.views[i].padding[2] }
+            else { vm.views[i].padding[1]+vm.views[i].padding[3] }
+        let weight = 0.0f64
         for child in children {
-            if vm.view(child)?.visible == 8 { continue }
-            measure_child(apk, mut vm, h, child, w, 0, height, 0, true)?
+            let item = vm.view(child)?
+            if item.visible == 8 { continue }
+            if (horizontal || vertical) && item.weight > 0.0 {
+                weight += item.weight
+                remaining -= if horizontal { item.margins[0]+item.margins[2] } else { item.margins[1]+item.margins[3] }
+                continue
+            }
+            measure_child(apk,mut vm,h,child,w,0,height,0,true)?
+            if vm.field(child,"parent")? != h { fail problem("child detached while measuring") }
+            let v = vm.view(child)?
+            if horizontal { remaining -= (vm.field(child,"measuredWidth")? & 0xffffff).to_f64()+v.margins[0]+v.margins[2] }
+            if vertical { remaining -= (vm.field(child,"measuredHeight")? & 0xffffff).to_f64()+v.margins[1]+v.margins[3] }
+        }
+        for child in children {
+            let item = vm.view(child)?
+            if item.visible == 8 { continue }
+            if weight > 0.0 && item.weight > 0.0 {
+                let share = positive(remaining*item.weight/weight).to_u64()
+                weight -= item.weight
+                remaining -= share.to_f64()
+                let axis = if spec & MODE_MASK == 0 { 0u64 } else { EXACTLY | share }
+                let p = vm.views[i].padding
+                let cw = if horizontal { axis } else { child_spec(w,(p[0]+p[2]+item.margins[0]+item.margins[2]).to_i64(),item.width.to_i32()) }
+                let ch = if vertical { axis } else { child_spec(height,(p[1]+p[3]+item.margins[1]+item.margins[3]).to_i64(),item.height.to_i32()) }
+                let _ = call(apk,mut vm,"","measure(II)V",[child,cw,ch])?
+                if vm.field(child,"parent")? != h { fail problem("child detached while measuring") }
+            }
             let v = vm.view(child)?
             let cw = (vm.field(child, "measuredWidth")? & 0xffffff).to_f64()+v.margins[0]+v.margins[2]
             let ch = (vm.field(child, "measuredHeight")? & 0xffffff).to_f64()+v.margins[1]+v.margins[3]
-            if linear(vm.views[i]) && vm.views[i].orientation == 0 { width += cw } else { width = std.num.max(width,cw) }
-            if linear(vm.views[i]) && vm.views[i].orientation == 1 { size += ch } else { size = std.num.max(size,ch) }
+            if horizontal { width += cw } else { width = std.num.max(width,cw) }
+            if vertical { size += ch } else { size = std.num.max(size,ch) }
         }
         width += vm.views[i].padding[0]+vm.views[i].padding[2]
         size += vm.views[i].padding[1]+vm.views[i].padding[3]
     }
     let x = resolve_size(std.num.max(positive(width).to_u64(), vm.field(h,"minWidth")?),w)
+    if apk.is_a(vm.get(h)?.ty,"Landroid/widget/TextView;") {
+        size = text_measure(mut vm,h,x & 0xffffff)?
+    }
     let y = resolve_size(std.num.max(positive(size).to_u64(), vm.field(h,"minHeight")?),height)
     vm.set(h, "measuredWidth", x)?
     vm.set(h, "measuredHeight", y)?

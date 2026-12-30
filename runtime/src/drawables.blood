@@ -68,7 +68,7 @@ fn drawable_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWor
         }
         "setTint(I)V" => {
             let color = boxed(mut vm,COLORS,b)?
-            vm.set(h,"tint",color)?
+            let _ = call(apk,mut vm,"","setTintList(Landroid/content/res/ColorStateList;)V",[h,color])?
         }
         "setTintList(Landroid/content/res/ColorStateList;)V" => vm.set(h, "tint", b)?
         "setTintMode(Landroid/graphics/PorterDuff$$Mode;)V" => vm.set(h, "mode", b)?
@@ -152,7 +152,22 @@ fn graphics_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
         vm.heap[i].items[2] = float32(max/255.0).bits
         return .Some(ResultWord {})
     }
-    if owner == "Landroid/graphics/Color;" && sig == "alpha(I)I" { return .Some(single(reg(args, 0)? >> 24)) }
+    if owner == "Landroid/graphics/Color;" {
+        let c = reg(args,0)?
+        match sig {
+            "alpha(I)I" => return .Some(single((c >> 24) & 255))
+            "red(I)I" => return .Some(single((c >> 16) & 255))
+            "green(I)I" => return .Some(single((c >> 8) & 255))
+            "blue(I)I" => return .Some(single(c & 255))
+            "rgb(III)I" | "argb(IIII)I" => {
+                let first = if sig.starts_with("argb") { c } else { 255u64 }
+                let i = if sig.starts_with("argb") { 1u64 } else { 0u64 }
+                let bits = (first << 24) | (reg(args,i)? << 16) | (reg(args,i+1)? << 8) | reg(args,i+2)?
+                return .Some(single(bits & 0xffffffff))
+            }
+            _ => {}
+        }
+    }
     if owner == "Landroid/graphics/Paint;" || owner == "Landroid/text/TextPaint;" {
         let h = reg(args, 0)?
         let b = reg(args, 1) ?? 0

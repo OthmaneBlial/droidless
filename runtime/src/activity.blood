@@ -54,6 +54,8 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
         "onStop()V" | "onDestroy()V" => observers(apk, mut vm, sig, h, b)?
         "dispatchTouchEvent(Landroid/view/MotionEvent;)Z" => return .Some(truth(dispatch_activity_touch(apk, mut vm, h, b)?))
         "onTouchEvent(Landroid/view/MotionEvent;)Z" => return .Some(single(0))
+        "onPanelClosed(ILandroid/view/Menu;)V" => {}
+        "onMenuOpened(ILandroid/view/Menu;)Z" => return .Some(truth(true))
         "onCreatePanelView(I)Landroid/view/View;" => return .Some(single(0))
         "onCreatePanelMenu(ILandroid/view/Menu;)Z" | "onPreparePanel(ILandroid/view/View;Landroid/view/Menu;)Z" => {
             if b != 0 { return .Some(single(0)) }
@@ -61,6 +63,10 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
             return .Some(call(apk, mut vm, "", "$method(Landroid/view/Menu;)Z", [h, args[args.len()-1]])?)
         }
         "onCreateOptionsMenu(Landroid/view/Menu;)Z" | "onPrepareOptionsMenu(Landroid/view/Menu;)Z" => return .Some(single(1))
+        "onMenuItemSelected(ILandroid/view/MenuItem;)Z" => {
+            if b != 0 { return .Some(single(0)) }
+            return .Some(call(apk,mut vm,"","onOptionsItemSelected(Landroid/view/MenuItem;)Z",[h,reg(args,2)?])?)
+        }
         "onOptionsItemSelected(Landroid/view/MenuItem;)Z" => return .Some(single(0))
         "getWindow()Landroid/view/Window;" => return .Some(single(vm.window(h)?))
         "getComponentName()Landroid/content/ComponentName;" => {
@@ -114,6 +120,8 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
         vm.set(reg(args,0)?, "context", reg(args,1)?)?
         return .Some(ResultWord {})
     }
+    if owner == TOAST { return toast_api(apk,mut vm,sig,args)? }
+    if owner == TEXT_LAYOUT { return text_layout_api(vm,sig,args)? }
     if owner == TREE_OBSERVER { return observer_call(apk, mut vm, sig, args)? }
     if owner == ASSETS { return asset_api(apk, mut vm, sig, args)? }
     if owner.starts_with("Landroid/graphics/") || owner == "Landroid/text/TextPaint;" {

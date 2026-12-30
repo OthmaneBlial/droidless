@@ -84,11 +84,16 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
         }
         "length()I" => return .Some(single(units(vm.views[i].text)))
         "setKeyListener(Landroid/text/method/KeyListener;)V" => {
+            if vm.views[i].editable != (b != 0) { vm.invalidate_text(a)? }
             vm.views[i].editable = b != 0
             vm.set(a, "keyListener", b)?
         }
         "setSelection(I)V" => vm.set(a, "selection", b)?
-        "setTextSize(F)V" | "setTextSize(IF)V" => vm.views[i].text_size = std.f32.from_bits(args[args.len() - 1].to_u32()).to_f64()
+        "setTextSize(F)V" | "setTextSize(IF)V" => {
+            let px = fp(args[args.len()-1]).to_f64()
+            if !px.is_finite() || px < 0.0 || px > 65536.0 { fail problem("invalid text size") }
+            if vm.views[i].text_size != px { vm.invalidate_text(a)?; vm.views[i].text_size = px }
+        }
         "getTextSize()F" => return .Some(float32(vm.views[i].text_size.to_f32()))
         "setGravity(I)V" => vm.views[i].gravity = b
         "setOrientation(I)V" => vm.views[i].orientation = b.to_i32()
@@ -110,8 +115,23 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
         }
         "isEnabled()Z" => return .Some(truth(vm.views[i].enabled))
         "isChecked()Z" => return .Some(truth(vm.views[i].checked))
-        "setPadding(IIII)V" => { for n in 0..4 { vm.views[i].padding[n] = args[n + 1].to_i32().to_f64() } }
+        "isPaddingRelative()Z" => return .Some(single(vm.field(a,"relativePadding")?))
+        "setPadding(IIII)V" | "setPaddingRelative(IIII)V" => {
+            vm.set(a,"relativePadding",truth(sig.starts_with("setPaddingRelative")).bits)?
+            for n in 0..4 {
+                let px = int_at(args,n+1)?.to_f64()
+                if vm.views[i].padding[n] != px { vm.invalidate_text(a)?; vm.views[i].padding[n] = px }
+            }
+        }
         "getWindowToken()Landroid/os/IBinder;" => return .Some(single(vm.window_token(a)?))
+        "isShown()Z" => {
+            let at = a
+            while at != 0 {
+                if vm.view(at)?.visible != 0 { return .Some(truth(false)) }
+                at = vm.field(at,"parent")?
+            }
+            return .Some(truth(vm.window_token(a)? != 0))
+        }
         "isAttachedToWindow()Z" => return .Some(truth(vm.window_token(a)? != 0))
         "setLayoutParams(Landroid/view/ViewGroup$$LayoutParams;)V" => vm.set_params(a, b)?
         "generateLayoutParams(Landroid/util/AttributeSet;)Landroid/view/ViewGroup$$LayoutParams;" => {

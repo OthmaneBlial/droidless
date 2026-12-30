@@ -198,6 +198,12 @@ fn node_json(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64) fails { Error
         if i > 0 { out.push(",") }
         node_json(vm, children[i], rects[i], mut out, depth + 1)?
     }
+    if depth == 0 && vm.toast != 0 && vm.toast_until > vm.now {
+        if !children.is_empty() { out.push(",") }
+        let message = vm.field(vm.toast,"view")?
+        let width = std.num.min(360.0,rect.width - 32.0)
+        node_json(vm,message,Rect { x: (rect.width-width)/2.0, y: rect.height-104.0, width, height: 64.0 },mut out,1)?
+    }
     out.push("]}")
 }
 

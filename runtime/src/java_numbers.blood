@@ -158,6 +158,11 @@ fn extremum(x: f64, y: f64, min: bool) -> f64 {
 fn math_api(sig: str, args: [u64]) -> ResultWord fails { Error } {
     if sig == "max(II)I" { return integer(std.num.max(int_at(args, 0)?, int_at(args, 1)?)) }
     if sig == "min(II)I" { return integer(std.num.min(int_at(args, 0)?, int_at(args, 1)?)) }
+    if sig == "max(JJ)J" || sig == "min(JJ)J" {
+        let a = pair(args,0)?.to_i64()
+        let b = pair(args,2)?.to_i64()
+        return wide(if (a > b) == (sig == "max(JJ)J") { a.to_u64() } else { b.to_u64() })
+    }
     if sig == "abs(J)J" {
         let v = pair(args,0)?.to_i64()
         return wide(if v < 0 { long_op(1,0,v)?.to_u64() } else { v.to_u64() })

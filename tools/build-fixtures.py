@@ -13,7 +13,7 @@ parser.add_argument("--sdk", default=os.environ.get("ANDROID_SDK_ROOT", os.envir
 args = parser.parse_args()
 sdk = Path(args.sdk)
 tools = sorted((sdk / "build-tools").iterdir(), key=lambda p: tuple(int(n) for n in p.name.split(".")))[-1]
-platform = sorted((sdk / "platforms").glob("android-*/android.jar"), key=lambda p: int(p.parent.name[8:]))[-1]
+platform = sorted((sdk / "platforms").glob("android-*/android.jar"), key=lambda p: tuple(int(n) for n in p.parent.name[8:].split(".")))[-1]
 
 def run(*cmd):
     subprocess.run([str(c) for c in cmd], check=True)

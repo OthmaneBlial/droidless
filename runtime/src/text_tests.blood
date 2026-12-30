@@ -1,0 +1,45 @@
+namespace droidless
+
+test "layout snapshots retain UTF-16 ellipsis offsets and invalidate through EditText and XML" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm {}
+        try {
+            launch(apk,mut vm)?
+            let host = vm.foreground()?
+            let text = call(apk,mut vm,"Lorg/droidless/counter/EllipsisContract;","run(Landroid/app/Activity;)Landroid/widget/TextView;",[host])?.bits
+            assert vm.view(text)?.text == "abcdefghij"
+        } catch { failure => { std.sys.Stdio.eprintln(describe(failure)); fail failure } }
+    }
+}
+
+test "layout snapshots handle margins, weighted children, repeated measurement and guest errors" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm {}
+        try {
+            launch(apk,mut vm)?
+            let host = vm.foreground()?
+            assert call(apk,mut vm,"Lorg/droidless/counter/TextLayoutContract;","run(Landroid/app/Activity;)I",[host])?.bits == 1
+        } catch { failure => { std.sys.Stdio.eprintln(describe(failure)); fail failure } }
+    }
+}
+
+test "Toast lifetime, signed timings and virtual tint failures" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm {}
+        launch(apk,mut vm)?
+        let host = vm.foreground()?
+        let text = vm.string("Expired message")?
+        let h = call(apk,mut vm,TOAST,"makeText(Landroid/content/Context;Ljava/lang/CharSequence;I)Landroid/widget/Toast;",[host,text,0])?.bits
+        let _ = call(apk,mut vm,"","show()V",[h])?
+        vm.collect()
+        assert next_wake(vm) == 2000 && snapshot(vm)?.contains("Expired message")
+        event(apk,mut vm,"--advance-ms",0,"2000")?
+        assert !snapshot(vm)?.contains("Expired message") && (try vm.id(h)).is_err()
+        assert math_api("max(JJ)J",[0,0x80000000,1,1])?.bits == 4294967297
+        assert math_api("min(JJ)J",[0,0x80000000,1,1])?.bits == 0x8000000000000000
+        let _ = call(apk,mut vm,"Lorg/droidless/counter/MenuContract;","failedTint()Landroid/graphics/drawable/ColorDrawable;",[])?
+    }
+}

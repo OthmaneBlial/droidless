@@ -156,10 +156,10 @@ fn file_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> n
         "getPath()Ljava/lang/String;" => return vm_reply(mut vm, path.clone())?
         "getAbsolutePath()Ljava/lang/String;" => return vm_reply(mut vm, absolute_path(pkg, path))?
         "isAbsolute()Z" => return .Some(truth(path.starts_with("/")))
-        "exists()Z" | "isDirectory()Z" | "isFile()Z" | "mkdirs()Z" | "list()[Ljava/lang/String;" => {
+        "canWrite()Z" | "canRead()Z" | "exists()Z" | "isDirectory()Z" | "isFile()Z" | "mkdirs()Z" | "list()[Ljava/lang/String;" => {
             let .Some(relative) = guest_path(pkg, path) else { return .Some(single(0)) }
             let kind = vm.file_kind(relative)
-            if sig == "exists()Z" { return .Some(truth(kind > 0)) }
+            if sig == "exists()Z" || sig == "canWrite()Z" || sig == "canRead()Z" { return .Some(truth(kind > 0)) }
             if sig == "isDirectory()Z" { return .Some(truth(kind == 2)) }
             if sig == "isFile()Z" { return .Some(truth(kind == 1)) }
             if sig == "mkdirs()Z" { return .Some(truth(kind != 2 && vm.mkdir(relative))) }

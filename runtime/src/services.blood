@@ -36,6 +36,16 @@ fn app_service(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Optio
             _ => return .None
         }
     }
+    if owner == "Landroid/os/Environment;" {
+        match sig {
+            "getExternalStorageDirectory()Ljava/io/File;" => {
+                if !vm.mkdir("external") || vm.file_kind("external") != 2 { fail io_error("unavailable external storage") }
+                return .Some(single(vm.file("/storage/emulated/0")?))
+            }
+            "getExternalStorageState()Ljava/lang/String;" => return vm_reply(mut vm,"mounted")?
+            _ => {}
+        }
+    }
     if owner == "Landroid/os/Process;" {
         vm.prepare_main()?
         let thread = vm.thread

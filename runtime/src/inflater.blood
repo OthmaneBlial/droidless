@@ -62,6 +62,17 @@ fn inflate_element(apk: Apk, mut vm: Vm, inflater: u64, parent: u64, tree: [Elem
         let id = vm.view_id(h)?
         apply_xml(apk, mut vm.views[id], e)?
     }
+    if e.attr("paddingStart").kind != 0 || e.attr("paddingEnd").kind != 0 { vm.set(h,"relativePadding",1)? }
+    for key in ["maxLines","minLines","singleLine"] {
+        let attr = e.attr(key)
+        if attr.kind != 0 { vm.set(h,key,attr.data)? }
+    }
+    let truncate = e.attr("ellipsize").data
+    if truncate > 0 && truncate <= 4 {
+        let list = graphics_names(TRUNCATE)
+        let mode = enum_member(mut vm,TRUNCATE,list[truncate-1],truncate-1)?
+        vm.set(h,"ellipsize",mode)?
+    }
     let color = e.attr("textColor")
     if color.kind == 2 && apk.is_a(vm.get(h)?.ty,"Landroid/widget/TextView;") {
         let theme = call(apk,mut vm,"",GET_THEME,[context])?.bits

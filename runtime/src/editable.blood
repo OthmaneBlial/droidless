@@ -30,6 +30,7 @@ fn change_text(apk: Apk, mut vm: Vm, h: u64, text: str, append: bool = false) ne
             let _ = call(apk, mut vm, "", "beforeTextChanged(Ljava/lang/CharSequence;III)V",[cb,old,start,count,after])?
         }
     }
+    if append || before != text { vm.invalidate_text(h)? }
     let buffer = vm.field(h,"buffer")?
     if append {
         vm.views[i].text.push(text)

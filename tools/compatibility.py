@@ -294,10 +294,12 @@ with tempfile.TemporaryDirectory(prefix="droidless-notepad-") as app_data:
         raise SystemExit("Notepad did not reopen the existing note through its row callback")
     revised_title = "Hello, revised desktop"
     body = "Saved body from the original APK.\nSecond line survives restart."
+    # Let the APK finish RecyclerView's outgoing and incoming animations on its own clock.
+    settle_rows = ["--advance-ms", "17", "--advance-ms", "320", "--advance-ms", "320", "--advance-ms", "320"]
     edited = subprocess.run([
         str(args.binary), "run", "--headless", "--size", "390x844", "--data-dir", app_data,
         "--click", probe_titles[0], "--input", revised_title, "--input-at", "1", body,
-        "--back", str(notepad),
+        "--back", *settle_rows, str(notepad),
     ], text=True, capture_output=True, check=True, timeout=120)
     labels = [node["view"]["text"] for node in flatten(json.loads(edited.stdout))]
     if revised_title not in labels or probe_titles[1] not in labels or probe_titles[0] in labels:
@@ -376,7 +378,7 @@ with tempfile.TemporaryDirectory(prefix="droidless-notepad-") as app_data:
         shutil.copytree(app_data, folder_data)
         open_folders = ["--tap", "24", "22", "--advance-ms", "1000", "--click", "Create or edit folders"]
         for phase, actions in [
-            ("create", open_folders + ["--tap", "180", "72", "--input", "Runtime folder", "--tap", "362", "72"]),
+            ("create", open_folders + ["--tap", "180", "72", "--input", "Runtime folder", "--tap", "362", "72", *settle_rows]),
             ("restart-open", open_folders),
             ("restart-back", open_folders + ["--back"]),
             ("focus-input", open_folders + ["--tap", "150", "136", "--input-at", "1", "Pending folder name"]),

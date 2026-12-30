@@ -33,7 +33,7 @@ fn view_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
             if b != 0 { vm.set(h,"focusable",1)? }
         }
         "isFocusableInTouchMode()Z" => return .Some(single(vm.field(h, "focusableInTouchMode")?))
-        "setAccessibilityLiveRegion(I)V" => vm.set(h,"liveRegion",b)?
+        "setAccessibilityLiveRegion(I)V" => vm.set(h,"liveRegion",b & 3)?
         "getAccessibilityLiveRegion()I" => return .Some(single(vm.field(h,"liveRegion")?))
         "setImportantForAccessibility(I)V" => vm.set(h, "importantForAccessibility", b)?
         "getImportantForAccessibility()I" => return .Some(single(vm.field(h, "importantForAccessibility")?))
@@ -130,7 +130,8 @@ fn view_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
             return .Some(single(0))
         }
         "post(Ljava/lang/Runnable;)Z" | "postDelayed(Ljava/lang/Runnable;J)Z" |
-        "postOnAnimation(Ljava/lang/Runnable;)V" | "removeCallbacks(Ljava/lang/Runnable;)Z" => {
+        "postOnAnimation(Ljava/lang/Runnable;)V" | "postOnAnimationDelayed(Ljava/lang/Runnable;J)V" |
+        "removeCallbacks(Ljava/lang/Runnable;)Z" => {
             vm.prepare_main()?
             let handler = vm.child(h, "handler", HANDLER)?
             let main = vm.field(vm.main_thread, "looper")?
@@ -140,7 +141,8 @@ fn view_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
                 return .Some(truth(true))
             }
             if sig.starts_with("postOnAnimation") {
-                let _ = handler_api(apk, mut vm, "postDelayed(Ljava/lang/Runnable;J)Z", [handler, b, 16, 0])?
+                let ms = if sig.starts_with("postOnAnimationDelayed") { delay(16,pair(args,2)?) } else { 16u64 }
+                let _ = handler_api(apk, mut vm, "postDelayed(Ljava/lang/Runnable;J)Z", [handler, b, ms & 0xffffffff, ms >> 32])?
             } else {
                 let words = args.to_vec()
                 words[0] = handler

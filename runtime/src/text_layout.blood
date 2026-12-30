@@ -1,0 +1,125 @@
+namespace droidless
+
+const TEXT_LAYOUT: str = "Landroid/text/Layout;"
+const TRUNCATE: str = "Landroid/text/TextUtils$$TruncateAt;"
+
+fn Vm.invalidate_text(mut vm: Vm, h: u64) fails { Error } {
+    vm.set(h,"textLayout",0)?
+    let v = h
+    for _ in 0..129 {
+        if v == 0 { return }
+        vm.set(v,"requested",1)?
+        v = vm.field(v,"parent")?
+    }
+    fail problem("cyclic text layout")
+}
+
+fn Vm.text_option(mut vm: Vm, h: u64, key: str, value: u64) fails { Error } {
+    if vm.default_field(h,key,NONE)? == value { return }
+    vm.set(h,key,value)?
+    vm.invalidate_text(h)?
+}
+
+// shortcut: use the same scalar advances on both hosts until a shared font shaper is available.
+// Keep UTF-16 offsets so ellipsizing never splits a surrogate pair.
+priv fn text_lines(chars: [u16], capacity: u64, single_line: bool) -> Vec<u64> {
+    let offsets: Vec<u64> = [0]
+    if single_line { offsets.push(chars.len()); return offsets }
+    let at = 0u64
+    let used = 0u64
+    let space = 0u64
+    let after_space = 0u64
+    while at < chars.len() {
+        let c = chars[at]
+        if c == 10 {
+            at += 1
+            offsets.push(at)
+            used = 0
+            space = 0
+            continue
+        }
+        if used >= capacity {
+            if space != 0 { offsets.push(space); used = after_space }
+            else { offsets.push(at); used = 0 }
+            space = 0
+        }
+        used += 1
+        after_space += 1
+        at += if c >= 0xd800 && c <= 0xdbff { 2u64 } else { 1u64 }
+        if c == 32 || c == 9 || c == 45 { space = at; after_space = 0 }
+    }
+    offsets.push(chars.len())
+    offsets
+}
+
+priv fn ellipsis(mut vm: Vm, layout: u64, mut chars: [u16], start: u64, end: u64, mode: u64, capacity: u64, hidden: bool) fails { Error } {
+    let offsets: Vec<u64> = []
+    for i in start..end {
+        if chars[i] < 0xdc00 || chars[i] > 0xdfff { offsets.push(i) }
+    }
+    let n = offsets.len()
+    if n == 0 || (!hidden && n <= capacity) { return }
+    offsets.push(end)
+    let keep = if capacity == 0 { 0u64 } else { std.num.min(n-1,capacity-1) }
+    let a = offsets[match mode { 0 => 0u64, 1 => keep-keep/2, _ => keep }]
+    let b = offsets[match mode { 0 => n-keep, 1 => n-keep/2, _ => n }]
+    chars[a] = if mode == 4 { 0x2025 } else { 0x2026 }
+    for i in (a+1)..b { chars[i] = 0xfeff }
+    vm.set(layout,"start",a-start)?
+    vm.set(layout,"count",b-a)?
+}
+
+fn text_measure(mut vm: Vm, h: u64, width: u64) -> f64 fails { Error } {
+    let old = vm.field(h,"textLayout")?
+    let v = vm.view(h)?
+    let inner = positive(width.to_f64() - v.padding[0] - v.padding[2]).to_u64()
+    let font = v.text_size
+    let padding = v.padding[1] + v.padding[3]
+    let single_line = vm.field(h,"singleLine")? != 0
+    let max = if single_line { 1u64 } else { std.num.max(1u64,vm.default_field(h,"maxLines",0x7fffffff)?) }
+    let min = vm.field(h,"minLines")?
+    let count = 0u64
+    if old != 0 && vm.field(old,"width")? == inner {
+        count = vm.field(old,"lines")?
+    } else {
+        let chars = std.utf16.utf8_to_utf16(v.text)
+        let advance = font.to_f32() * 0.6
+        let capacity = if advance <= 0.0 { MIB } else { (inner.to_f32()/advance).to_u64() }
+        let lines = text_lines(chars.view_of(),std.num.max(capacity,1u64),single_line)
+        let ell = if v.editable { 0u64 } else { vm.field(h,"ellipsize")? }
+        count = lines.len()-1
+        let next = vm.alloc(TEXT_LAYOUT)?
+        if ell != 0 {
+            let mode = vm.field(ell,"ordinal")?
+            let hidden = count > max
+            count = std.num.min(count,max)
+            if mode != 3 && (max == 1 || mode == 2) {
+                ellipsis(mut vm,next,mut chars,lines[count-1],lines[count],mode,capacity,hidden)?
+            }
+        }
+        let text = vm.string(utf16(chars.view_of())?)?
+        vm.set(next,"text",text)?
+        vm.set(next,"lines",count)?
+        vm.set(next,"width",inner)?
+        vm.set(h,"textLayout",next)?
+    }
+    std.num.max(44.0,24.0 + padding + font * std.num.max(min,std.num.min(count,max)).to_f64())
+}
+
+fn text_layout_api(vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args,0)?
+    let value = match sig {
+        "getLineCount()I" => vm.field(h,"lines")?
+        "getWidth()I" => vm.field(h,"width")?
+        "getText()Ljava/lang/CharSequence;" => vm.field(h,"text")?
+        "getEllipsisCount(I)I" | "getEllipsisStart(I)I" => {
+            let n = vm.field(h,"lines")?
+            let line = reg(args,1)?
+            if line >= n { fail thrown("IndexOutOfBoundsException","text line out of bounds") }
+            if line+1 == n { vm.field(h,if sig.starts_with("getEllipsisCount") { "count" } else { "start" })? }
+            else { 0u64 }
+        }
+        _ => return .None
+    }
+    .Some(single(value))
+}

@@ -24,6 +24,8 @@ struct Frame {
 }
 
 struct Vm {
+    toast: u64 = 0
+    toast_until: u64 = 0
     window_focus: bool = false
     scrolling: bool = false
     redraw: bool = false
@@ -167,6 +169,8 @@ fn Vm.collect(mut vm: Vm) {
     let marked = Vec.filled<bool>(vm.heap.len(), false)
     let work: Vec<u64> = []
     vm.mark(mut marked, mut work, vm.application)
+    if vm.now >= vm.toast_until { vm.toast = 0 }
+    vm.mark(mut marked, mut work, vm.toast)
     for h in vm.activities { vm.mark(mut marked, mut work, h) }
     for h in vm.starts { vm.mark(mut marked, mut work, h) }
     for h in vm.roots { vm.mark(mut marked, mut work, h) }

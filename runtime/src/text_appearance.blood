@@ -46,8 +46,17 @@ fn text_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
             let context = vm.field(h, "context")?
             text_appearance(apk, mut vm, h, context, b)?
         }
-        "setSingleLine()V" | "setSingleLine(Z)V" => vm.set(h, "singleLine", if args.len() == 1 { 1 } else { b })?
-        "setEllipsize(Landroid/text/TextUtils$$TruncateAt;)V" => vm.set(h, "ellipsize", b)?
+        "getLayout()Landroid/text/Layout;" => return .Some(single(vm.field(h,"textLayout")?))
+        "getLineCount()I" => {
+            let layout = vm.field(h,"textLayout")?
+            return .Some(single(if layout == 0 { 0u64 } else { vm.field(layout,"lines")? }))
+        }
+        "setMinLines(I)V" => vm.text_option(h,"minLines",b)?
+        "setMaxLines(I)V" => vm.text_option(h,"maxLines",b)?
+        "getMinLines()I" => return .Some(single(vm.field(h,"minLines")?))
+        "getMaxLines()I" => return .Some(single(vm.default_field(h,"maxLines",0x7fffffff)?))
+        "setSingleLine()V" | "setSingleLine(Z)V" => vm.text_option(h, "singleLine", if args.len() == 1 { 1 } else { b })?
+        "setEllipsize(Landroid/text/TextUtils$$TruncateAt;)V" => vm.text_option(h, "ellipsize", b)?
         "getEllipsize()Landroid/text/TextUtils$$TruncateAt;" => return .Some(single(vm.field(h, "ellipsize")?))
         "setOnEditorActionListener(Landroid/widget/TextView$$OnEditorActionListener;)V" => vm.set(h, "editorAction", b)?
         "onEditorAction(I)V" => {

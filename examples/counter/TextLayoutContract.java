@@ -147,7 +147,7 @@ public final class TextLayoutContract {
         android.support.v7.widget.RecyclerView list = new android.support.v7.widget.RecyclerView(context);
         measure(list, 150);
         measure(list, 150);
-        check(list.clears == 2);
+        check(list.clears == 0);
 
         Row row = new Row(context);
         check(row.getOrientation() == LinearLayout.HORIZONTAL);
