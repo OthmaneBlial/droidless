@@ -1,0 +1,120 @@
+namespace droidless
+
+const GET_THEME: str = "getTheme()Landroid/content/res/Resources$$Theme;"
+const GET_RES: str = "getResources()Landroid/content/res/Resources;"
+const APPLY_THEME: str = "onApplyThemeResource(Landroid/content/res/Resources$$Theme;IZ)V"
+const ASSETS: str = "Landroid/content/res/AssetManager;"
+
+fn Vm.copy_theme(mut vm: Vm, to: u64, from: u64) fails { Error } {
+    let i = vm.id(to)?
+    if vm.get(from)?.ty != THEME { fail problem("invalid source theme") }
+    let items = vm.get(from)?.items.clone()
+    vm.heap[i].items = move items
+}
+
+fn theme_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    match sig {
+        "applyStyle(IZ)V" => vm.apply_style(h, b, reg(args, 2)? != 0)?
+        "setTo(Landroid/content/res/Resources$$Theme;)V" => vm.copy_theme(h, b)?
+        "getResources()Landroid/content/res/Resources;" => return .Some(single(shared_object(mut vm, RESOURCES)?))
+        "resolveAttribute(ILandroid/util/TypedValue;Z)Z" => {
+            let base = vm.get(h)?.items
+            let raw = apk.resources.attribute(base.view_of(), b)?
+            let v = apk.resources.resolved(base.view_of(), raw, reg(args, 3)? != 0)?
+            return .Some(truth(vm.record_value(reg(args, 2)?, v)?))
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+fn setup_theme(apk: Apk, mut vm: Vm, h: u64, style: u64) -> u64 needs { Platform } fails { Error } {
+    let theme = vm.field(h, "theme")?
+    let first = theme == 0
+    if first {
+        let res = call(apk, mut vm, "", GET_RES, [h])?.bits
+        theme = call(apk, mut vm, "", "newTheme()Landroid/content/res/Resources$$Theme;", [res])?.bits
+        vm.set(h, "theme", theme)?
+        let base = vm.field(h, "base")?
+        if base != 0 {
+            let parent = call(apk, mut vm, "", GET_THEME, [base])?.bits
+            if parent != 0 { vm.copy_theme(theme, parent)? }
+        }
+    }
+    let _ = call(apk, mut vm, "", APPLY_THEME, [h, theme, style, if first { 1 } else { 0 }])?
+    theme
+}
+
+fn context_theme(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    let wrapper = owner == "Landroid/content/ContextWrapper;" || owner == "Landroid/view/ContextThemeWrapper;"
+    let themed = owner == "Landroid/view/ContextThemeWrapper;"
+    let base = vm.field(h, "base")?
+    if wrapper {
+        match sig {
+            "<init>()V" => return .Some(ResultWord {})
+            "<init>(Landroid/content/Context;)V" | "<init>(Landroid/content/Context;I)V" | "attachBaseContext(Landroid/content/Context;)V" => {
+                if base != 0 { fail thrown("IllegalStateException", "base already attached") }
+                vm.set(h, "base", b)?
+                vm.set(h, "style", reg(args, 2) ?? 0)?
+                return .Some(ResultWord {})
+            }
+            "getBaseContext()Landroid/content/Context;" => return .Some(single(base))
+            _ => {}
+        }
+        if base == 0 { fail null_error() }
+        if !themed && (sig == GET_THEME || sig == GET_RES || sig == "getAssets()Landroid/content/res/AssetManager;") {
+            return .Some(call(apk, mut vm, "", sig, [base])?)
+        }
+        if sig == "getSystemService(Ljava/lang/String;)Ljava/lang/Object;" {
+            if !themed || vm.text(b)? != "layout_inflater" { return .Some(call(apk, mut vm, "", sig, [base, b])?) }
+            let cached = vm.field(h, "inflater")?
+            if cached != 0 { return .Some(single(cached)) }
+            let origin = call(apk, mut vm, "", sig, [base, b])?.bits
+            let next = call(apk, mut vm, "", "cloneInContext(Landroid/content/Context;)Landroid/view/LayoutInflater;", [origin, h])?.bits
+            vm.set(h, "inflater", next)?
+            return .Some(single(next))
+        }
+    }
+    match sig {
+        "getTheme()Landroid/content/res/Resources$$Theme;" => {
+            let theme = vm.field(h, "theme")?
+            if theme != 0 { return .Some(single(theme)) }
+            let style = if themed { vm.field(h, "style")? } else {
+                apk.manifest.themes.get(java_name(vm.get(h)?.ty)) ?? apk.manifest.theme
+            }
+            return .Some(single(setup_theme(apk, mut vm, h, style)?))
+        }
+        "setTheme(I)V" => {
+            vm.set(h, "style", b)?
+            let _ = setup_theme(apk, mut vm, h, b)?
+        }
+        "onApplyThemeResource(Landroid/content/res/Resources$$Theme;IZ)V" => vm.apply_style(b, reg(args, 2)?, true)?
+        "getResources()Landroid/content/res/Resources;" => {
+            let existing = vm.field(h, "resources")?
+            if existing != 0 { return .Some(single(existing)) }
+            let res = if themed { call(apk, mut vm, "", GET_RES, [base])?.bits } else { shared_object(mut vm, RESOURCES)? }
+            vm.set(h, "resources", res)?
+            return .Some(single(res))
+        }
+        "getAssets()Landroid/content/res/AssetManager;" => return .Some(single(shared_object(mut vm, ASSETS)?))
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+fn style_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args, 0) ?? 0
+    if sig == "obtainStyledAttributes([I)Landroid/content/res/TypedArray;" ||
+        sig == "obtainStyledAttributes(I[I)Landroid/content/res/TypedArray;" ||
+        sig == "obtainStyledAttributes(Landroid/util/AttributeSet;[I)Landroid/content/res/TypedArray;" ||
+        sig == "obtainStyledAttributes(Landroid/util/AttributeSet;[III)Landroid/content/res/TypedArray;" {
+        let theme = if owner == THEME { h } else { call(apk, mut vm, "", GET_THEME, [h])?.bits }
+        return .Some(single(obtain(apk, mut vm, theme, sig, args)?))
+    }
+    if owner == THEME { return theme_api(apk, mut vm, sig, args)? }
+    context_theme(apk, mut vm, owner, sig, args)?
+}

@@ -24,6 +24,8 @@ struct Frame {
 }
 
 struct Vm {
+    typed: Map<u64, Vec<Resolved>> = Map.new<u64, Vec<Resolved>>()
+    parsers: Map<u64, Parser> = Map.new<u64, Parser>()
     patterns: Map<u64, regex.PcreMatcher> = Map.new<u64, regex.PcreMatcher>()
     root: u32 = 0
     files: Map<str, Vec<u8>> = Map.new<str, Vec<u8>>()
@@ -175,6 +177,8 @@ fn Vm.collect(mut vm: Vm) {
     while i != 0 {
         i -= 1
         if !marked[i] {
+            if vm.heap[i].ty == TYPED_ARRAY { let _ = vm.typed.remove(vm.heap[i].handle) }
+            if vm.heap[i].ty == XML_PARSER || vm.heap[i].ty == ATTR_SET { let _ = vm.parsers.remove(vm.heap[i].handle) }
             if vm.heap[i].ty == PATTERN { let _ = vm.patterns.remove(vm.heap[i].handle) }
             vm.slots[vm.heap[i].handle - REF - 1] = NONE
             let _ = vm.heap.swap_remove(i) ?? break

@@ -1,0 +1,77 @@
+namespace droidless
+
+const PACKAGES: str = "Landroid/content/pm/PackageManager;"
+const ACTIVITY_INFO: str = "Landroid/content/pm/ActivityInfo;"
+const APP_INFO: str = "Landroid/content/pm/ApplicationInfo;"
+
+fn package_missing(move name: str) -> Error {
+    Error { exception: "Landroid/content/pm/PackageManager$$NameNotFoundException;", message: name }
+}
+
+fn app_info(apk: Apk, mut vm: Vm) -> u64 fails { Error } {
+    let h = shared_object(mut vm, APP_INFO)?
+    let name = vm.intern(apk.manifest.package)?
+    vm.set(h, "packageName", name)?
+    vm.set(h, "theme", apk.manifest.theme)?
+    vm.set(h, "labelRes", apk.manifest.label_id)?
+    vm.set(h, "targetSdkVersion", apk.manifest.target_sdk)?
+    h
+}
+
+fn activity_info(apk: Apk, mut vm: Vm, component: u64, flags: u64) -> u64 fails { Error } {
+    let name = vm.get(component)?.text.clone()
+    if vm.text(vm.field(component, "package")?)? != apk.manifest.package || !apk.manifest.activities.contains(name) {
+        fail package_missing(name.clone())
+    }
+    let h = vm.alloc(ACTIVITY_INFO)?
+    let app = app_info(apk, mut vm)?
+    let pkg = vm.field(app, "packageName")?
+    let cls = vm.intern(name)?
+    vm.set(h, "applicationInfo", app)?
+    vm.set(h, "packageName", pkg)?
+    vm.set(h, "name", cls)?
+    vm.set(h, "theme", apk.manifest.themes.get(name) ?? 0)?
+    let .Some(raw) = apk.files.get_view("AndroidManifest.xml") else { fail format_error("missing manifest") }
+    let doc = xml(raw.view_of())?
+    for entry in doc {
+        if entry.name != "activity" || qualify(apk.manifest.package, entry.text("name")) != name { continue }
+        let parent = entry.text("parentActivityName")
+        if !parent.is_empty() {
+            let ref_id = vm.intern(qualify(apk.manifest.package, parent))?
+            vm.set(h, "parentActivityName", ref_id)?
+        }
+        vm.set(h, "configChanges", entry.attr("configChanges").data)?
+        if (flags & 128) != 0 {
+            for index in entry.children {
+                let child = doc[index]
+                if child.name != "meta-data" { continue }
+                let bundle = vm.child(h, "metaData", BUNDLE)?
+                let a = child.attr("value")
+                let item = match a.kind {
+                    3 => vm.intern(a.text)?
+                    18 => boxed(mut vm, "Ljava/lang/Boolean;", a.data)?
+                    0 => boxed(mut vm, "Ljava/lang/Integer;", child.attr("resource").data)?
+                    _ => boxed(mut vm, "Ljava/lang/Integer;", a.data)?
+                }
+                vm.set(bundle, ".${child.text("name")}", item)?
+            }
+        }
+        break
+    }
+    h
+}
+
+fn package_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let b = reg(args, 1) ?? 0
+    match sig {
+        "getActivityInfo(Landroid/content/ComponentName;I)Landroid/content/pm/ActivityInfo;" =>
+            .Some(single(activity_info(apk, mut vm, b, reg(args, 2)?)?))
+        "getApplicationInfo(Ljava/lang/String;I)Landroid/content/pm/ApplicationInfo;" => {
+            if vm.text(b)? != apk.manifest.package { fail package_missing(vm.text(b)?) }
+            .Some(single(app_info(apk, mut vm)?))
+        }
+        "getApplicationLabel(Landroid/content/pm/ApplicationInfo;)Ljava/lang/CharSequence;" =>
+            vm_reply(mut vm, apk.manifest.label.clone())?
+        _ => .None
+    }
+}

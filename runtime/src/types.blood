@@ -173,6 +173,7 @@ fn Apk.parent(apk: Apk, ty: str) -> str {
 }
 
 fn platform_interface(ty: str, goal: str) -> bool {
+    if goal == PULL || goal == ATTR_SET { return ty == XML_PARSER }
     match goal {
         "Ljava/nio/channels/SeekableByteChannel;" | "Ljava/nio/channels/ReadableByteChannel;" |
         "Ljava/nio/channels/WritableByteChannel;" | "Ljava/nio/channels/ByteChannel;" |

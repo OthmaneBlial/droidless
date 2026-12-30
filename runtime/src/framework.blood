@@ -11,6 +11,37 @@ fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> Result
             _ => {}
         }
     }
+    if owner == CONFIG && s.op >= 0x52 && s.op < 0x60 {
+        match f.key {
+            "orientation:I" | "screenWidthDp:I" | "screenHeightDp:I" | "smallestScreenWidthDp:I" |
+            "keyboard:I" | "densityDpi:I" | "fontScale:F" | "uiMode:I" => {
+                if s.op < 0x59 { return single(vm.field(s.obj, f.name)?) }
+                vm.set(s.obj, f.name, s.value.bits)?
+                return ResultWord {}
+            }
+            _ => {}
+        }
+    }
+    if owner == TYPED_VALUE && s.op >= 0x52 && s.op < 0x60 {
+        match f.key {
+            "type:I" | "assetCookie:I" | "data:I" | "resourceId:I" | "string:Ljava/lang/CharSequence;" |
+            "density:I" | "changingConfigurations:I" => {
+                if s.op < 0x59 { return single(vm.field(s.obj, f.name)?) }
+                vm.set(s.obj, f.name, s.value.bits)?
+                return ResultWord {}
+            }
+            _ => {}
+        }
+    }
+    if (owner == APP_INFO || owner == ACTIVITY_INFO || owner == "Landroid/content/pm/PackageItemInfo;" ||
+        owner == "Landroid/content/pm/ComponentInfo;") && s.op >= 0x52 && s.op < 0x59 {
+        match f.key {
+            "packageName:Ljava/lang/String;" | "parentActivityName:Ljava/lang/String;" | "name:Ljava/lang/String;" |
+            "labelRes:I" | "targetSdkVersion:I" | "theme:I" | "configChanges:I" | "metaData:Landroid/os/Bundle;" |
+            "applicationInfo:Landroid/content/pm/ApplicationInfo;" => return single(vm.field(s.obj, f.name)?)
+            _ => {}
+        }
+    }
     if owner == MESSAGE && s.op >= 0x52 && s.op < 0x60 &&
         (f.key == "what:I" || f.key == "arg1:I" || f.key == "arg2:I" || f.key == "obj:Ljava/lang/Object;") {
         if s.op < 0x59 { return single(vm.field(s.obj, f.name)?) }
@@ -43,6 +74,9 @@ fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> Result
 
 fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultWord needs { Platform } fails { Error } {
     let a = if args.len() > 0 { args[0] } else { 0u64 }
+    if owner == PULL || owner == XML_PARSER || owner == ATTR_SET || owner == "Landroid/util/Xml;" {
+        if parser_api(mut vm, sig, args)? is .Some(v) { return v }
+    }
     if owner == PATTERN || owner == MATCHER {
         if pattern_api(mut vm, owner, sig, args)? is .Some(v) { return v }
     }

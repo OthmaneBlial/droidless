@@ -30,7 +30,7 @@ fn inflate_element(apk: Apk, mut vm: Vm, context: u64, tree: [Element], index: u
     let id = add_view(apk, mut vm, h, context)?
     apply_xml(apk, mut vm.views[id], e)?
     if apk.classes.contains(ty) {
-        let attrs = vm.alloc("Landroid/util/AttributeSet;")?
+        let attrs = vm.attribute_set(e)?
         let _ = call(apk, mut vm, ty, "<init>(Landroid/content/Context;Landroid/util/AttributeSet;)V", [h, context, attrs])?
     }
     for n in e.children {

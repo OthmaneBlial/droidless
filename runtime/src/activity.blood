@@ -93,6 +93,16 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
 }
 
 fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    if owner == THEME { return style_api(apk, mut vm, owner, sig, args)? }
+    if owner == RESOURCES { return resource_api(apk, mut vm, sig, args)? }
+    if owner == TYPED_VALUE { return typed_value_api(mut vm, sig, args)? }
+    if owner == TYPED_ARRAY { return typed_api(apk, mut vm, sig, args)? }
+    if owner == COLORS { return color_api(mut vm, sig, args)? }
+    if owner == CONFIG && sig == "<init>()V" {
+        vm.configuration(reg(args, 0)?)?
+        return .Some(ResultWord {})
+    }
+    if owner == PACKAGES { return package_api(apk, mut vm, sig, args)? }
     if owner == DB_HELPER { return database_helper(apk, mut vm, sig, args)? }
     if owner == DB { return database_api(mut vm, sig, args)? }
     if owner == DB_STMT { return statement_api(mut vm, sig, args)? }
@@ -131,8 +141,12 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
         return .Some(ResultWord {})
     }
     if apk.is_a(owner, "Landroid/content/Context;") {
+        if style_api(apk, mut vm, owner, sig, args)? is .Some(v) { return .Some(v) }
+        if sig == "getDrawable(I)Landroid/graphics/drawable/Drawable;" { return resource_api(apk, mut vm, sig, args)? }
         if file_context(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }
         match sig {
+            "getPackageManager()Landroid/content/pm/PackageManager;" => return .Some(single(shared_object(mut vm, PACKAGES)?))
+            "getApplicationInfo()Landroid/content/pm/ApplicationInfo;" => return .Some(single(app_info(apk, mut vm)?))
             "getSystemService(Ljava/lang/String;)Ljava/lang/Object;" => {
                 let name = vm.text(reg(args, 1)?)?
                 return .Some(single(service_object(mut vm, args[0], name)?))

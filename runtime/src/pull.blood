@@ -1,0 +1,121 @@
+namespace droidless
+
+const XML_PARSER: str = "Landroid/content/res/XmlResourceParser;"
+const ATTR_SET: str = "Landroid/util/AttributeSet;"
+const PULL: str = "Lorg/xmlpull/v1/XmlPullParser;"
+
+@derive(Copy)
+struct Tag { event: u64, index: u64 = NONE, depth: u64 = 0 }
+struct Parser { tree: Vec<Element>, tags: Vec<Tag> = [] }
+
+fn tag_order(nodes: [Element], index: u64, depth: u64, mut tags: Vec<Tag>) fails { Error } {
+    if depth > 256 || tags.len() >= 100002 { fail format_error("XML pull depth or event count") }
+    tags.push(Tag { event: 2, index, depth })
+    for child in nodes[index].children { tag_order(nodes, child, depth + 1, mut tags)? }
+    tags.push(Tag { event: 3, index, depth })
+}
+
+fn Vm.parser(mut vm: Vm, move tree: Vec<Element>) -> u64 fails { Error } {
+    let h = vm.alloc(XML_PARSER)?
+    let tags: Vec<Tag> = [Tag { event: 0 }]
+    tag_order(tree.view_of(), 0, 1, mut tags)?
+    tags.push(Tag { event: 1 })
+    vm.parsers.insert(h, Parser { tree, tags })
+    h
+}
+
+fn Vm.attribute_set(mut vm: Vm, node: Element) -> u64 fails { Error } {
+    let h = vm.alloc(ATTR_SET)?
+    let el = Element { name: node.name.clone(), attrs: node.attrs.clone(), line: node.line }
+    vm.parsers.insert(h, Parser { tree: [el], tags: [Tag { event: 2, index: 0, depth: 1 }] })
+    h
+}
+
+fn Vm.tag(vm: Vm, h: u64) -> view Tag fails { Error } {
+    let .Some(p) = vm.parsers.get_view(h) else { fail problem("closed or invalid XML parser") }
+    let i = vm.get(h)?.bits
+    if i >= p.tags.len() { fail problem("invalid XML cursor") }
+    p.tags[i]
+}
+
+fn Vm.attributes(vm: Vm, h: u64) -> view Element fails { Error } {
+    let index = vm.tag(h)?.index
+    let .Some(p) = vm.parsers.get_view(h) else { fail problem("missing parser") }
+    if index >= p.tree.len() { fail problem("XML parser is outside an element") }
+    p.tree[index]
+}
+
+fn value_text(v: Value) -> str {
+    if !v.text.is_empty() || v.kind == 3 { return v.text.clone() }
+    match v.kind {
+        1 => "@${v.data}"
+        2 => "?${v.data}"
+        4 => java_double(dimension(v))
+        17 => "0x${hex(v.data, 8)}"
+        18 => if v.data == 0 { "false" } else { "true" }
+        28 | 29 | 30 | 31 => "#${hex(v.data, 8)}"
+        _ => "${v.data.to_i32()}"
+    }
+}
+
+fn parser_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    let c = reg(args, 2) ?? 0
+    if sig == "asAttributeSet(Lorg/xmlpull/v1/XmlPullParser;)Landroid/util/AttributeSet;" {
+        return .Some(single(if vm.parsers.contains(h) { h } else { 0 }))
+    }
+    if sig == "close()V" {
+        let _ = vm.parsers.remove(h)
+        return .Some(ResultWord {})
+    }
+    let tag = vm.tag(h)?.clone()
+    match sig {
+        "next()I" | "nextTag()I" | "nextToken()I" => {
+            if tag.event == 1 { return .Some(single(1)) }
+            let i = vm.id(h)?
+            vm.heap[i].bits += 1
+            return .Some(single(vm.tag(h)?.event))
+        }
+        "getEventType()I" => return .Some(single(tag.event))
+        "getDepth()I" => return .Some(single(tag.depth))
+        "getName()Ljava/lang/String;" => {
+            if tag.index == NONE { return .Some(single(0)) }
+            let name = vm.attributes(h)?.name.clone()
+            return vm_reply(mut vm, move name)?
+        }
+        "getAttributeCount()I" => return .Some(if tag.event != 2 { integer(-1) } else { single(vm.attributes(h)?.attrs.len()) })
+        "getLineNumber()I" => return .Some(if tag.index == NONE { integer(-1) } else { single(vm.attributes(h)?.line) })
+        _ => {}
+    }
+    if tag.event != 2 { return .None }
+    let el = vm.attributes(h)?
+    if sig == "getStyleAttribute()I" { return .Some(single(el.attr("style").data)) }
+    if sig == "getAttributeValue(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" {
+        let ns = if b == 0 { "" } else { vm.text(b)? }
+        let name = vm.text(c)?
+        let index = NONE
+        for n in 0..el.attrs.len() {
+            if el.attrs[n].uri == ns && el.attrs[n].name == name {
+                index = n
+                break
+            }
+        }
+        if index == NONE { return .Some(single(0)) }
+        let text = value_text(el.attrs[index].value)
+        return vm_reply(mut vm, move text)?
+    }
+    if !sig.starts_with("getAttribute") { return .None }
+    if b >= el.attrs.len() { fail thrown("IndexOutOfBoundsException", "attribute $b") }
+    let attr = el.attrs[b].clone()
+    match sig {
+        "getAttributeNamespace(I)Ljava/lang/String;" => vm_reply(mut vm, attr.uri.clone())?
+        "getAttributeName(I)Ljava/lang/String;" => vm_reply(mut vm, attr.name.clone())?
+        "getAttributeValue(I)Ljava/lang/String;" => vm_reply(mut vm, value_text(attr.value))?
+        "getAttributeNameResource(I)I" => .Some(single(attr.id))
+        "getAttributeResourceValue(II)I" => .Some(single(if attr.value.kind == 1 { attr.value.data } else { c }))
+        "getAttributeIntValue(II)I" | "getAttributeBooleanValue(IZ)Z" =>
+            .Some(single(if attr.value.kind >= 16 { attr.value.data } else { c }))
+        _ => .None
+    }
+}

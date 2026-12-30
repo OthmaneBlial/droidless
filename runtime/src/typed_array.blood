@@ -1,0 +1,80 @@
+namespace droidless
+
+fn pixels(v: Value) -> i32 {
+    let dp = dimension(v)
+    let rounded = (dp + 0.5).to_i32()
+    if rounded != 0 || dp == 0.0 { return rounded }
+    if dp < 0.0 { -1 } else { 1 }
+}
+
+fn typed_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    let fallback = reg(args, 2) ?? 0
+    if sig == "recycle()V" {
+        if vm.typed.remove(h) is .None { fail thrown("RuntimeException", "recycled TypedArray") }
+        return .Some(ResultWord {})
+    }
+    let .Some(list) = vm.typed.get_view(h) else { fail thrown("RuntimeException", "recycled TypedArray") }
+    if sig == "length()I" { return .Some(single(list.len())) }
+    if sig == "getIndexCount()I" || sig == "getIndex(I)I" {
+        let n = 0u64
+        for index in 0..list.len() {
+            if list[index].value.kind == 0 { continue }
+            if sig == "getIndex(I)I" && n == b { return .Some(single(index)) }
+            n += 1
+        }
+        if sig == "getIndex(I)I" { fail thrown("IndexOutOfBoundsException", "attribute $b") }
+        return .Some(single(n))
+    }
+    if b >= list.len() { fail thrown("IndexOutOfBoundsException", "attribute $b") }
+    let item = list[b].clone()
+    let v = item.value
+    let number = v.kind >= 16 && v.kind <= 31
+    match sig {
+        "hasValue(I)Z" => .Some(truth(v.kind != 0))
+        "getType(I)I" => .Some(single(v.kind))
+        "getValue(ILandroid/util/TypedValue;)Z" => .Some(truth(vm.record_value(fallback, item)?))
+        "peekValue(I)Landroid/util/TypedValue;" => {
+            if v.kind == 0 { return .Some(single(0)) }
+            let dest = vm.child(h, "temp", TYPED_VALUE)?
+            let _ = vm.record_value(dest, item)?
+            .Some(single(dest))
+        }
+        "getResourceId(II)I" => .Some(single(if item.id == 0 { fallback } else { item.id }))
+        "getInt(II)I" | "getInteger(II)I" | "getBoolean(IZ)Z" => .Some(single(if number { v.data } else { fallback }))
+        "getFloat(IF)F" => .Some(if v.kind == 4 || number { float32(dimension(v).to_f32()) } else { single(fallback) })
+        "getDimension(IF)F" => .Some(if v.kind == 5 { float32(dimension(v).to_f32()) } else { single(fallback) })
+        "getDimensionPixelOffset(II)I" => .Some(if v.kind == 5 { integer(dimension(v).to_i32()) } else { single(fallback) })
+        "getDimensionPixelSize(II)I" => .Some(if v.kind == 5 { integer(pixels(v)) } else { single(fallback) })
+        "getLayoutDimension(II)I" => .Some(if v.kind == 5 { integer(pixels(v)) } else { single(if number { v.data } else { fallback }) })
+        "getDrawable(I)Landroid/graphics/drawable/Drawable;" => .Some(single(drawable(apk, mut vm, item)?))
+        "getColorStateList(I)Landroid/content/res/ColorStateList;" => .Some(single(color_list(apk, mut vm, v)?))
+        "getColor(II)I" => {
+            if v.kind == 0 { return .Some(single(fallback)) }
+            if number { return .Some(single(v.data)) }
+            let colors = color_list(apk, mut vm, v)?
+            .Some(single(vm.get(colors)?.bits))
+        }
+        "getString(I)Ljava/lang/String;" | "getText(I)Ljava/lang/CharSequence;" => {
+            if v.kind == 0 { return .Some(single(0)) }
+            vm_reply(mut vm, value_text(v))?
+        }
+        _ => .None
+    }
+}
+
+fn typed_value_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args, 0)?
+    match sig {
+        "<init>()V" => .Some(ResultWord {})
+        "getFloat()F" => .Some(single(vm.field(h, "data")?))
+        "applyDimension(IFLandroid/util/DisplayMetrics;)F" => {
+            let unit: f32 = match h { 0 | 1 | 2 => 1.0, 3 => 160.0/72.0, 4 => 160.0, 5 => 160.0/25.4, _ => 0.0 }
+            .Some(float32(unit * std.f32.from_bits(reg(args, 1)?.to_u32())))
+        }
+        "complexToDimension(ILandroid/util/DisplayMetrics;)F" => .Some(float32(dimension(Value { kind: 5, data: h }).to_f32()))
+        "getDimension(Landroid/util/DisplayMetrics;)F" => .Some(float32(dimension(Value { kind: 5, data: vm.field(h, "data")? }).to_f32()))
+        _ => .None
+    }
+}

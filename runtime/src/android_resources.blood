@@ -1,0 +1,102 @@
+namespace droidless
+
+const CONFIG: str = "Landroid/content/res/Configuration;"
+const METRICS: str = "Landroid/util/DisplayMetrics;"
+
+fn Vm.configuration(mut vm: Vm, h: u64) fails { Error } {
+    let w = vm.width
+    let height = vm.height
+    vm.set(h, "orientation", if w > height { 2 } else { 1 })?
+    vm.set(h, "keyboard", 2)?
+    vm.set(h, "screenWidthDp", w)?
+    vm.set(h, "screenHeightDp", height)?
+    vm.set(h, "smallestScreenWidthDp", if w < height { w } else { height })?
+    vm.set(h, "densityDpi", 160)?
+    vm.set(h, "fontScale", 0x3f800000)?
+}
+
+fn resource_fault(id: u64) -> Error {
+    Error { exception: "Landroid/content/res/Resources$$NotFoundException;", message: "missing resource @0x${hex(id, 8)}" }
+}
+
+fn resource_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args, 0) ?? 0
+    let b = reg(args, 1) ?? 0
+    let c = reg(args, 2) ?? 0
+    match sig {
+        "<init>(Landroid/content/res/AssetManager;Landroid/util/DisplayMetrics;Landroid/content/res/Configuration;)V" => {
+            vm.set(h, "assets", b)?
+            vm.set(h, "display", c)?
+            vm.set(h, "configuration", reg(args, 3)?)?
+            return .Some(ResultWord {})
+        }
+        "getSystem()Landroid/content/res/Resources;" => return .Some(single(shared_object(mut vm, RESOURCES)?))
+        "getAssets()Landroid/content/res/AssetManager;" => {
+            let assets = vm.field(h, "assets")?
+            return .Some(single(if assets != 0 { assets } else { shared_object(mut vm, ASSETS)? }))
+        }
+        "getDisplayMetrics()Landroid/util/DisplayMetrics;" => {
+            let display = vm.child(h, "display", METRICS)?
+            let w = vm.width
+            let height = vm.height
+            vm.set(display, "widthPixels", w)?
+            vm.set(display, "heightPixels", height)?
+            return .Some(single(display))
+        }
+        "getConfiguration()Landroid/content/res/Configuration;" => {
+            let saved = vm.field(h, "configuration")?
+            if saved != 0 { return .Some(single(saved)) }
+            let cfg = vm.child(h, "configuration", CONFIG)?
+            vm.configuration(cfg)?
+            return .Some(single(cfg))
+        }
+        "newTheme()Landroid/content/res/Resources$$Theme;" => return .Some(single(vm.alloc(THEME)?))
+        "obtainAttributes(Landroid/util/AttributeSet;[I)Landroid/content/res/TypedArray;" =>
+            return .Some(single(obtain(apk, mut vm, 0, sig, args)?))
+        "getResourceName(I)Ljava/lang/String;" | "getResourceEntryName(I)Ljava/lang/String;" | "getResourceTypeName(I)Ljava/lang/String;" => {
+            let .Some(e) = apk.resources.entries.get_view(b) else { fail resource_fault(b) }
+            let parts = e.name.split("/")
+            if parts.len() != 2 { fail format_error("invalid resource name") }
+            let text = if sig.starts_with("getResourceName") { "${apk.manifest.package}:${e.name}" } else {
+                parts[if sig.starts_with("getResourceType") { 0 } else { 1 }].clone()
+            }
+            return vm_reply(mut vm, move text)?
+        }
+        "getIdentifier(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I" => {
+            let name = vm.text(b)?
+            let pkg = vm.text(reg(args, 3)?)?
+            if !pkg.is_empty() && pkg != apk.manifest.package { return .Some(single(0)) }
+            let key = if name.contains("/") { name.clone() } else { "${vm.text(c)?}/$name" }
+            return .Some(single(apk.resources.names.get(key) ?? 0))
+        }
+        _ => {}
+    }
+    if !sig.starts_with("get") || !sig.contains("(I") { return .None }
+    let resolve = sig != "getValue(ILandroid/util/TypedValue;Z)V" || reg(args, 3)? != 0
+    let v = apk.resources.resolved([], Value { kind: 1, data: b }, resolve)?
+    if v.value.kind == 0 || (v.value.kind == 1 && !apk.resources.entries.contains(v.id)) { fail resource_fault(b) }
+    match sig {
+        "getValue(ILandroid/util/TypedValue;Z)V" => {
+            let _ = vm.record_value(c, v)?
+            .Some(ResultWord {})
+        }
+        "getXml(I)Landroid/content/res/XmlResourceParser;" | "getLayout(I)Landroid/content/res/XmlResourceParser;" => {
+            let .Some(file) = apk.files.get_view(v.value.text) else { fail resource_fault(b) }
+            .Some(single(vm.parser(xml(file.view_of())?)?))
+        }
+        "getBoolean(I)Z" => .Some(truth(v.value.data != 0))
+        "getInteger(I)I" => .Some(single(v.value.data))
+        "getString(I)Ljava/lang/String;" | "getText(I)Ljava/lang/CharSequence;" => vm_reply(mut vm, value_text(v.value))?
+        "getColor(I)I" => {
+            let list = color_list(apk, mut vm, v.value)?
+            .Some(single(vm.get(list)?.bits))
+        }
+        "getColorStateList(I)Landroid/content/res/ColorStateList;" => .Some(single(color_list(apk, mut vm, v.value)?))
+        "getDrawable(I)Landroid/graphics/drawable/Drawable;" | "getDrawable(ILandroid/content/res/Resources$$Theme;)Landroid/graphics/drawable/Drawable;" =>
+            .Some(single(drawable(apk, mut vm, v)?))
+        "getDimension(I)F" => .Some(float32(dimension(v.value).to_f32()))
+        "getDimensionPixelOffset(I)I" => .Some(integer(dimension(v.value).to_i32()))
+        "getDimensionPixelSize(I)I" => .Some(integer(pixels(v.value)))
+        _ => .None
+    }
+}

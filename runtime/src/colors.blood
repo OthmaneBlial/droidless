@@ -1,0 +1,104 @@
+namespace droidless
+
+const DRAWABLE: str = "Landroid/graphics/drawable/Drawable;"
+const COLOR_DRAWABLE: str = "Landroid/graphics/drawable/ColorDrawable;"
+
+fn Vm.add_color(mut vm: Vm, h: u64, states: [u64], argb: u64) fails { Error } {
+    let i = vm.id(h)?
+    if vm.heap[i].items.len() >= 4096 || states.len() > 256 { fail problem("color state limit") }
+    if vm.heap[i].items.is_empty() || states.len() == 0 { vm.heap[i].bits = argb }
+    let item = boxed(mut vm, "[I", argb)?
+    let j = vm.id(item)?
+    for id in states { vm.heap[j].items.push(id) }
+    vm.heap[i].items.push(item)
+}
+
+fn matches_state(rule: [u64], states: [u64]) -> bool {
+    for s in rule {
+        let id = s.to_i32().to_i64()
+        if id == 0 { break }
+        let wanted = (if id > 0 { id } else { -id }).to_u64()
+        let found = false
+        for state in states { if wanted == state { found = true } }
+        if found != (id > 0) { return false }
+    }
+    true
+}
+
+fn color_list(apk: Apk, mut vm: Vm, a: Value) -> u64 fails { Error } {
+    if a.kind == 0 { return 0 }
+    if a.kind >= 28 && a.kind <= 31 { return boxed(mut vm, COLORS, a.data)? }
+    if a.kind != 3 || !a.text.ends_with(".xml") { fail problem("unsupported color type ${a.kind}") }
+    let .Some(data) = apk.files.get_view(a.text) else { fail problem("color resource missing ${a.text}") }
+    let tree = xml(data.view_of())?
+    if tree[0].name != "selector" { fail problem("unsupported color root ${tree[0].name}") }
+    let h = vm.alloc(COLORS)?
+    for idx in tree[0].children {
+        let el = tree[idx]
+        if el.name != "item" { continue }
+        let value = apk.resources.resolved([], el.attr("color"), true)?
+        if value.value.kind < 28 || value.value.kind > 31 { fail problem("unsupported selector color ${a.text}") }
+        let states: Vec<u64> = []
+        let color = value.value.data
+        for attr in el.attrs {
+            if attr.name == "alpha" {
+                let alpha = dimension(attr.value)
+                if alpha >= 0.0 && alpha <= 1.0 {
+                    color = (color & 0x00ffffff) | (((color >> 24).to_f64() * alpha + 0.5).to_u64() << 24)
+                }
+            } else if attr.name.starts_with("state_") && attr.id != 0 {
+                states.push(if attr.value.data == 0 { REF - attr.id } else { attr.id })
+            }
+        }
+        vm.add_color(h, states.view_of(), color)?
+    }
+    if vm.get(h)?.items.is_empty() { fail format_error("empty color selector") }
+    h
+}
+
+fn color_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    match sig {
+        "valueOf(I)Landroid/content/res/ColorStateList;" => .Some(single(boxed(mut vm, COLORS, h)?))
+        "<init>([[I[I)V" => {
+            let ids = vm.get(b)?.items.clone()
+            let palette = vm.get(reg(args, 2)?)?.items.clone()
+            if ids.len() != palette.len() || ids.is_empty() { fail thrown("IllegalArgumentException", "invalid colors") }
+            for n in 0..ids.len() {
+                let states = vm.get(ids[n])?.items.clone()
+                vm.add_color(h, states.view_of(), palette[n])?
+            }
+            .Some(ResultWord {})
+        }
+        "getDefaultColor()I" => .Some(single(vm.get(h)?.bits))
+        "isStateful()Z" => {
+            let items = vm.get(h)?.items
+            .Some(truth(!items.is_empty() && !vm.get(items[0])?.items.is_empty()))
+        }
+        "getColorForState([II)I" => {
+            let states: Vec<u64> = if b == 0 { [] } else { vm.get(b)?.items.clone() }
+            let items = vm.get(h)?.items
+            if items.is_empty() { return .Some(single(vm.get(h)?.bits)) }
+            for id in items {
+                if matches_state(vm.get(id)?.items.view_of(), states.view_of()) { return .Some(single(vm.get(id)?.bits)) }
+            }
+            .Some(single(reg(args, 2)?))
+        }
+        _ => .None
+    }
+}
+
+fn drawable(apk: Apk, mut vm: Vm, v: Resolved) -> u64 fails { Error } {
+    if v.value.kind == 0 { return 0 }
+    let h = if v.value.kind >= 28 && v.value.kind <= 31 {
+        boxed(mut vm, COLOR_DRAWABLE, v.value.data)?
+    } else {
+        if v.value.kind != 3 || !apk.files.contains(v.value.text) { fail problem("unsupported drawable @0x${hex(v.id, 8)}") }
+        let obj = vm.alloc(DRAWABLE)?
+        vm.set_text(obj, v.value.text.clone())?
+        obj
+    }
+    vm.set(h, "resourceId", v.id)?
+    h
+}

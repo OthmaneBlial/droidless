@@ -359,3 +359,26 @@ test "Android statements preserve parameter types, rollback and cursor lifetime"
         } }
     }
 }
+
+test "binary XML, default styles and immutable typed values through Android APIs" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/images.apk")?)?
+        let vm = Vm {}
+        let activity = vm.alloc("Landroid/app/Activity;")?
+        let component = vm.component_name(apk.manifest.package, apk.manifest.main_activity)?
+        let info = activity_info(apk, mut vm, component, 128)?
+        assert vm.text(vm.field(info, "name")?)? == apk.manifest.main_activity
+        let prefix = "Lorg/droidless/images/"
+        try {
+            let _ = call(apk, mut vm, "${prefix}StyledDefaultsContract;", "frameworkColors(Landroid/app/Activity;)V", [activity])?
+            let _ = call(apk, mut vm, "${prefix}StyledDefaultsContract;", "run()Landroid/content/res/TypedArray;", [])?
+            let _ = call(apk, mut vm, "${prefix}TypedValueContract;", "run(Landroid/app/Activity;)Landroid/content/res/TypedArray;", [activity])?
+            assert call(apk, mut vm, "${prefix}StyleColorContract;", "run()I", [])?.bits == 1
+            vm.collect()
+            assert vm.parsers.len() == 0 && vm.typed.len() == 0
+        } catch { e => {
+            std.sys.Stdio.eprintln(describe(e))
+            fail e
+        } }
+    }
+}

@@ -1,0 +1,136 @@
+namespace droidless
+
+const RESOURCES: str = "Landroid/content/res/Resources;"
+const THEME: str = "Landroid/content/res/Resources$$Theme;"
+const TYPED_VALUE: str = "Landroid/util/TypedValue;"
+const TYPED_ARRAY: str = "Landroid/content/res/TypedArray;"
+const COLORS: str = "Landroid/content/res/ColorStateList;"
+
+struct Resolved { value: Value = Value {}, id: u64 = 0 }
+
+fn android_theme(style: u64, key: u64) -> Value {
+    // API 21 Material and Material.Light, with or without an action bar.
+    let light = style == 0x01030237 || style == 0x01030241
+    if !light && style != 0x01030224 && style != 0x0103022e { return Value {} }
+    match key {
+        0x01010036 => Value { kind: 28, data: if light { 0xde000000 } else { 0xffffffff } }
+        0x01010038 => Value { kind: 28, data: if light { 0x8a000000 } else { 0xb3ffffff } }
+        0x0101009a => Value { kind: 28, data: if light { 0x80000000 } else { 0x80ffffff } }
+        0x01010033 => Value { kind: 4, data: (if light { 0.26f32 } else { 0.30f32 }).to_bits().to_u64() }
+        0x010102eb => Value { kind: 5, data: 0x3801 }
+        _ => Value {}
+    }
+}
+
+fn Resources.attribute(r: Resources, styles: [u64], key: u64) -> Value fails { Error } {
+    let n = styles.len()
+    while n > 0 {
+        n -= 1
+        let id = styles[n]
+        for _ in 0..32 {
+            if id == 0 { break }
+            let .Some(entry) = r.entries.get_view(id) else {
+                if id >> 24 != 1 { fail problem("missing style @0x${hex(id, 8)}") }
+                let v = android_theme(id, key)
+                if v.kind != 0 { return v }
+                id = 0
+                break
+            }
+            if entry.bag.get_view(key) is .Some(v) { return v.to_owned() }
+            id = if entry.value.kind == 1 { entry.value.data } else { entry.parent }
+        }
+        if id != 0 { fail problem("style parent cycle or depth limit @0x${hex(id, 8)}") }
+    }
+    Value {}
+}
+
+fn Resources.alias(r: Resources, theme: [u64], source: Value) -> Value fails { Error } {
+    let v = source.clone()
+    for _ in 0..32 {
+        if v.kind != 2 { return v.clone() }
+        v = r.attribute(theme, v.data)?
+    }
+    fail problem("theme style reference cycle or depth limit")
+}
+
+fn Resources.resolved(r: Resources, styles: [u64], source: Value, resolve: bool) -> Resolved fails { Error } {
+    let v = source.clone()
+    let id = 0u64
+    for _ in 0..32 {
+        if v.kind == 2 { v = r.alias(styles, v)? }
+        if v.kind != 1 { return Resolved { id, value: v.clone() } }
+        id = v.data
+        if id == 0 { return Resolved {} }
+        if !resolve { return Resolved { id, value: v.clone() } }
+        if id >= 0x0106000b && id <= 0x0106000d {
+            let color = match id { 0x0106000b => 0xffffffffu64, 0x0106000c => 0xff000000u64, _ => 0u64 }
+            return Resolved { id, value: Value { kind: 28, data: color } }
+        }
+        let .Some(e) = r.entries.get_view(id) else { return Resolved { id, value: v.clone() } }
+        if e.value.kind == 0 { return Resolved { id, value: v.clone() } }
+        v = e.value.clone()
+    }
+    fail problem("resource or attribute cycle @0x${hex(id, 8)}")
+}
+
+fn Vm.record_value(mut vm: Vm, h: u64, v: Resolved) -> bool fails { Error } {
+    if v.value.kind == 0 { return false }
+    if vm.get(h)?.ty != TYPED_VALUE { fail problem("expected TypedValue") }
+    let text = if v.value.kind == 3 { vm.string(v.value.text.clone())? } else { 0u64 }
+    vm.set(h, "type", v.value.kind)?
+    vm.set(h, "data", v.value.data)?
+    vm.set(h, "resourceId", v.id)?
+    vm.set(h, "assetCookie", if v.id == 0 { 0 } else { 1 })?
+    vm.set(h, "string", text)?
+    true
+}
+
+fn Vm.apply_style(mut vm: Vm, h: u64, style: u64, force: bool) fails { Error } {
+    if style == 0 { return }
+    let i = vm.id(h)?
+    if vm.heap[i].ty != THEME { fail problem("expected Resources.Theme") }
+    if vm.heap[i].items.len() >= 128 { fail problem("too many theme overlays") }
+    if force { vm.heap[i].items.push(style) }
+    else { vm.heap[i].items.insert(0, style) ?? fail problem("cannot apply style") }
+}
+
+fn obtain(apk: Apk, mut vm: Vm, theme: u64, sig: str, args: [u64]) -> u64 fails { Error } {
+    let base: Vec<u64> = if theme == 0 { [] } else { vm.get(theme)?.items.clone() }
+    let styles = base.clone()
+    let set = 0u64
+    let ids = reg(args, 1)?
+    if sig.starts_with("obtainStyledAttributes(I[") {
+        styles.push(ids)
+        ids = reg(args, 2)?
+    } else if args.len() > 2 {
+        set = ids
+        ids = args[2]
+        if args.len() == 5 {
+            let attr = apk.resources.attribute(base.view_of(), args[3])?
+            let chosen = apk.resources.alias(base.view_of(), attr)?
+            styles.push(if chosen.kind == 1 { chosen.data } else { args[4] })
+        }
+        if set != 0 && theme != 0 {
+            let style = apk.resources.alias(base.view_of(), vm.attributes(set)?.attr("style"))?
+            if style.kind == 1 { styles.push(style.data) }
+        }
+    }
+    let a = vm.get(ids)?
+    if a.ty != "[I" || a.items.len() > 4096 { fail problem("invalid styleable array") }
+    let values: Vec<Resolved> = []
+    for key in a.items {
+        let v = apk.resources.attribute(styles.view_of(), key)?
+        if set != 0 {
+            for attr in vm.attributes(set)?.attrs {
+                if attr.id == key && key != 0 {
+                    v = attr.value.clone()
+                    break
+                }
+            }
+        }
+        values.push(apk.resources.resolved(base.view_of(), v, true)?)
+    }
+    let h = vm.alloc(TYPED_ARRAY)?
+    vm.typed.insert(h, move values)
+    h
+}

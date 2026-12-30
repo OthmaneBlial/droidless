@@ -13,6 +13,10 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
     }
     let i = vm.view_id(a)?
     match sig {
+        "getResources()Landroid/content/res/Resources;" => {
+            let ctx = vm.field(a, "context")?
+            return .Some(call(apk, mut vm, "", GET_RES, [ctx])?)
+        }
         "findViewById(I)Landroid/view/View;" => return .Some(single(vm.find(a, b)?))
         "getId()I" => return .Some(single(vm.views[i].id))
         "setId(I)V" => vm.views[i].id = b
