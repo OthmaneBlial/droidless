@@ -1,0 +1,129 @@
+namespace droidless
+
+fn view_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    match sig {
+        "setWillNotDraw(Z)V" => vm.set(h, "willNotDraw", b)?
+        "willNotDraw()Z" => return .Some(single(vm.field(h, "willNotDraw")?))
+        "setTag(Ljava/lang/Object;)V" => vm.set(h, "tag", b)?
+        "getTag()Ljava/lang/Object;" => return .Some(single(vm.field(h, "tag")?))
+        "setElevation(F)V" => vm.set(h, "elevation", b)?
+        "getElevation()F" => return .Some(single(vm.field(h, "elevation")?))
+        "setTranslationZ(F)V" => vm.set(h, "translationZ", b)?
+        "getTranslationZ()F" => return .Some(single(vm.field(h, "translationZ")?))
+        "setFitsSystemWindows(Z)V" => vm.set(h, "fitsSystemWindows", b)?
+        "getFitsSystemWindows()Z" => return .Some(single(vm.field(h, "fitsSystemWindows")?))
+        "setFocusable(Z)V" => vm.set(h, "focusable", b)?
+        "isFocusable()Z" => return .Some(single(vm.field(h, "focusable")?))
+        "setFocusableInTouchMode(Z)V" => vm.set(h, "focusableInTouchMode", b)?
+        "isFocusableInTouchMode()Z" => return .Some(single(vm.field(h, "focusableInTouchMode")?))
+        "setImportantForAccessibility(I)V" => vm.set(h, "importantForAccessibility", b)?
+        "getImportantForAccessibility()I" => return .Some(single(vm.field(h, "importantForAccessibility")?))
+        "setOverScrollMode(I)V" => vm.set(h, "overScrollMode", b)?
+        "getOverScrollMode()I" => return .Some(single(vm.field(h, "overScrollMode")?))
+        "setSaveFromParentEnabled(Z)V" => vm.set(h, "saveFromParentEnabled", b)?
+        "isSaveFromParentEnabled()Z" => return .Some(single(vm.default_field(h, "saveFromParentEnabled", 1)?))
+        "setScrollContainer(Z)V" => vm.set(h, "scrollContainer", b)?
+        "isScrollContainer()Z" => return .Some(single(vm.field(h, "scrollContainer")?))
+        "setClipToPadding(Z)V" => vm.set(h, "clipToPadding", b)?
+        "getClipToPadding()Z" => return .Some(single(vm.default_field(h, "clipToPadding", 1)?))
+        "setClipChildren(Z)V" => vm.set(h, "clipChildren", b)?
+        "getClipChildren()Z" => return .Some(single(vm.default_field(h, "clipChildren", 1)?))
+        "setClipToOutline(Z)V" => vm.set(h, "clipToOutline", b)?
+        "getClipToOutline()Z" => return .Some(single(vm.field(h, "clipToOutline")?))
+        "setDescendantFocusability(I)V" => vm.set(h, "descendantFocusability", b)?
+        "getDescendantFocusability()I" => return .Some(single(vm.field(h, "descendantFocusability")?))
+        "setMotionEventSplittingEnabled(Z)V" => vm.set(h, "motionEventSplittingEnabled", b)?
+        "isMotionEventSplittingEnabled()Z" => return .Some(single(vm.default_field(h, "motionEventSplittingEnabled", 1)?))
+        "setOnFocusChangeListener(Landroid/view/View$$OnFocusChangeListener;)V" => vm.set(h, "onFocusChangeListener", b)?
+        "getOnFocusChangeListener()Landroid/view/View$$OnFocusChangeListener;" => return .Some(single(vm.field(h, "onFocusChangeListener")?))
+        "setOnApplyWindowInsetsListener(Landroid/view/View$$OnApplyWindowInsetsListener;)V" => vm.set(h, "onApplyWindowInsetsListener", b)?
+        "setOnTouchListener(Landroid/view/View$$OnTouchListener;)V" => vm.set(h, "onTouchListener", b)?
+        "setOnLongClickListener(Landroid/view/View$$OnLongClickListener;)V" => vm.set(h, "onLongClickListener", b)?
+        "setOnHierarchyChangeListener(Landroid/view/ViewGroup$$OnHierarchyChangeListener;)V" => vm.set(h, "onHierarchyChangeListener", b)?
+        "setOutlineProvider(Landroid/view/ViewOutlineProvider;)V" => vm.set(h, "outlineProvider", b)?
+        "getOutlineProvider()Landroid/view/ViewOutlineProvider;" => return .Some(single(vm.field(h, "outlineProvider")?))
+        "setAccessibilityDelegate(Landroid/view/View$$AccessibilityDelegate;)V" => vm.set(h, "accessibilityDelegate", b)?
+        "setStateListAnimator(Landroid/animation/StateListAnimator;)V" => vm.set(h, "stateListAnimator", b)?
+        "getStateListAnimator()Landroid/animation/StateListAnimator;" => return .Some(single(vm.field(h, "stateListAnimator")?))
+        "setLayoutTransition(Landroid/animation/LayoutTransition;)V" => vm.set(h, "layoutTransition", b)?
+        "getLayoutTransition()Landroid/animation/LayoutTransition;" => return .Some(single(vm.field(h, "layoutTransition")?))
+        "setSelected(Z)V" => vm.set(h, "selected", b)?
+        "isSelected()Z" => return .Some(single(vm.field(h, "selected")?))
+        "setActivated(Z)V" => vm.set(h, "activated", b)?
+        "isActivated()Z" => return .Some(single(vm.field(h, "activated")?))
+        "setLongClickable(Z)V" => vm.set(h, "longClickable", b)?
+        "isLongClickable()Z" => return .Some(single(vm.field(h, "longClickable")?))
+        "setClickable(Z)V" => vm.set(h, "clickable", b)?
+        "isClickable()Z" => return .Some(single(vm.field(h, "clickable")?))
+        "setDrawingCacheEnabled(Z)V" => vm.set(h, "drawingCacheEnabled", b)?
+        "isDrawingCacheEnabled()Z" => return .Some(single(vm.field(h, "drawingCacheEnabled")?))
+        "setScrollbarFadingEnabled(Z)V" => vm.set(h, "scrollbarFadingEnabled", b)?
+        "isScrollbarFadingEnabled()Z" => return .Some(single(vm.default_field(h, "scrollbarFadingEnabled", 1)?))
+        "setVerticalScrollBarEnabled(Z)V" => vm.set(h, "verticalScrollBarEnabled", b)?
+        "isVerticalScrollBarEnabled()Z" => return .Some(single(vm.field(h, "verticalScrollBarEnabled")?))
+        "setHorizontalScrollBarEnabled(Z)V" => vm.set(h, "horizontalScrollBarEnabled", b)?
+        "isHorizontalScrollBarEnabled()Z" => return .Some(single(vm.field(h, "horizontalScrollBarEnabled")?))
+        "setChildrenDrawingOrderEnabled(Z)V" => vm.set(h, "childrenDrawingOrderEnabled", b)?
+        "isChildrenDrawingOrderEnabled()Z" => return .Some(single(vm.field(h, "childrenDrawingOrderEnabled")?))
+        "setTag(ILjava/lang/Object;)V" => vm.set(h, "tag:$b", reg(args, 2)?)?
+        "getTag(I)Ljava/lang/Object;" => return .Some(single(vm.field(h, "tag:$b")?))
+        "getViewTreeObserver()Landroid/view/ViewTreeObserver;" => return .Some(single(vm.child(h, "observer", "Landroid/view/ViewTreeObserver;")?))
+        "isInEditMode()Z" => return .Some(truth(false))
+        "isLayoutRequested()Z" => return .Some(single(vm.default_field(h, "requested", 1)?))
+        "hasOnClickListeners()Z" => return .Some(truth(vm.view(h)?.listener != 0))
+        "hasTransientState()Z" => return .Some(truth(vm.field(h, "transient")? > 0))
+        "setHasTransientState(Z)V" => {
+            let count = vm.field(h, "transient")?
+            let n = if b != 0 { count + 1 } else if count == 0 { 0u64 } else { count - 1 }
+            vm.set(h, "transient", n)?
+        }
+        "getFocusedChild()Landroid/view/View;" => {
+            let cursor = vm.focus
+            for _ in 0..129 {
+                if cursor == 0 { break }
+                let parent = vm.field(cursor, "parent")?
+                if parent == h { return .Some(single(cursor)) }
+                cursor = parent
+            }
+            return .Some(single(0))
+        }
+        "post(Ljava/lang/Runnable;)Z" | "postDelayed(Ljava/lang/Runnable;J)Z" |
+        "postOnAnimation(Ljava/lang/Runnable;)V" | "removeCallbacks(Ljava/lang/Runnable;)Z" => {
+            vm.prepare_main()?
+            let handler = vm.child(h, "handler", HANDLER)?
+            let main = vm.field(vm.main_thread, "looper")?
+            vm.set(handler, "looper", main)?
+            if sig.starts_with("remove") {
+                let _ = handler_api(apk, mut vm, "removeCallbacks(Ljava/lang/Runnable;)V", [handler, b])?
+                return .Some(truth(true))
+            }
+            if sig.starts_with("postOnAnimation") {
+                let _ = handler_api(apk, mut vm, "postDelayed(Ljava/lang/Runnable;J)Z", [handler, b, 16, 0])?
+            } else {
+                let words = args.to_vec()
+                words[0] = handler
+                return handler_api(apk, mut vm, sig, words.view_of())?
+            }
+        }
+        "getBackground()Landroid/graphics/drawable/Drawable;" => return .Some(single(vm.field(h, "background")?))
+        "setBackground(Landroid/graphics/drawable/Drawable;)V" | "setBackgroundDrawable(Landroid/graphics/drawable/Drawable;)V" |
+        "setBackgroundColor(I)V" | "setBackgroundResource(I)V" => {
+            let old = vm.field(h, "background")?
+            let bg = if sig.starts_with("setBackgroundColor") { boxed(mut vm, COLOR_DRAWABLE, b)? }
+                else if sig.starts_with("setBackgroundResource") && b != 0 { drawable(apk, mut vm, apk.resources.resolved([], Value { kind: 1, data: b }, true)?)? }
+                else { b }
+            if old != bg {
+                if old != 0 { let _ = call(apk, mut vm, "", "setCallback(Landroid/graphics/drawable/Drawable$$Callback;)V", [old, 0])? }
+                vm.set(h, "background", bg)?
+                if bg != 0 { let _ = call(apk, mut vm, "", "setCallback(Landroid/graphics/drawable/Drawable$$Callback;)V", [bg, h])? }
+                let i = vm.view_id(h)?
+                vm.views[i].background = if bg != 0 && apk.is_a(vm.get(bg)?.ty, COLOR_DRAWABLE) { vm.get(bg)?.bits } else { 0 }
+            }
+        }
+        "invalidateDrawable(Landroid/graphics/drawable/Drawable;)V" => vm.set(h, "dirty", 1)?
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}

@@ -11,6 +11,10 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
         let _ = add_view(apk, mut vm, a, b)?
         return .Some(ResultWord {})
     }
+    if sig == "mergeDrawableStates([I[I)[I" {
+        vm.merge_states(a, b)?
+        return .Some(single(a))
+    }
     let i = vm.view_id(a)?
     match sig {
         "getTransformationMethod()Landroid/text/method/TransformationMethod;" => return .Some(single(vm.field(a, "transformation")?))
@@ -30,6 +34,7 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
         "setId(I)V" => vm.views[i].id = b
         "setOnClickListener(Landroid/view/View$$OnClickListener;)V" => {
             vm.views[i].listener = b
+            if b != 0 { vm.set(a, "clickable", 1)? }
             vm.set(a, "click", b)?
         }
         "setOnKeyListener(Landroid/view/View$$OnKeyListener;)V" => {
@@ -65,7 +70,6 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
         "setTextColor(I)V" => vm.views[i].text_color = b
         "setTextSize(F)V" | "setTextSize(IF)V" => vm.views[i].text_size = std.f32.from_bits(args[args.len() - 1].to_u32()).to_f64()
         "getTextSize()F" => return .Some(float32(vm.views[i].text_size.to_f32()))
-        "setBackgroundColor(I)V" => vm.views[i].background = b
         "setGravity(I)V" => vm.views[i].gravity = b
         "setOrientation(I)V" => vm.views[i].orientation = b.to_i32()
         "getOrientation()I" => return .Some(integer(vm.views[i].orientation))
@@ -73,7 +77,6 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
         "getVisibility()I" => return .Some(single(vm.views[i].visible))
         "setEnabled(Z)V" => vm.views[i].enabled = b != 0
         "isEnabled()Z" => return .Some(truth(vm.views[i].enabled))
-        "setChecked(Z)V" => vm.views[i].checked = b != 0
         "isChecked()Z" => return .Some(truth(vm.views[i].checked))
         "setPadding(IIII)V" => { for n in 0..4 { vm.views[i].padding[n] = args[n + 1].to_i32().to_f64() } }
         "getWindowToken()Landroid/os/IBinder;" => return .Some(single(vm.window_token(a)?))
@@ -107,8 +110,13 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
         }
         "hasFocus()Z" | "isFocused()Z" => return .Some(truth(vm.focus == a))
         "clearFocus()V" => { if vm.focus == a { vm.focus = 0 } }
-        "onFinishInflate()V" | "requestLayout()V" | "invalidate()V" | "computeScroll()V" => {}
-        _ => return view_geometry(apk, mut vm, sig, args)?
+        "requestLayout()V" => vm.set(a, "requested", 1)?
+        "onFinishInflate()V" | "invalidate()V" | "computeScroll()V" => {}
+        _ => {
+            if state_api(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }
+            if view_properties(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }
+            return view_geometry(apk, mut vm, sig, args)?
+        }
     }
     .Some(ResultWord {})
 }

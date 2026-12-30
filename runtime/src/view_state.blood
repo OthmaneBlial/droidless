@@ -1,0 +1,103 @@
+namespace droidless
+
+fn Vm.merge_states(mut vm: Vm, states: u64, more: u64) fails { Error } {
+    let i = vm.id(states)?
+    let other = vm.get(more)?.items.clone()
+    if vm.heap[i].ty != "[I" || vm.get(more)?.ty != "[I" { fail problem("drawable states require int arrays") }
+    let at = vm.heap[i].items.len()
+    while at > 0 && vm.heap[i].items[at-1] == 0 { at -= 1 }
+    if at + other.len() > vm.heap[i].items.len() { fail thrown("ArrayIndexOutOfBoundsException", "drawable state capacity") }
+    for n in 0..other.len() { vm.heap[i].items[at+n] = other[n] }
+}
+
+fn drawable_states(apk: Apk, mut vm: Vm, h: u64, extra: u64) -> u64 needs { Platform } fails { Error } {
+    if extra > 100000 { fail problem("drawable state capacity limit") }
+    let parent = vm.field(h, "parent")?
+    if vm.field(h, "duplicate")? != 0 && parent != 0 {
+        return call(apk, mut vm, "", "onCreateDrawableState(I)[I", [parent, extra])?.bits
+    }
+    let v = vm.view(h)?
+    let base: Vec<u64> = []
+    if v.enabled { base.push(16842910) }
+    if vm.field(h, "pressed")? != 0 { base.push(16842919) }
+    if vm.focus == h { base.push(16842908) }
+    let checkable = v.kind == "CheckedTextView" || apk.is_a(vm.get(h)?.ty, "Landroid/widget/CompoundButton;")
+    if checkable { base.push(if v.checked { 16842912 } else { 0 }) }
+    let children: Vec<u64> = if vm.field(h, "aggregate")? != 0 { vm.get(h)?.items.clone() } else { [] }
+    let capacity = base.len() + extra
+    for child in children {
+        if vm.field(child, "duplicate")? != 0 { fail thrown("IllegalStateException", "conflicting drawable state modes") }
+        let item = call(apk, mut vm, "", "getDrawableState()[I", [child])?.bits
+        if item != 0 { capacity += vm.get(item)?.items.len() }
+        if capacity > 100000 { fail problem("drawable state capacity limit") }
+    }
+    let states = vm.array("[I", capacity.to_i32())?
+    let i = vm.id(states)?
+    for n in 0..base.len() { vm.heap[i].items[n] = base[n] }
+    for child in children {
+        let item = call(apk, mut vm, "", "getDrawableState()[I", [child])?.bits
+        if item != 0 { vm.merge_states(states, item)? }
+    }
+    states
+}
+
+fn refresh_state(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Error } {
+    let _ = call(apk, mut vm, "", "drawableStateChanged()V", [h])?
+    let parent = vm.field(h, "parent")?
+    if parent != 0 && vm.field(parent, "aggregate")? != 0 {
+        let _ = call(apk, mut vm, "", "refreshDrawableState()V", [parent])?
+    }
+}
+
+fn state_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    match sig {
+        "getDrawableState()[I" => return .Some(call(apk, mut vm, "", "onCreateDrawableState(I)[I", [h, 0])?)
+        "onCreateDrawableState(I)[I" => return .Some(single(drawable_states(apk, mut vm, h, b)?))
+        "refreshDrawableState()V" => refresh_state(apk, mut vm, h)?
+        "drawableStateChanged()V" => {
+            let children = vm.get(h)?.items.clone()
+            for child in children {
+                if vm.field(child, "duplicate")? == 0 { continue }
+                if vm.field(h, "aggregate")? != 0 { fail thrown("IllegalStateException", "conflicting drawable state modes") }
+                let _ = call(apk, mut vm, "", "refreshDrawableState()V", [child])?
+            }
+            let bg = vm.field(h, "background")?
+            if bg != 0 && call(apk, mut vm, "", "isStateful()Z", [bg])?.bits != 0 {
+                let states = call(apk, mut vm, "", "getDrawableState()[I", [h])?.bits
+                let _ = call(apk, mut vm, "", "setState([I)Z", [bg, states])?
+            }
+        }
+        "setAddStatesFromChildren(Z)V" => {
+            if vm.field(h, "aggregate")? != b {
+                vm.set(h, "aggregate", b)?
+                refresh_state(apk, mut vm, h)?
+            }
+        }
+        "addStatesFromChildren()Z" => return .Some(single(vm.field(h, "aggregate")?))
+        "setDuplicateParentStateEnabled(Z)V" => vm.set(h, "duplicate", b)?
+        "isDuplicateParentStateEnabled()Z" => return .Some(single(vm.field(h, "duplicate")?))
+        "setPressed(Z)V" => {
+            if vm.field(h, "pressed")? != b {
+                vm.set(h, "pressed", b)?
+                refresh_state(apk, mut vm, h)?
+            }
+        }
+        "isPressed()Z" => return .Some(single(vm.field(h, "pressed")?))
+        "setChecked(Z)V" => {
+            let i = vm.view_id(h)?
+            if vm.views[i].checked != (b != 0) {
+                vm.views[i].checked = b != 0
+                refresh_state(apk, mut vm, h)?
+                let listener = vm.field(h, "checkListener")?
+                if listener != 0 {
+                    let _ = call(apk, mut vm, "", "onCheckedChanged(Landroid/widget/CompoundButton;Z)V", [listener, h, b])?
+                }
+            }
+        }
+        "setOnCheckedChangeListener(Landroid/widget/CompoundButton$$OnCheckedChangeListener;)V" => vm.set(h, "checkListener", b)?
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}

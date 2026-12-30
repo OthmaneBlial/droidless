@@ -50,6 +50,7 @@ struct Vm {
     statics: Map<str, u64> = Map.new<str, u64>()
     initialized: Map<str, u64> = Map.new<str, u64>()
     init_depth: u64 = 0
+    callback_depth: u64 = 0
     interned: Map<str, u64> = Map.new<str, u64>()
     classes: Map<str, u64> = Map.new<str, u64>()
     roots: Vec<u64> = []

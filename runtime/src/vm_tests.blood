@@ -416,3 +416,24 @@ test "Android rectangle arithmetic, descendant offsets and foreign parents" {
         assert call(apk, mut vm, ty, "run(Landroid/app/Activity;)I", [host])?.bits == 1
     }
 }
+
+test "ViewGroup drawable state aggregation, duplicate-parent rules and reentrant callbacks" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/images.apk")?)?
+        let vm = Vm {}
+        let host = vm.alloc("Landroid/app/Activity;")?
+        let ty = "Lorg/droidless/images/ChildStateContract;"
+        try {
+            let group = call(apk, mut vm, ty, "run(Landroid/app/Activity;)Landroid/widget/LinearLayout;", [host])?
+            assert vm.view(group.bits)?.kind == "LinearLayout"
+            let message = try {
+                let _ = call(apk, mut vm, ty, "queryCycle(Landroid/app/Activity;)V", [host])?
+                ""
+            } catch { failure => failure.message.clone() }
+            assert message.contains("cycle") && vm.callback_depth == 0
+        } catch { e => {
+            std.sys.Stdio.eprintln(describe(e))
+            fail e
+        } }
+    }
+}

@@ -93,6 +93,9 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
 }
 
 fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    if sig == "<init>()V" && (owner == "Landroid/animation/AnimatorListenerAdapter;" ||
+        owner == "Landroid/view/animation/LinearInterpolator;" || owner == "Landroid/view/View$$AccessibilityDelegate;" ||
+        owner == "Landroid/view/ViewOutlineProvider;") { return .Some(ResultWord {}) }
     if owner.starts_with("Landroid/graphics/") || owner == "Landroid/text/TextPaint;" {
         if graphics_api(apk, mut vm, owner, sig, args)? is .Some(v) { return .Some(v) }
     }

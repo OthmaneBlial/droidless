@@ -16,6 +16,7 @@ fn view_geometry(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
             }
             vm.edges(h, args[1..args.len()])?
             vm.set(h, "laidOut", 1)?
+            vm.set(h, "requested", 0)?
             if changed && apk.resolve(vm.get(h)?.ty, "onLayout(ZIIII)V").is_some() {
                 let _ = call(apk, mut vm, "", "onLayout(ZIIII)V", [h, 1, b, c, args[3], args[4]])?
             }
