@@ -1,0 +1,31 @@
+// Exercise the compiled Blood module directly. Browser checks also drive DOM controls.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runtime} from '../web/runtime.mjs';
+
+const read = path => readFileSync(new URL('../' + path, import.meta.url));
+const {instance, module} = await WebAssembly.instantiate(read('target/droidless.wasm'));
+assert.deepEqual(WebAssembly.Module.imports(module), []);
+const engine = runtime(instance);
+const all = node => [node, ...node.children.flatMap(all)];
+const counter = read('fixtures/generated/counter.apk');
+const start = () => {
+  const manifest = engine.open(counter, 390, 844, true);
+  assert.equal(manifest.package, 'org.droidless.counter');
+  return engine.event('start');
+};
+
+assert.throws(() => engine.open(counter.subarray(0, 100), 390, 844), /format:/);
+const screen = start();
+const button = all(screen.tree).find(n => n.view.text === 'Increment');
+const clicked = engine.event('click', button.handle);
+assert.equal(clicked.tree.children[0].view.text, '1');
+assert.match(clicked.trace, /->onClick\(Landroid\/view\/View;\)V/);
+assert.throws(() => engine.event('click', 7), /inactive View/);
+engine.event('--input', 0, 'Café');
+const copied = engine.event('--click', 0, 'Copy input');
+assert.equal(copied.tree.children[0].view.text, 'Café');
+engine.close();
+assert.equal(start().tree.children[0].view.text, screen.tree.children[0].view.text);
+engine.close();
+console.log('PASS standalone WASM, invalid APK, callback, input and isolated restart');

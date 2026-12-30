@@ -2,5 +2,5 @@ Package {
     name: "droidless"
     version: "0.4.0"
     toolchain: "0.0.27"
-    ffi: .Some { value: Ffi {} }
+    ffi: .Some { value: Ffi { symbols: ["droidless_*"] } }
 }
