@@ -40,6 +40,10 @@ fn Vm.params(mut vm: Vm, h: u64) -> u64 fails { Error } {
     let p = vm.field(h, "params")?
     if p != 0 { return p }
     let parent = vm.field(h, "parent")?
+    vm.params_for(h, parent)?
+}
+
+fn Vm.params_for(mut vm: Vm, h: u64, parent: u64) -> u64 fails { Error } {
     if parent == 0 { return 0 }
     let ty = match vm.view(parent)?.kind {
         "LinearLayout" => "Landroid/widget/LinearLayout$$LayoutParams;"

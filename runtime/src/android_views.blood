@@ -13,6 +13,14 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
     }
     let i = vm.view_id(a)?
     match sig {
+        "getTransformationMethod()Landroid/text/method/TransformationMethod;" => return .Some(single(vm.field(a, "transformation")?))
+        "getLayoutInflater()Landroid/view/LayoutInflater;" => return .Some(single(vm.field(a, "inflater")?))
+        "setLayoutInflater(Landroid/view/LayoutInflater;)V" => vm.set(a, "inflater", b)?
+        "getLayoutResource()I" => return .Some(single(vm.field(a, "layout")?))
+        "setLayoutResource(I)V" => vm.set(a, "layout", b)?
+        "setInflatedId(I)V" => vm.set(a, "inflatedId", b)?
+        "setOnInflateListener(Landroid/view/ViewStub$$OnInflateListener;)V" => vm.set(a, "stubListener", b)?
+        "inflate()Landroid/view/View;" => return .Some(single(stub_inflate(apk, mut vm, a)?))
         "getResources()Landroid/content/res/Resources;" => {
             let ctx = vm.field(a, "context")?
             return .Some(call(apk, mut vm, "", GET_RES, [ctx])?)

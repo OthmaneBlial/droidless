@@ -91,7 +91,8 @@ fn parser_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { E
     if tag.event != 2 { return .None }
     let el = vm.attributes(h)?
     if sig == "getStyleAttribute()I" { return .Some(single(el.attr("style").data)) }
-    if sig == "getAttributeValue(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" {
+    if sig == "getAttributeValue(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" ||
+        sig == "getAttributeResourceValue(Ljava/lang/String;Ljava/lang/String;I)I" {
         let ns = if b == 0 { "" } else { vm.text(b)? }
         let name = vm.text(c)?
         let index = NONE
@@ -100,6 +101,10 @@ fn parser_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { E
                 index = n
                 break
             }
+        }
+        if args.len() == 4 {
+            let result = if index != NONE && el.attrs[index].value.kind == 1 { el.attrs[index].value.data } else { args[3] }
+            return .Some(single(result))
         }
         if index == NONE { return .Some(single(0)) }
         let text = value_text(el.attrs[index].value)

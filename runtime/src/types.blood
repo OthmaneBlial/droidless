@@ -63,6 +63,8 @@ fn platform_parent(ty: str) -> str {
         | "Landroid/text/SpannedString;" => "Landroid/text/Spanned;"
         "Landroid/text/Spanned;" => "Ljava/lang/CharSequence;"
         "Ljava/util/ListResourceBundle;" => "Ljava/util/ResourceBundle;"
+        "Landroid/widget/ImageView$$ScaleType;" | "Landroid/graphics/PorterDuff$$Mode;" | "Landroid/graphics/Paint$$Cap;" |
+        "Landroid/graphics/Paint$$Join;" | "Landroid/graphics/Paint$$Style;" | "Landroid/graphics/Path$$FillType;" |
         "Ljava/util/concurrent/TimeUnit;" | "Landroid/text/TextUtils$$TruncateAt;" => "Ljava/lang/Enum;"
         "Ljava/lang/ref/WeakReference;" => "Ljava/lang/ref/Reference;"
         "Ljava/io/InputStream;" | "Ljava/io/OutputStream;" => "Ljava/io/Closeable;"
@@ -173,6 +175,7 @@ fn Apk.parent(apk: Apk, ty: str) -> str {
 }
 
 fn platform_interface(ty: str, goal: str) -> bool {
+    if ty == MERGER && (goal == "Landroid/view/LayoutInflater$$Factory;" || goal == "Landroid/view/LayoutInflater$$Factory2;") { return true }
     if goal == PULL || goal == ATTR_SET { return ty == XML_PARSER }
     match goal {
         "Ljava/nio/channels/SeekableByteChannel;" | "Ljava/nio/channels/ReadableByteChannel;" |

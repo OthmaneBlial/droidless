@@ -382,3 +382,27 @@ test "binary XML, default styles and immutable typed values through Android APIs
         } }
     }
 }
+
+test "themed inflater clones dispatch guest factories, include, merge and replace stubs" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/images.apk")?)?
+        let vm = Vm {}
+        vm.application = vm.alloc("Landroid/app/Application;")?
+        let parent = vm.alloc("Landroid/app/Activity;")?
+        let ty = "Lorg/droidless/images/InflaterContract;"
+        try {
+            let _ = call(apk, mut vm, "Lorg/droidless/images/ThemedContextContract;", "run()Landroid/view/ContextThemeWrapper;", [])?
+            assert call(apk, mut vm, ty, "run(Landroid/app/Activity;)I", [parent])?.bits == 1
+            vm.collect()
+            assert call(apk, mut vm, ty, "verifyDeepMerge()I", [])?.bits == 1
+            let e = try {
+                let _ = call(apk, mut vm, ty, "mergeLimit()V", [])?
+                ""
+            } catch { failure => failure.message.clone() }
+            assert e.contains("factory chain limit")
+        } catch { e => {
+            std.sys.Stdio.eprintln(describe(e))
+            fail e
+        } }
+    }
+}

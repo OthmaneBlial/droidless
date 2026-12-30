@@ -1,0 +1,115 @@
+namespace droidless
+
+const MERGER: str = "Ldroidless/runtime/InflaterFactoryMerger;"
+const MAKE_VIEW: str = "onCreateView(Ljava/lang/String;Landroid/content/Context;Landroid/util/AttributeSet;)Landroid/view/View;"
+const MAKE_VIEW2: str = "onCreateView(Landroid/view/View;Ljava/lang/String;Landroid/content/Context;Landroid/util/AttributeSet;)Landroid/view/View;"
+
+fn Vm.clone_inflater(mut vm: Vm, h: u64, context: u64) -> u64 fails { Error } {
+    let next = vm.alloc(INFLATER)?
+    vm.set(next, "context", context)?
+    for key in ["factory", "factory2"] {
+        let saved = vm.field(h, key)?
+        vm.set(next, key, saved)?
+    }
+    next
+}
+
+fn Vm.set_factory(mut vm: Vm, h: u64, new: u64, two: bool) fails { Error } {
+    if vm.field(h, "set")? != 0 { fail thrown("IllegalStateException", "factory already set") }
+    if new == 0 { fail null_error() }
+    let old = vm.field(h, "factory")?
+    let factory = new
+    if old != 0 {
+        let depth = vm.field(old, "factoryDepth")?
+        if depth >= 64 { fail problem("inflater factory chain limit") }
+        let prior = vm.field(h, "factory2")?
+        factory = vm.alloc(MERGER)?
+        vm.set(factory, "old", old)?
+        vm.set(factory, "old2", prior)?
+        vm.set(factory, "new", new)?
+        vm.set(factory, "new2", if two { new } else { 0 })?
+        vm.set(factory, "factoryDepth", depth + 1)?
+    }
+    vm.set(h, "factory", factory)?
+    if two { vm.set(h, "factory2", factory)? }
+    vm.set(h, "set", 1)?
+}
+
+fn create_via_factory(apk: Apk, mut vm: Vm, owner: u64, parent: u64, name: u64, ctx: u64, attrs: u64, two: bool) -> u64 needs { Platform } fails { Error } {
+    // Mergers form a chain. A cloned inflater tries its own factory before the inherited one.
+    let cursor = owner
+    let with_parent = two
+    for _ in 0..65 {
+        if cursor == 0 { return 0 }
+        let merged = vm.get(cursor)?.ty == MERGER
+        let first = if merged { vm.field(cursor, "new")? } else { cursor }
+        let use_parent = with_parent && (!merged || vm.field(cursor, "new2")? != 0)
+        let h = if use_parent {
+            call(apk, mut vm, "", MAKE_VIEW2, [first, parent, name, ctx, attrs])?.bits
+        } else {
+            call(apk, mut vm, "", MAKE_VIEW, [first, name, ctx, attrs])?.bits
+        }
+        if h != 0 || !merged { return h }
+        with_parent = with_parent && vm.field(cursor, "old2")? != 0
+        cursor = vm.field(cursor, if with_parent { "old2" } else { "old" })?
+    }
+    fail problem("inflater factory chain limit")
+}
+
+fn inflater_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    match sig {
+        "from(Landroid/content/Context;)Landroid/view/LayoutInflater;" => {
+            let label = vm.intern("layout_inflater")?
+            let obj = call(apk, mut vm, "", "getSystemService(Ljava/lang/String;)Ljava/lang/Object;", [h, label])?
+            if obj.bits == 0 { fail thrown("AssertionError", "no layout inflater") }
+            return .Some(obj)
+        }
+        "cloneInContext(Landroid/content/Context;)Landroid/view/LayoutInflater;" => return .Some(single(vm.clone_inflater(h, b)?))
+        "getFactory()Landroid/view/LayoutInflater$$Factory;" => return .Some(single(vm.field(h, "factory")?))
+        "getFactory2()Landroid/view/LayoutInflater$$Factory2;" => return .Some(single(vm.field(h, "factory2")?))
+        "setFactory2(Landroid/view/LayoutInflater$$Factory2;)V" | "setFactory(Landroid/view/LayoutInflater$$Factory;)V" =>
+            vm.set_factory(h, b, sig.starts_with("setFactory2"))?
+        "getContext()Landroid/content/Context;" => return .Some(single(vm.field(h, "context")?))
+        "inflate(ILandroid/view/ViewGroup;)Landroid/view/View;" | "inflate(ILandroid/view/ViewGroup;Z)Landroid/view/View;" => {
+            let parent = reg(args, 2)?
+            let attach = parent != 0 && (args.len() < 4 || args[3] != 0)
+            let root = inflate_layout(apk, mut vm, h, parent, b, attach, 0)?
+            if attach {
+                if root != parent { vm.attach(parent, root, -1)? }
+                return .Some(single(parent))
+            }
+            return .Some(single(root))
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+fn stub_inflate(apk: Apk, mut vm: Vm, h: u64) -> u64 needs { Platform } fails { Error } {
+    let parent = vm.field(h, "parent")?
+    if parent == 0 { fail thrown("IllegalStateException", "detached ViewStub") }
+    let inflater = vm.field(h, "inflater")?
+    let layout = vm.field(h, "layout")?
+    if layout == 0 { fail thrown("IllegalArgumentException", "missing ViewStub layout") }
+    let view = inflate_layout(apk, mut vm, inflater, parent, layout, false, 0)?
+    let id = vm.field(h, "inflatedId")?
+    if id != 0 && id != NONE {
+        let i = vm.view_id(view)?
+        vm.views[i].id = id
+    }
+    let children = vm.get(parent)?.items
+    let idx = -1i32
+    for n in 0..children.len() { if children[n] == h { idx = n.to_i32() } }
+    let params = vm.params(h)?
+    vm.detach(parent, h)?
+    vm.attach(parent, view, idx)?
+    if params != 0 { vm.set_params(view, params)? }
+    vm.set(h, "inflated", view)?
+    let callback = vm.field(h, "stubListener")?
+    if callback != 0 {
+        let _ = call(apk, mut vm, "", "onInflate(Landroid/view/ViewStub;Landroid/view/View;)V", [callback, h, view])?
+    }
+    view
+}

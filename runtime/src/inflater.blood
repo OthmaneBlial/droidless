@@ -7,41 +7,79 @@ fn view_type(tag: str) -> str {
 }
 
 fn inflate(apk: Apk, mut vm: Vm, context: u64, layout: u64, depth: u64) -> u64 needs { Platform } fails { Error } {
+    let inflater = vm.inflater(context)?
+    inflate_layout(apk, mut vm, inflater, 0, layout, false, depth)?
+}
+
+fn inflate_layout(apk: Apk, mut vm: Vm, inflater: u64, parent: u64, layout: u64, attach: bool, depth: u64) -> u64 needs { Platform } fails { Error } {
     if depth > 64 { fail problem("inflater depth or include cycle") }
+    if vm.thread != vm.main_thread { fail problem("unsupported layout inflation from worker") }
     let path = apk.resources.string(layout)?
     let .Some(data) = apk.files.get_view(path) else { fail problem("layout missing: $path") }
     let tree = xml(data.view_of())?
-    inflate_element(apk, mut vm, context, tree, 0, depth + 1)?
+    if tree[0].name == "merge" {
+        if parent == 0 || !attach { fail Error { exception: "Landroid/view/InflateException;", message: "merge needs an attached parent" } }
+        for n in tree[0].children {
+            let child = inflate_element(apk, mut vm, inflater, parent, tree, n, depth + 1)?
+            if parent != child { vm.attach(parent, child, -1)? }
+        }
+        return parent
+    }
+    inflate_element(apk, mut vm, inflater, parent, tree, 0, depth + 1)?
 }
 
-fn inflate_element(apk: Apk, mut vm: Vm, context: u64, tree: [Element], index: u64, depth: u64) -> u64 needs { Platform } fails { Error } {
+fn inflate_element(apk: Apk, mut vm: Vm, inflater: u64, parent: u64, tree: [Element], index: u64, depth: u64) -> u64 needs { Platform } fails { Error } {
     if depth > 128 { fail problem("inflated View depth limit") }
     let e = tree[index]
     if e.name == "include" {
-        let child = inflate(apk, mut vm, context, e.attr("layout").data, depth + 1)?
-        let id = vm.view_id(child)?
-        apply_xml(apk, mut vm.views[id], e)?
+        let child = inflate_layout(apk, mut vm, inflater, parent, e.attr("layout").data, true, depth + 1)?
+        if child != parent {
+            let id = vm.view_id(child)?
+            apply_xml(apk, mut vm.views[id], e)?
+        }
         return child
     }
+    let context = vm.field(inflater, "context")?
     let name = if e.name == "view" { e.text("class") } else { e.name.clone() }
-    let ty = view_type(name)
-    init_class(apk, mut vm, ty)?
-    let h = vm.alloc(ty)?
-    let id = add_view(apk, mut vm, h, context)?
-    apply_xml(apk, mut vm.views[id], e)?
-    if apk.classes.contains(ty) {
-        let attrs = vm.attribute_set(e)?
-        let _ = call(apk, mut vm, ty, "<init>(Landroid/content/Context;Landroid/util/AttributeSet;)V", [h, context, attrs])?
+    let factory2 = vm.field(inflater, "factory2")?
+    let factory = if factory2 != 0 { factory2 } else { vm.field(inflater, "factory")? }
+    let attrs = vm.attribute_set(e)?
+    let h = 0u64
+    if factory != 0 {
+        let tag = vm.intern(name)?
+        h = create_via_factory(apk, mut vm, factory, parent, tag, context, attrs, factory2 != 0)?
     }
+    if h == 0 {
+        let ty = view_type(name)
+        init_class(apk, mut vm, ty)?
+        h = vm.alloc(ty)?
+        let id = add_view(apk, mut vm, h, context)?
+        apply_xml(apk, mut vm.views[id], e)?
+        if apk.classes.contains(ty) {
+            let _ = call(apk, mut vm, ty, "<init>(Landroid/content/Context;Landroid/util/AttributeSet;)V", [h, context, attrs])?
+        }
+    } else {
+        let id = vm.view_id(h)?
+        apply_xml(apk, mut vm.views[id], e)?
+    }
+    if vm.view(h)?.kind == "ViewStub" {
+        let clone = vm.clone_inflater(inflater, context)?
+        vm.set(h, "inflater", clone)?
+        vm.set(h, "layout", e.attr("layout").data)?
+        vm.set(h, "inflatedId", e.attr("inflatedId").data)?
+        let i = vm.view_id(h)?
+        vm.views[i].visible = 8
+    }
+    if parent != 0 { let _ = vm.params_for(h, parent)? }
     for n in e.children {
         if tree[n].name == "requestFocus" {
             vm.focus = h
             continue
         }
-        let child = inflate_element(apk, mut vm, context, tree, n, depth + 1)?
-        vm.attach(h, child, -1)?
+        let child = inflate_element(apk, mut vm, inflater, h, tree, n, depth + 1)?
+        if child != h { vm.attach(h, child, -1)? }
     }
-    if apk.resolve(ty, "onFinishInflate()V").is_some() {
+    if apk.resolve(vm.get(h)?.ty, "onFinishInflate()V").is_some() {
         let _ = call(apk, mut vm, "", "onFinishInflate()V", [h])?
     }
     h

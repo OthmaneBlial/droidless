@@ -48,6 +48,12 @@ fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> Result
         vm.set(s.obj, f.name, s.value.bits)?
         return ResultWord {}
     }
+    if owner.starts_with("Landroid/") && f.ty == owner && s.op == 0x62 {
+        let names = graphics_names(owner)
+        for n in 0..names.len() {
+            if names[n] == f.name { return single(enum_member(mut vm, owner, f.name, n)?) }
+        }
+    }
     if owner == TIME_UNIT && f.ty == owner && s.op == 0x62 {
         let factor = time_nanos(f.name)?
         let units: [i64; 7] = [1, 1000, 1000000, 1000000000, 60000000000, 3600000000000, 86400000000000]
@@ -74,6 +80,11 @@ fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> Result
 
 fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultWord needs { Platform } fails { Error } {
     let a = if args.len() > 0 { args[0] } else { 0u64 }
+    if owner == MERGER && (sig == MAKE_VIEW || sig == MAKE_VIEW2) {
+        let start = if sig == MAKE_VIEW2 { 2u64 } else { 1u64 }
+        let parent = if start == 2 { reg(args, 1)? } else { 0u64 }
+        return single(create_via_factory(apk, mut vm, a, parent, reg(args, start)?, reg(args, start + 1)?, reg(args, start + 2)?, start == 2)?)
+    }
     if owner == PULL || owner == XML_PARSER || owner == ATTR_SET || owner == "Landroid/util/Xml;" {
         if parser_api(mut vm, sig, args)? is .Some(v) { return v }
     }
@@ -89,7 +100,7 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     if owner == CHANNEL {
         if channel_api(mut vm, sig, args)? is .Some(v) { return v }
     }
-    if owner == TIME_UNIT || owner == ENUM {
+    if owner == TIME_UNIT || owner == ENUM || (owner.starts_with("Landroid/") && apk.parent(owner) == ENUM) {
         if enum_api(apk, mut vm, sig, args)? is .Some(v) { return v }
     }
     if owner == "Ljava/lang/ref/WeakReference;" || owner == "Ljava/lang/ref/Reference;" {
