@@ -99,4 +99,4 @@ and records the listeners set by guest code. The DOM sends a clicked handle
 back to that listener. Neither host selects arithmetic operations by button label.
 
 See the [Blood execution contract](dex-vm.md#experimental-blood-executor) and
-[local comparison](../README.md#blood-dex-and-webassembly).
+[historical comparison](https://github.com/OthmaneBlial/droidless/tree/cf809ff87f694e3a598e749faff1e103109adf25#blood-dex-and-webassembly).

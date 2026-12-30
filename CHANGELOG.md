@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Start the Blood runtime from the [macOS CLI](tools/build.sh) or [browser player](https://othmaneblial.github.io/droidless/play/). Both hosts now share APK loading, DEX execution, view layout and event dispatch.
+- Replay eight Simple Calculator paths, a KasCalc square root and Counter input with background AppKit and Chrome checks. The browser can open local APKs without a checksum allowlist.
+
+### Earlier work on the reference runtime
+
 - Guest `System.exit(status)` now unwinds DEX frames as an uncatchable process
   termination signal and maps to the CLI exit status. The unchanged Notepad APK's
   byte-exact backup/restore replay now completes with status 0.

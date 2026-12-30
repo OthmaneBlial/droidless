@@ -1,6 +1,6 @@
 # Reproducible local measurements
 
-For Simple Calculator, the [Rust and Blood comparison](../README.md#blood-dex-and-webassembly)
+For Simple Calculator, the [Rust and Blood comparison](https://github.com/OthmaneBlial/droidless/tree/cf809ff87f694e3a598e749faff1e103109adf25#blood-dex-and-webassembly)
 includes the AppKit and Chrome procedures. The [release samples](macos-arm64-blood.json)
 record the APK and binary hashes, native process timings, peak RSS and WASM sizes.
 
