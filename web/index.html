@@ -4,57 +4,63 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#fffdf7">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'">
-  <title>Simple Calculator · Droidless</title>
+  <meta name="description" content="Open an Android APK in your browser. Run its DEX bytecode locally with Droidless, a Blood runtime compiled to WebAssembly.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Android APK in browser · Droidless</title>
   <link rel="icon" href="favicon.svg">
   <link rel="stylesheet" href="style.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
   <header>
-    <div class="brand"><img src="favicon.svg" alt="" width="34" height="34">DROIDLESS</div>
-    <a href="https://github.com/OthmaneBlial/droidless/tree/main/blood">Blood source ↗</a>
+    <a class="brand" href="https://othmaneblial.github.io/droidless/"><img src="favicon.svg" alt="" width="34" height="34">DROIDLESS</a>
+    <a href="https://github.com/OthmaneBlial/droidless/tree/main/runtime">Blood source ↗</a>
   </header>
   <main>
     <section class="intro">
       <p class="label"><span aria-hidden="true"></span> Blood 0.0.27 &nbsp; / &nbsp; WebAssembly</p>
-      <h1>Simple<br><em>Calculator.</em></h1>
-      <p id="lead">Open the Android APK to run its original button handlers in this tab.</p>
+      <h1>Run an APK<br> <em>in this tab.</em></h1>
+      <p id="lead">Pick an Android app to run its original bytecode locally. Start with the sample or open your own APK.</p>
       <input id="apk" type="file" accept=".apk,application/vnd.android.package-archive" hidden>
-      <button id="open" type="button">Open local APK <span aria-hidden="true">↑</span></button>
-      <p id="status" role="status">Your file stays on this device.</p>
-      <div id="help">
-        <h2>Get the verified APK</h2>
-        <code>sh tools/fetch-simple-calculator.sh</code>
-        <p>Run from the repository root, then choose<br><code>artifacts/apks/SimpleCalculator.apk</code></p>
+      <div class="actions">
+        <button id="open" type="button">Open local APK <span aria-hidden="true">↑</span></button>
+        <button id="sample" type="button">Try Counter →</button>
       </div>
+      <p id="status" role="status">Your file stays on this device.</p>
+      <section id="help">
+        <h2>Which apps work?</h2>
+        <p>Droidless implements a small part of Android. Try Simple Calculator or KasCalc from the <a href="https://github.com/OthmaneBlial/droidless/tree/main/compatibility">compatibility list</a>.</p>
+      </section>
       <section id="running" hidden aria-label="Execution">
         <dl>
+          <div><dt>Package</dt><dd id="package"></dd></div>
           <div><dt>Activity</dt><dd id="activity"></dd></div>
           <div><dt>DEX instructions</dt><dd id="count"></dd></div>
           <div><dt>First frame</dt><dd id="time"></dd></div>
         </dl>
-        <details>
-          <summary>Last DEX trace</summary>
-          <pre id="trace" tabindex="0"></pre>
-        </details>
+        <details><summary>Last DEX trace</summary><pre id="trace" tabindex="0"></pre></details>
       </section>
+      <label id="debug"><input type="checkbox" id="tracing"> Trace instructions on next launch</label>
     </section>
     <section id="stage" aria-label="Android app">
       <div id="empty">
         <img src="droid.svg" alt="" width="250" height="250">
-        <strong>Drop your APK here</strong>
-        <p>Simple Calculator 1.0 · 24,317 bytes</p>
+        <strong>Drop an APK here</strong>
+        <p>Local file · up to 256 MiB</p>
       </div>
       <div id="device" hidden>
-        <div class="plate">DROIDLESS <span aria-hidden="true"></span></div>
-        <div id="keys" role="group" aria-label="Calculator keys" tabindex="-1"></div>
+        <div class="plate">
+          <button type="button" id="back" title="Android Back (Esc)" aria-label="Back">←</button>
+          <b id="name"></b>
+          <button type="button" id="restart" title="Restart the APK" aria-label="Restart">↻</button>
+        </div>
+        <div id="viewport"><div id="screen" role="group" aria-label="App controls" tabindex="-1"></div></div>
       </div>
     </section>
   </main>
   <footer>
-    <span>Experimental DEX runtime</span>
-    <span id="integrity">Only the pinned APK is accepted.</span>
+    <span>Experimental DEX interpreter</span>
+    <a href="https://github.com/OthmaneBlial/droidless/issues/new/choose">Report an incompatible app ↗</a>
   </footer>
 </body>
 </html>

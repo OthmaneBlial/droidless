@@ -26,7 +26,7 @@ a { color: inherit; text-underline-offset: 4px }
 a:hover { background: var(--lime) }
 :focus-visible { outline: 3px solid #0455a9; outline-offset: 5px }
 p, h1, h2, dl { margin: 0 }
-header, footer, dl div, .plate, .brand {
+header, footer, dl div, .plate, .brand, .actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -60,7 +60,7 @@ h1 { margin: 23px 0; font: 780 clamp(57px, 7vw, 86px)/.98 Chivo, sans-serif; let
 em { font-style: normal; box-shadow: inset 0 -.28em var(--lime) }
 #lead { max-width: 425px; font-size: 18px; line-height: 1.48; letter-spacing: -.02em }
 #open {
-  margin: 26px 0 14px;
+  margin: 0;
   display: inline-flex;
   align-items: center;
   gap: 38px;
@@ -75,11 +75,10 @@ em { font-style: normal; box-shadow: inset 0 -.28em var(--lime) }
 #open:hover { color: var(--ink); background: var(--lime) }
 #open:active { transform: translate(3px, 3px); box-shadow: 1px 1px var(--blue) }
 #status, #help p, dt, #empty p { color: var(--muted) }
-#status.error { color: #a62219; font-weight: 650 }
+#status.error { color: #a62219; font-weight: 650; white-space: pre-wrap }
 #help, #running { margin-top: 29px; width: min(100%, 425px) }
 #help { border-top: 1px solid #b9bdb8; padding-top: 19px }
 h2 { font-size: 17px; letter-spacing: -.035em; margin-bottom: 6px }
-#help > code { font-size: 13px; padding: 2px 6px; background: #e4effe }
 #help p { margin-top: 12px; font-size: 14px }
 code { overflow-wrap: anywhere }
 dl div { border-top: 1px solid #ccd0c9; padding: 7px 0 }
@@ -100,71 +99,60 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; overflow: auto;
 #empty img { width: min(100%, 245px); height: auto; display: block; margin: auto }
 #empty strong { font-size: clamp(24px, 2.45vw, 31px); font-weight: 760; letter-spacing: -.035em }
 #empty p { margin-top: 5px; font-size: 12px; color: #2e465d }
+.brand { text-decoration: none }
+.actions { margin: 26px 0 17px; justify-content: flex-start; flex-wrap: wrap; gap: 18px }
+#sample, .plate button { border: 0; background: transparent; padding: 5px; font: 600 14px Mono, monospace }
+#sample { text-decoration: underline; text-underline-offset: 4px }
+#sample:hover { background: var(--lime) }
+#status, dd { overflow-wrap: anywhere }
+#debug { display: flex; align-items: center; gap: 7px; color: var(--muted); font: 12px Mono, monospace; margin-top: 16px }
+#debug input { accent-color: var(--ink); margin: 0 }
+.loaded h1 { font-size: clamp(42px, 5vw, 66px); overflow-wrap: anywhere }
+.loaded #stage { padding: 22px; min-height: 0 }
 #device {
-  background: #2c333b;
+  background: #24292f;
   color: var(--paper);
-  width: min(100%, 351px);
-  padding: 21px 23px 28px;
-  border: 3px solid var(--ink);
-  border-radius: 25px;
-  box-shadow: inset 0 3px #444f5a, 0 7px var(--ink), 6px 15px 0 #171c2129;
-}
-.plate { margin: 0 1px 17px; letter-spacing: .11em; font-weight: 800 }
-.plate span { width: 25%; height: 16px; border: 2px solid var(--ink); background: repeating-linear-gradient(90deg, #5c5556 0 16px, #222 16px 18px) }
-#keys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 10px }
-output {
-  grid-column: span 3;
-  height: 67px;
-  background: #e6f4c8;
-  border: 3px solid var(--ink);
-  border-radius: 8px;
-  box-shadow: inset 0 4px #cbd9af;
-  color: var(--ink);
-  overflow-x: auto;
-  text-align: right;
-  font: 550 39px/61px Mono, monospace;
-  letter-spacing: -.065em;
-  padding: 0 10px;
-}
-#keys button {
-  min-height: 59px;
+  width: min(100%, 410px);
+  padding: 0 9px 10px;
   border: 2px solid var(--ink);
-  border-radius: 10px;
-  background: var(--paper);
-  color: var(--ink);
-  font: 630 26px Mono, monospace;
-  box-shadow: inset 0 -4px #171c2126, 0 3px var(--ink);
+  border-radius: 21px;
+  box-shadow: inset 0 2px #444f5a, 0 4px var(--ink), 6px 12px 0 #171c2129;
+  min-width: 0;
 }
-#keys button:nth-child(4n+6) { background: var(--blue) }
-#keys button[data-key="="] { background: var(--lime) }
-#keys button[data-key="c"] { background: #ff977b; text-transform: uppercase }
-#keys button:hover { filter: brightness(.91) }
-#keys button:active { transform: translateY(3px); box-shadow: none }
-#keys button:focus-visible { outline: 3px solid white; outline-offset: 1px }
-@media (max-width: 870px) {
-  main { gap: 4% }
-  #stage { padding: 19px; min-height: 490px }
-  #device { padding: 16px 14px 22px }
-  #keys { gap: 11px 6px }
-  #keys button { min-height: 54px }
+.plate { margin: 0 2px; height: 45px }
+.plate b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.plate button { font: 23px/1 Chivo; min-width: 36px }
+.plate button:hover, .plate button:focus-visible { color: var(--lime) }
+#viewport { overflow: hidden; border-radius: 4px 4px 12px 12px }
+#screen { position: relative; transform-origin: 0 0; background: #f7f8fa; color: var(--ink); overflow: hidden; font-family: system-ui, sans-serif }
+#screen > * { position: absolute; overflow: hidden; display: flex; align-items: center; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; line-height: 1.15 }
+#screen button, #screen input, #screen [role=button] { pointer-events: auto; font-family: inherit }
+#screen [role=button] { cursor: pointer }
+#screen button { justify-content: center; padding: 0 3px; border: 2px solid #f7f8fa; background: #e1e6ef; border-radius: 9px; font-weight: 500; color: inherit }
+#screen input, #screen output { padding: 2px 9px; background: transparent; border: 0 }
+#screen input { border-bottom: 2px solid #677b94; background: white; color: inherit }
+#screen button:hover, #screen [role=button]:hover { filter: brightness(.92) }
+#screen button:active { background: #bcc9e1 }
+#screen :focus-visible { outline-offset: -4px }
+@media (max-width: 940px) {
+  main { gap: 5% }
+  #stage, .loaded #stage { padding: 14px; min-height: 400px }
   h1 { font-size: 6.9vw }
-  #lead { font-size: 17px }
+  #lead { font-size: 16px }
 }
 @media (max-width: 700px) {
   body { max-width: 500px }
   header { padding: 14px 0 }
   main { display: flex; flex-direction: column; gap: 27px; align-items: stretch }
-  h1 { font-size: clamp(30px, 9.5vw, 52px); margin: 16px 0 }
-  h1 br { display: none }
-  h1 em { margin-left: .2em }
+  h1, .loaded h1 { font-size: clamp(33px, 10.4vw, 52px); margin: 16px 0 }
   #empty img { width: 145px }
   #stage { min-height: 260px; padding: 22px 12px 30px }
-  .loaded #stage { order: -1 }
-  .loaded h1 { font-size: min(33px, 9.5vw) }
+  .loaded #stage { order: -1; min-height: 0; padding: 8px 8px 12px }
   .loaded #lead { font-size: 15px }
   #help, #running { width: 100% }
-  #help > code { font-size: min(3.35vw, 13px) }
   footer { flex-wrap: wrap; gap: 3px }
-  #keys button { min-height: 52px }
   .label { font-size: 11px }
+  #open { gap: 17px; padding: 12px }
+  .actions { gap: 13px }
+  #sample { font-size: 12px }
 }

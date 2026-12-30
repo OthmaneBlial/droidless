@@ -1,100 +1,183 @@
-import {openApk} from './engine.js';
+const $ = id => document.getElementById(id);
+const screen = $('screen');
+const width = 390, height = 620;
+const controls = new Map();
+let engine, apk, started, watchdog;
+let seq = 0, pending = 0;
 
-const el = id => document.getElementById(id);
-const input = el('apk');
-const open = el('open');
-const stage = el('stage');
-const keys = el('keys');
+const color = value => '#' + (value & 0xffffff).toString(16).padStart(6, '0') +
+  (value >>> 24).toString(16).padStart(2, '0');
 
-function status(message, error = false) {
-  el('status').textContent = message;
-  el('status').classList.toggle('error', error);
+function fit() {
+  const scale = $('viewport').clientWidth / width;
+  screen.style.transform = 'scale(' + scale + ')';
+  $('viewport').style.height = Math.ceil(height * scale) + 'px';
+}
+new ResizeObserver(fit).observe($('viewport'));
+screen.style.width = width + 'px';
+screen.style.height = height + 'px';
+
+function stop(message, error = false) {
+  engine?.terminate();
+  engine = null;
+  pending = seq = 0;
+  clearTimeout(watchdog);
+  screen.replaceChildren();
+  controls.clear();
+  document.body.classList.remove('loaded');
+  $('running').hidden = $('device').hidden = true;
+  $('help').hidden = $('empty').hidden = false;
+  $('trace').textContent = $('time').textContent = '';
+  $('status').classList.toggle('error', error);
+  $('status').textContent = message;
+  $('stage').setAttribute('aria-busy', 'false');
 }
 
-function mount(app) {
-  const display = document.createElement('output');
-  display.setAttribute('aria-label', 'Calculator display');
-  const controls = app.controls.filter(c => c.view.listener);
-  const screen = app.controls.find(c => c.view.type === 'Landroid/widget/TextView;');
-  if (controls.length !== 17 || !screen) throw Error('Incomplete guest view tree.');
-  display.dataset.id = screen.id;
-  keys.replaceChildren(display);
-  function paint() {
-    display.value = screen.view.value;
-    display.scrollLeft = display.scrollWidth;
-    el('count').textContent = app.instructions;
-    el('trace').textContent = app.trace.join('');
-    el('trace').scrollTop = 0;
-  }
-  for (const {id, ref, view} of controls) {
-    const button = document.createElement('button');
-    button.dataset.id = id;
-    button.dataset.key = view.value;
-    button.textContent = view.value;
-    button.addEventListener('click', () => {
-      try {
-        app.click(ref);
-        paint();
-      } catch (error) {
-        for (const b of keys.querySelectorAll('button')) b.disabled = true;
-        status(error.message, true);
-      }
-    });
-    keys.append(button);
-  }
-  el('activity').textContent = app.activity;
-  paint();
-  el('empty').hidden = el('help').hidden = true;
-  el('running').hidden = el('device').hidden = false;
-  el('integrity').textContent = 'SHA-256 verified · 7c1adc93…94b98921';
-  el('lead').textContent = 'Click the keys or type an expression. Each press calls the Android app’s own onClick method.';
-  open.firstChild.textContent = 'Reopen APK ';
-  document.body.classList.add('loaded');
-  keys.focus({preventScroll: true});
+function send(op, id, text) {
+  if (!engine) return;
+  if (pending >= 128) return stop('Input queue full. Please reopen the APK.', true);
+  engine.postMessage({op, id, text});
+  if (!pending++) arm();
 }
 
-async function load(file) {
-  if (!file || open.disabled) return;
-  const start = performance.now();
-  open.disabled = true;
-  status('Checking the APK…');
+function arm() {
+  clearTimeout(watchdog);
+  watchdog = setTimeout(() => stop('The app did not respond within 30 seconds.', true), 30000);
+}
+
+// Snapshot positions are absolute. Keep live editors in place across frames.
+function draw(node, active, inherited = 0) {
+  const {handle, control, rect, view: v} = node;
+  if (v.visible) return;
+  const target = node.target || inherited;
+  const tag = ['div', 'button', 'output', 'input', 'img'][control];
+  let el = controls.get(handle);
+  if (!el) {
+    el = document.createElement(tag);
+    el.dataset.id = String(v.id);
+    if (tag === 'input') {
+      el.onfocus = () => send('focus', handle);
+      el.oninput = () => send('input', handle, el.value);
+    }
+    screen.append(el);
+    controls.set(handle, el);
+  }
+  active.add(handle);
+  el.style.left = rect.x + 'px';
+  el.style.top = rect.y + 'px';
+  el.style.width = rect.width + 'px';
+  el.style.height = rect.height + 'px';
+  el.style.opacity = v.alpha;
+  el.style.color = v.text_color ? color(v.text_color) : '';
+  el.style.backgroundColor = v.background ? color(v.background) : '';
+  el.style.fontSize = Math.min(256, Math.max(1, v.text_size)) + 'px';
+  el.style.textAlign = (v.gravity & 7) === 5 ? 'right' : (v.gravity & 7) === 1 ? 'center' : '';
+  el.style.justifyContent = el.style.textAlign === 'right' ? 'flex-end' : el.style.textAlign;
+  const description = v.content_description || v.hint;
+  if (description) el.setAttribute('aria-label', description);
+  else el.removeAttribute('aria-label');
+  if (tag === 'input') {
+    el.placeholder = v.hint;
+    el.readOnly = !v.editable;
+    el.disabled = !v.enabled;
+    if (el.value !== v.text && (!pending || document.activeElement !== el)) el.value = v.text;
+  } else {
+    if (tag === 'img') el.alt = description;
+    else if (el.textContent !== v.text) el.textContent = v.text;
+    if (tag === 'button') {
+      el.disabled = !v.enabled || !target;
+      el.dataset.key = v.text;
+    } else if (target && v.enabled) {
+      el.setAttribute('role', 'button');
+      el.tabIndex = 0;
+      el.onkeydown = event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          el.click();
+        }
+      };
+    } else {
+      el.removeAttribute('role');
+      el.removeAttribute('tabindex');
+      el.onkeydown = null;
+    }
+    el.onclick = target && v.enabled ? () => send('click', target) : null;
+  }
+  for (const child of node.children) draw(child, active, target);
+}
+
+function show({frame, timing, error}) {
+  clearTimeout(watchdog);
+  if (error) return stop(apk.name + ' · ' + error, true);
+  if (!frame.tree) return stop('The app closed. Choose a file to start again.');
+  if (--pending) arm();
+  if (timing) {
+    document.body.classList.add('loaded');
+    $('running').hidden = $('device').hidden = false;
+    $('help').hidden = $('empty').hidden = true;
+    $('package').textContent = frame.package;
+    $('name').textContent = frame.label || frame.package;
+    $('status').textContent = apk.name + ' · Running locally';
+    fit();
+    screen.focus({preventScroll: true});
+  }
+  const active = new Set();
+  draw(frame.tree, active);
+  for (const [handle, el] of controls) {
+    if (!active.has(handle)) { el.remove(); controls.delete(handle); }
+  }
+  $('activity').textContent = frame.activity.replace(/;$|^L/g, '').split('/').pop();
+  $('trace').textContent = frame.trace || 'Tracing is off. Enable tracing and restart the APK.';
+  $('count').textContent = frame.instructions;
+  screen.dataset.frame = ++seq;
+  $('stage').setAttribute('aria-busy', 'false');
+  if (timing) {
+    const current = engine;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (current !== engine) return;
+      const total = performance.measure('apk-to-frame', {start: started, detail: timing}).duration;
+      $('time').textContent = total.toFixed(1) + ' ms';
+    }));
+  }
+}
+
+function open(file) {
+  if (!file) return;
+  stop('Opening ' + file.name + '…');
+  started = performance.now();
+  apk = file;
+  $('stage').setAttribute('aria-busy', 'true');
+  const current = engine = new Worker('worker.mjs', {type: 'module'});
+  current.onerror = () => { if (engine === current) stop('Cannot start the WebAssembly worker.', true); };
+  current.onmessage = event => { if (engine === current) show(event.data); };
+  pending = 1;
+  arm();
+  current.postMessage({op: 'open', file, width, height, trace: $('tracing').checked});
+}
+
+$('open').onclick = () => $('apk').click();
+$('apk').onchange = e => { open(e.target.files[0]); e.target.value = ''; };
+$('sample').onclick = async () => {
   try {
-    const app = await openApk(file);
-    mount(app);
-    status('Simple Calculator 1.0 · Running locally');
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    const duration = performance.now() - start;
-    el('time').textContent = duration.toFixed(1) + ' ms';
-    performance.measure('apk-to-frame', {start, duration});
-  } catch (error) {
-    status(error.message, true);
-  } finally {
-    open.disabled = false;
-  }
-}
-
-open.addEventListener('click', () => input.click());
-input.addEventListener('change', () => {
-  load(input.files[0]);
-  input.value = '';
-});
-stage.addEventListener('dragover', event => {
+    const response = await fetch('counter.apk');
+    if (!response.ok) throw Error();
+    open(new File([await response.blob()], 'counter.apk'));
+  } catch { stop('Could not load the sample. Choose a local APK.', true); }
+};
+$('back').onclick = () => send('--back');
+$('restart').onclick = () => open(apk);
+document.ondragover = event => { event.preventDefault(); $('stage').classList.add('over'); };
+document.ondragleave = () => $('stage').classList.remove('over');
+document.ondrop = event => {
   event.preventDefault();
-  stage.classList.add('over');
-});
-stage.addEventListener('dragleave', () => stage.classList.remove('over'));
-stage.addEventListener('drop', event => {
-  event.preventDefault();
-  stage.classList.remove('over');
-  load(event.dataTransfer.files[0]);
-});
-document.addEventListener('keydown', event => {
-  if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
-  if (event.key === 'Enter' && event.target.matches('button, summary, a')) return;
-  const key = ({'*': 'x', Enter: '=', Escape: 'c'})[event.key] ?? event.key.toLowerCase();
-  const button = Array.from(keys.querySelectorAll('button')).find(b => b.dataset.key === key);
-  if (button) {
-    event.preventDefault();
-    button.click();
-  }
-});
+  $('stage').classList.remove('over');
+  open(event.dataTransfer.files[0]);
+};
+document.onkeydown = event => {
+  if (!engine || !seq || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (event.key === 'Escape') { event.preventDefault(); return send('--back'); }
+  if (event.target.matches('input, textarea, summary') || event.target.closest('button:not(#screen button)')) return;
+  const label = ({Enter: '=', '*': 'x'})[event.key] || event.key;
+  const button = [...screen.querySelectorAll('button:enabled')].find(el => el.textContent === label);
+  if (button) { event.preventDefault(); button.click(); }
+};

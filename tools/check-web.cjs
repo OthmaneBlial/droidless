@@ -6,7 +6,7 @@ const {resolve} = require('node:path');
 const {chromium} = require('playwright-core');
 const ref = require('../compatibility/simple-calculator.json');
 
-const url = 'http://127.0.0.1:8765/';
+const url = process.env.DROIDLESS_URL || 'http://127.0.0.1:8765/';
 const apk = resolve(__dirname, '../artifacts/apks/SimpleCalculator.apk');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 assert.equal(sha(readFileSync(apk)), ref.apk_sha256);
@@ -21,7 +21,7 @@ async function check(browser) {
   const errors = [];
   const times = [];
   const sizes = {};
-  const actions = page => page.locator('#keys button');
+  const actions = page => page.locator('#screen button');
   for (let n = 0; n < 12; n++) {
     const page = await browser.newPage({viewport: {width: 1280, height: 800}});
     page.setDefaultTimeout(10000);
@@ -34,15 +34,16 @@ async function check(browser) {
     if (!n) {
       await choose(page, {name: 'wrong.apk', mimeType: 'application/octet-stream', buffer: Buffer.alloc(24317)});
       await page.locator('#status.error').waitFor();
-      assert.match(await page.locator('#status').textContent(), /SHA-256 mismatch/);
+      assert.match(await page.locator('#status').textContent(), /format:/);
       assert.equal(await actions(page).count(), 0);
     }
-    const wasm = ['dex.wasm', 'apk.wasm'].map(file => page.waitForResponse(url + file));
+    await page.check('#tracing');
     await choose(page, apk);
     await page.locator('#time').filter({hasText: 'ms'}).waitFor();
     const startup = await page.evaluate(() => performance.getEntriesByName('apk-to-frame')[0].duration);
     if (n) times.push(startup);
-    for (const response of await Promise.all(wasm)) {
+    if (!n) {
+      const response = await page.request.get(url + 'droidless.wasm');
       const file = response.url().split('/').pop();
       const bytes = await response.body();
       assert.equal(sha(bytes), sha(readFileSync(resolve(__dirname, '../target/web', file))));
@@ -59,6 +60,7 @@ async function check(browser) {
       let trace = await page.locator('#trace').textContent();
       for (const [i, key] of [...scenario.keys].entries()) {
         await page.locator(`[data-key="${key}"]`).click();
+        await page.locator('#screen[data-frame="' + (i + 2) + '"]').waitFor();
         assert.equal(await page.locator('output').textContent(), scenario.displays[i], scenario.keys);
         trace += await page.locator('#trace').textContent();
       }
@@ -69,14 +71,34 @@ async function check(browser) {
     if (!n) {
       await page.keyboard.type('7+5');
       await page.keyboard.press('Enter');
+      await page.locator('#screen[data-frame="5"]').waitFor();
       assert.equal(await page.locator('output').textContent(), '12');
       await page.setViewportSize({width: 320, height: 700});
       await page.locator('summary').click();
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.locator('[data-key="c"]').click();
+      await page.locator('#screen[data-frame="6"]').waitFor();
       assert.equal(await page.locator('output').textContent(), '');
       await page.keyboard.type('1/10000000=');
-      assert.equal(await page.locator('output').textContent(), '0.0000001');
+      await page.locator('output').filter({hasText: '0.0000001'}).waitFor();
+      await page.setViewportSize({width: 1280, height: 800});
+      await page.click('#sample');
+      await page.getByText('Increment', {exact: true}).click();
+      await page.locator('output').filter({hasText: /^1$/}).waitFor();
+      await page.locator('#screen input').fill('Café');
+      await page.getByText('Copy input', {exact: true}).click();
+      await page.locator('output').filter({hasText: 'Café'}).waitFor();
+      assert.match(await page.locator('#trace').textContent(), /->onClick/);
+      await page.keyboard.press('Escape');
+      await page.locator('#status').filter({hasText: 'closed'}).waitFor();
+      const kas = resolve(__dirname, '../artifacts/apks/KasCalc.apk');
+      assert.equal(sha(readFileSync(kas)), require('../compatibility/catalog.json').apps.find(
+        a => a.package === 'com.kasroudra.kascalc').sha256);
+      await choose(page, kas);
+      for (const key of ['9', '√']) await page.locator(`[data-key="${key}"]`).click();
+      await page.locator('#screen[data-frame="3"]').waitFor();
+      assert.equal(await page.locator('#screen input').inputValue(), '3.0');
+      console.log('PASS invalid archive recovery, keyboard, mobile, Counter, Back and KasCalc');
     }
     await page.close();
   }
