@@ -104,14 +104,34 @@ fn state_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> 
             }
         }
         "isPressed()Z" => return .Some(single(vm.field(h, "pressed")?))
+        "toggle()V" => {
+            let v = vm.view(h)?
+            if v.check_role.is_empty() && v.kind != "CheckedTextView" { return .None }
+            if v.kind != "RadioButton" || !v.checked {
+                let next = truth(!v.checked).bits
+                let _ = call(apk,mut vm,"","setChecked(Z)V",[h,next])?
+            }
+        }
         "setChecked(Z)V" => {
             let i = vm.view_id(h)?
             if vm.views[i].checked != (b != 0) {
                 vm.views[i].checked = b != 0
                 refresh_state(apk, mut vm, h)?
+                let group = vm.field(h,"parent")?
+                if b != 0 && vm.views[i].kind == "RadioButton" && group != 0 && vm.view(group)?.kind == "RadioGroup" {
+                    let buttons = vm.get(group)?.items.clone()
+                    for button in buttons {
+                        if h != button && vm.view(button)?.kind == "RadioButton" && vm.view(button)?.checked {
+                            let _ = call(apk,mut vm,"","setChecked(Z)V",[button,0])?
+                        }
+                    }
+                }
                 let listener = vm.field(h, "checkListener")?
-                if listener != 0 {
-                    let _ = call(apk, mut vm, "", "onCheckedChanged(Landroid/widget/CompoundButton;Z)V", [listener, h, b])?
+                if listener != 0 && vm.field(h,"broadcast")? == 0 {
+                    vm.set(h,"broadcast",1)?
+                    let result = try call(apk, mut vm, "", "onCheckedChanged(Landroid/widget/CompoundButton;Z)V", [listener, h, b])
+                    vm.set(h,"broadcast",0)?
+                    if result is .Err(err) { fail err }
                 }
             }
         }

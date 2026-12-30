@@ -1,0 +1,201 @@
+namespace droidless
+
+const CURSOR_ADAPTER: str = "Landroid/widget/CursorAdapter;"
+const RESOURCE_CURSOR_ADAPTER: str = "Landroid/widget/ResourceCursorAdapter;"
+const SIMPLE_CURSOR_ADAPTER: str = "Landroid/widget/SimpleCursorAdapter;"
+const NEW_ROW: str = "newView(Landroid/content/Context;Landroid/database/Cursor;Landroid/view/ViewGroup;)Landroid/view/View;"
+const BIND_ROW: str = "bindView(Landroid/view/View;Landroid/content/Context;Landroid/database/Cursor;)V"
+
+fn resource_row(apk: Apk, mut vm: Vm, context: u64, row: u64) -> u64 needs { Platform } fails { Error } {
+    let choice = row == 0x01090005 || row == 0x0109000f || row == 0x01090010
+    if choice || row == SIMPLE_SPINNER || row == 0x01090003 || row == 0x01090009 || row == 0x0109000a {
+        let view = vm.alloc(if choice { "Landroid/widget/CheckedTextView;" } else { "Landroid/widget/TextView;" })?
+        let i = add_view(apk,mut vm,view,context)?
+        vm.views[i].id = 0x01020014
+        if choice { vm.views[i].check_role = if row == 0x0109000f { "radio" } else { "checkbox" } }
+        if choice || row == 0x01090003 {
+            vm.views[i].height = 48.0
+            vm.views[i].width = -1.0
+            vm.views[i].gravity = 0x13
+            vm.views[i].padding[0] = 12.0
+        }
+        return view
+    }
+    if row == 0x01090004 {
+        let root = vm.alloc("Landroid/widget/LinearLayout;")?
+        let i = add_view(apk,mut vm,root,context)?
+        vm.views[i].orientation = 1
+        vm.views[i].width = -1.0
+        for n in 0..2 {
+            let item = resource_row(apk,mut vm,context,0x01090003)?
+            let j = vm.view_id(item)?
+            vm.views[j].height = 32.0
+            vm.views[j].id += n
+            if n == 1 { vm.views[j].text_size = 14.0 }
+            vm.attach(apk,root,item,-1)?
+        }
+        return root
+    }
+    inflate(apk,mut vm,context,row,0)?
+}
+
+fn map_cursor(mut vm: Vm, adapter: u64, cursor: u64) fails { Error } {
+    if cursor == 0 { return }
+    let id = vm.field(cursor,"key:_id")?
+    if id == 0 { fail thrown("IllegalArgumentException","missing cursor column _id") }
+    vm.set(adapter,"rowId",id-1)?
+    let from = vm.field(adapter,"from")?
+    if from != 0 {
+        let to = vm.field(adapter,"to")?
+        let n = vm.get(from)?.items.len()
+        if n > 256 || vm.get(to)?.items.len() != n { fail thrown("IllegalArgumentException","invalid cursor mapping") }
+        for j in 0..n {
+            let name = vm.get(vm.get(from)?.items[j])?.text.clone()
+            let key = std.text.ascii_lower_str(name)
+            let index = vm.field(cursor,"key:$key")?
+            if index == 0 { fail thrown("IllegalArgumentException","missing cursor column $name") }
+            vm.set(adapter,"mapping:$j",index-1)?
+        }
+    }
+}
+
+fn swap_cursor(apk: Apk, mut vm: Vm, a: u64, next: u64) -> u64 needs { Platform } fails { Error } {
+    let prev = vm.field(a,"cursor")?
+    if next == prev { return 0 }
+    map_cursor(mut vm,a,next)?
+    if prev != 0 {
+        let list = vm.field(prev,"adapters")?
+        if list != 0 { vm.subscribe(list,a,false)? }
+    }
+    if next != 0 {
+        let list = vm.child(next,"adapters","Ljava/util/ArrayList;")?
+        vm.subscribe(list,a,true)?
+    }
+    vm.set(a,"cursor",next)?
+    let notify = if next == 0 { "notifyDataSetInvalidated()V" } else { "notifyDataSetChanged()V" }
+    let _ = call(apk,mut vm,"",notify,[a])?
+    prev
+}
+
+fn cursor_adapter(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let a = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    let cursor = vm.field(a,"cursor")?
+    match sig {
+        "<init>(Landroid/content/Context;Landroid/database/Cursor;)V" |
+        "<init>(Landroid/content/Context;Landroid/database/Cursor;I)V" |
+        "<init>(Landroid/content/Context;Landroid/database/Cursor;Z)V" |
+        "<init>(Landroid/content/Context;ILandroid/database/Cursor;I)V" |
+        "<init>(Landroid/content/Context;ILandroid/database/Cursor;)V" |
+        "<init>(Landroid/content/Context;ILandroid/database/Cursor;[Ljava/lang/String;[I)V" |
+        "<init>(Landroid/content/Context;ILandroid/database/Cursor;[Ljava/lang/String;[II)V" => {
+            vm.set(a,"context",b)?
+            let layout = sig.starts_with("<init>(Landroid/content/Context;I")
+            if layout { vm.set(a,"row",reg(args,2)?)? }
+            if sig.contains("[Ljava/lang/String;") {
+                vm.set(a,"from",reg(args,4)?)?
+                vm.set(a,"to",reg(args,5)?)?
+            }
+            let _ = swap_cursor(apk,mut vm,a,reg(args,if layout { 3u64 } else { 2u64 })?)?
+        }
+        "getCursor()Landroid/database/Cursor;" => return .Some(single(cursor))
+        "swapCursor(Landroid/database/Cursor;)Landroid/database/Cursor;" => return .Some(single(swap_cursor(apk,mut vm,a,b)?))
+        "changeCursor(Landroid/database/Cursor;)V" => {
+            let old = swap_cursor(apk,mut vm,a,b)?
+            if old != 0 { let _ = call(apk,mut vm,"","close()V",[old])? }
+        }
+        "hasStableIds()Z" => return .Some(truth(true))
+        "getCount()I" => {
+            if cursor == 0 { return .Some(single(0)) }
+            return .Some(call(apk,mut vm,"","getCount()I",[cursor])?)
+        }
+        "getItemId(I)J" | "getItem(I)Ljava/lang/Object;" |
+        "getView(ILandroid/view/View;Landroid/view/ViewGroup;)Landroid/view/View;" => {
+            let valid = cursor != 0 && call(apk,mut vm,"","moveToPosition(I)Z",[cursor,b])?.bits != 0
+            if sig.starts_with("getItemId") {
+                if !valid { return .Some(wide(0)) }
+                let index = vm.field(a,"rowId")?
+                return .Some(call(apk,mut vm,"","getLong(I)J",[cursor,index])?)
+            }
+            if sig.starts_with("getItem(") { return .Some(single(if valid { cursor } else { 0u64 })) }
+            if !valid { fail thrown("IllegalStateException","cannot move cursor to $b") }
+            let context = vm.field(a,"context")?
+            let view = reg(args,2)?
+            if view == 0 { view = call(apk,mut vm,"",NEW_ROW,[a,context,cursor,reg(args,3)?])?.bits }
+            let _ = call(apk,mut vm,"",BIND_ROW,[a,view,context,cursor])?
+            return .Some(single(view))
+        }
+        "setDropDownViewResource(I)V" => vm.set(a,"dropRow",b)?
+        "newView(Landroid/content/Context;Landroid/database/Cursor;Landroid/view/ViewGroup;)Landroid/view/View;" => {
+            if owner == CURSOR_ADAPTER { return .None }
+            let row = vm.field(a,"row")?
+            return .Some(single(resource_row(apk,mut vm,b,row)?))
+        }
+        "bindView(Landroid/view/View;Landroid/content/Context;Landroid/database/Cursor;)V" => {
+            if owner != SIMPLE_CURSOR_ADAPTER { return .None }
+            let ids = vm.field(a,"to")?
+            let cur = reg(args,3)?
+            for j in 0..vm.get(ids)?.items.len() {
+                let view = vm.find(b,vm.get(ids)?.items[j])?
+                if view == 0 { continue }
+                if !apk.is_a(vm.get(view)?.ty,"Landroid/widget/TextView;") { fail problem("unsupported SimpleCursorAdapter target ${vm.view(view)?.kind}") }
+                let index = vm.field(a,"mapping:$j")?
+                let label = call(apk,mut vm,"","getString(I)Ljava/lang/String;",[cur,index])?.bits
+                let _ = call(apk,mut vm,"","setText(Ljava/lang/CharSequence;)V",[view,label])?
+            }
+        }
+        _ => return observer_api(apk,mut vm,ADAPTER,sig,args)?
+    }
+    .Some(ResultWord {})
+}
+
+test "SimpleCursorAdapter rebinds stable IDs, checks rows, and observes requery with saved bindings" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm {}
+        let db = vm.alloc(DB)?
+        let _ = run_sql(mut vm,db,"CREATE TABLE test(_id INTEGER PRIMARY KEY, label TEXT, price REAL)",[],false)?
+        let _ = run_sql(mut vm,db,"INSERT INTO test VALUES(94,'Pear',1.25),(17,'Apple',3.75),(6,'Kiwi',0.0)",[],false)?
+        let key = vm.intern("1")?
+        let bindings = vm.array("[Ljava/lang/String;",1)?
+        let i = vm.id(bindings)?
+        vm.heap[i].items[0] = key
+        let cursor = select_sql(mut vm,db,Query { table:"test", selection:"price >= ?", bindings, order:"price", limit:"2" })?
+        vm.heap[i].items[0] = 0
+        assert (try select_sql(mut vm,db,Query { table:"test", limit:"1;DELETE FROM test" })).is_err()
+        let host = vm.alloc(LIST_ACTIVITY)?
+        let list = ensure_list(apk,mut vm,host)?
+        let name = vm.intern("label")?
+        let from = vm.array("[Ljava/lang/String;",1)?
+        let to = vm.array("[I",1)?
+        let f = vm.id(from)?
+        let t = vm.id(to)?
+        vm.heap[f].items[0] = name
+        vm.heap[t].items[0] = 0x01020014
+        let a = vm.alloc(SIMPLE_CURSOR_ADAPTER)?
+        let _ = call(apk,mut vm,"","<init>(Landroid/content/Context;ILandroid/database/Cursor;[Ljava/lang/String;[I)V",[a,host,0x01090003,cursor,from,to])?
+        install_adapter(apk,mut vm,list,a)?
+        assert vm.get(list)?.items.len() == 2
+        let row = vm.get(list)?.items[0]
+        assert vm.view(row)?.text == "Pear"
+        assert call(apk,mut vm,"","getItemId(I)J",[a,0])?.bits == 94
+        assert call(apk,mut vm,"","getDouble(I)D",[cursor,2])?.bits == 1.25f64.to_bits()
+        let _ = call(apk,mut vm,"","setChoiceMode(I)V",[list,1])?
+        assert click_cell(apk,mut vm,list,row)?
+        assert call(apk,mut vm,"","getCheckedItemPosition()I",[list])?.bits == 0
+        let next = vm.get(list)?.items[1]
+        assert click_cell(apk,mut vm,list,next)?
+        assert call(apk,mut vm,"","isItemChecked(I)Z",[list,0])?.bits == 0
+        let _ = call(apk,mut vm,"","setChoiceMode(I)V",[list,2])?
+        assert click_cell(apk,mut vm,list,row)?
+        assert click_cell(apk,mut vm,list,next)?
+        assert call(apk,mut vm,"","getCheckedItemCount()I",[list])?.bits == 2
+        let _ = run_sql(mut vm,db,"DELETE FROM test WHERE _id=94",[],false)?
+        assert call(apk,mut vm,"","requery()Z",[cursor])?.bits == 1
+        assert vm.get(list)?.items.len() == 1
+        assert vm.view(vm.get(list)?.items[0])?.text == "Apple"
+        let _ = call(apk,mut vm,"","changeCursor(Landroid/database/Cursor;)V",[a,0])?
+        assert vm.get(list)?.items.is_empty()
+        assert call(apk,mut vm,"","requery()Z",[cursor])?.bits == 0
+    }
+}

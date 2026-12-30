@@ -104,6 +104,15 @@ function draw(node, active, parent = main, inherited = 0, alpha = 1) {
   const description = v.content_description || v.hint;
   if (description) el.setAttribute('aria-label', description);
   else el.removeAttribute('aria-label');
+  if (v.error_text) {
+    el.title = v.error_text;
+    el.setAttribute('aria-invalid', 'true');
+    el.setAttribute('aria-description', v.error_text);
+  } else {
+    el.removeAttribute('title');
+    el.removeAttribute('aria-invalid');
+    el.removeAttribute('aria-description');
+  }
   if (node.choice) {
     const {min, max, current, labels} = node.choice;
     el.disabled = !v.enabled;
@@ -134,6 +143,10 @@ function draw(node, active, parent = main, inherited = 0, alpha = 1) {
     if (tag === 'button') {
       el.disabled = !v.enabled || (!target && !screen.classList.contains('touch'));
       el.dataset.key = v.text;
+      if (v.check_role) {
+        el.setAttribute('role', v.check_role);
+        el.setAttribute('aria-checked', String(v.checked));
+      }
       el.style.borderColor = v.has_background ? 'transparent' : '';
       el.style.backgroundImage = images.has(v.image) ? 'url(' + images.get(v.image) + ')' : '';
       el.style.backgroundSize = 'contain';

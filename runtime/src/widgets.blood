@@ -1,0 +1,95 @@
+namespace droidless
+
+const PENDING: str = "Landroid/app/PendingIntent;"
+const REMOTE: str = "Landroid/widget/RemoteViews;"
+const WIDGETS: str = "Landroid/appwidget/AppWidgetManager;"
+
+// There is no host launcher. Keep widget updates as isolated guest snapshots.
+fn widget_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let a = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    let c = reg(args,2) ?? 0
+    if owner == PENDING {
+        if sig == "getService(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;" {
+            let ty = service_target(apk,vm,c)?
+            if reg(args,3)? != 0 || vm.field(c,"action")? != 0 || vm.field(c,"data")? != 0 || vm.field(c,"type")? != 0 {
+                fail problem("unsupported PendingIntent flags or filter")
+            }
+            let registry = shared_object(mut vm,owner)?
+            let token = vm.child(registry,"$ty:$b",owner)?
+            if vm.field(token,"intent")? == 0 {
+                let snapshot = transfer_intent(apk,mut vm,c)?
+                vm.set(token,"intent",snapshot)?
+            }
+            return .Some(single(token))
+        }
+        if sig == "send()V" {
+            let intent = vm.field(a,"intent")?
+            let _ = service_request(apk,mut vm,intent,true)?
+            return .Some(ResultWord {})
+        }
+        return .None
+    }
+    if owner == WIDGETS {
+        if sig == "getInstance(Landroid/content/Context;)Landroid/appwidget/AppWidgetManager;" {
+            return .Some(single(shared_object(mut vm,owner)?))
+        }
+        if sig != "updateAppWidget(Landroid/content/ComponentName;Landroid/widget/RemoteViews;)V" { return .None }
+        let name = vm.text(b)?
+        if vm.text(vm.field(b,"package")?)? != apk.manifest.package || !apk.manifest.receivers.contains(name) {
+            fail problem("undeclared widget receiver $name")
+        }
+        if vm.get(c)?.ty != REMOTE || vm.field(c,"layout")? == 0 { fail problem("invalid RemoteViews") }
+        let snapshot = vm.alloc(REMOTE)?
+        merge_bundle(mut vm,snapshot,c)?
+        vm.set(a,name,snapshot)?
+        return .Some(ResultWord {})
+    }
+    if sig == "<init>(Ljava/lang/String;I)V" {
+        if vm.text(b)? != apk.manifest.package { fail problem("foreign RemoteViews package") }
+        let .Some(entry) = apk.resources.entries.get_view(c) else { fail resource_fault(c) }
+        if !entry.name.starts_with("layout/") { fail resource_fault(c) }
+        vm.set(a,"layout",c)?
+        return .Some(ResultWord {})
+    }
+    if sig == "setImageViewResource(II)V" || sig == "setTextViewText(ILjava/lang/CharSequence;)V" ||
+        sig == "setOnClickPendingIntent(ILandroid/app/PendingIntent;)V" {
+        if !apk.resources.entries.contains(b) && b >> 24 != 1 { fail resource_fault(b) }
+        if sig.starts_with("setImage") {
+            if c != 0 && !apk.resources.entries.contains(c) && c >> 24 != 1 { fail resource_fault(c) }
+            vm.set(a,"image:$b",c)?
+        } else if sig.starts_with("setText") {
+            let text = vm.text(c)?
+            let copy = vm.string(move text)?
+            vm.set(a,"text:$b",copy)?
+        } else {
+            if c != 0 && vm.get(c)?.ty != PENDING { fail problem("invalid PendingIntent") }
+            vm.set(a,"click:$b",c)?
+        }
+        return .Some(ResultWord {})
+    }
+    .None
+}
+
+test "published widget text is a guest snapshot scoped to a declared receiver" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/images.apk")?)?
+        let vm = Vm {}
+        let h = vm.alloc(REMOTE)?
+        let pkg = vm.intern(apk.manifest.package)?
+        let layout = apk.resources.names.get("layout/main") ?? fail problem("fixture needs a layout")
+        let _ = widget_api(apk,mut vm,REMOTE,"<init>(Ljava/lang/String;I)V",[h,pkg,layout])?
+        let label = vm.intern("Open")?
+        let set = "setTextViewText(ILjava/lang/CharSequence;)V"
+        let _ = widget_api(apk,mut vm,REMOTE,set,[h,ANDROID_LIST,label])?
+        let manager = shared_object(mut vm,WIDGETS)?
+        let c = vm.component_name(apk.manifest.package,".Receiver")?
+        let update = "updateAppWidget(Landroid/content/ComponentName;Landroid/widget/RemoteViews;)V"
+        assert (try widget_api(apk,mut vm,WIDGETS,update,[manager,c,h])).is_err()
+        apk.manifest.receivers.push(vm.text(c)?)
+        let _ = widget_api(apk,mut vm,WIDGETS,update,[manager,c,h])?
+        let _ = widget_api(apk,mut vm,REMOTE,set,[h,ANDROID_LIST,0])?
+        let snapshot = vm.field(manager,vm.text(c)?)?
+        assert vm.text(vm.field(snapshot,"text:$ANDROID_LIST")?)? == "Open"
+    }
+}

@@ -20,6 +20,12 @@ The final visible result is **Timer done: 3**. Each advance gives the APK a chan
 
 [The thread implementation](../runtime/src/threads.blood) covers a subset of Java workers, thread-local values and interrupt handling. Main-thread blocking, suspension during class initialization and suspension without a guest frame return errors. The model cannot reproduce arbitrary preemptive scheduling, wall-clock accuracy or the Java memory model. Long-running computation is limited by the [instruction budget](dex-vm.md).
 
+## Started services
+
+A [service](../runtime/src/started_service.blood) needs an explicit intent for a declared component in the current package. Droidless copies extras before dispatch. Creation, start and destruction run on the guest main thread. An IntentService owns a FIFO worker queue. The [serial service fixture](../examples/scheduling/SerialService.java) sends two intents, mutates the original extras and suspends in each handler. One creation and one destruction enclose the two original payloads in order.
+
+Timesheet starts a service after saving a task. Its DEX reads the shared database, constructs [RemoteViews](../runtime/src/widgets.blood) and submits a widget update. The runtime keeps the latest snapshot per declared receiver in the session. There is no host widget, background daemon or cross-package IPC. Binding services and foreground notifications remain unsupported.
+
 ## Limits and evidence
 
 The VM limits the pending queue to 16,384 jobs, workers to 64 and each scheduler pass to 1,024 iterations. One headless advance is limited to 86,400,000 ms.

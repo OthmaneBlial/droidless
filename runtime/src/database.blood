@@ -43,15 +43,36 @@ fn sql_long(v: bsqlite.OwnedVal) -> i64 fails { Error } {
     }
 }
 
-fn Vm.persist_db(vm: Vm, h: u64) needs { Platform } fails { Error } {
-    if vm.root == 0 || vm.get(h)?.text.is_empty() { return }
+// Helpers own their connections, while the package's named file is shared.
+// Pin a transaction to its original image and reject lost updates on commit.
+fn Vm.refresh_db(mut vm: Vm, h: u64) needs { Platform } fails { Error } {
+    if vm.get(h)?.text.is_empty() || vm.field(h,"transaction")? != 0 { return }
     let path = vm.text(h)?
-    if !write_data(vm.root, path, vm.get(h)?.bytes) { fail sql_fault("database write failed for $path") }
+    let version = vm.db_versions.get(path) ?? 0
+    if vm.default_field(h,"fileVersion",NONE)? == version { return }
+    let bytes = vm.read_file(path)? ?? []
+    let i = vm.id(h)?
+    vm.heap[i].bytes = move bytes
+    vm.set(h,"fileVersion",version)?
+}
+
+fn Vm.persist_db(mut vm: Vm, h: u64) needs { Platform } fails { Error } {
+    if vm.get(h)?.text.is_empty() { return }
+    let path = vm.text(h)?
+    let version = vm.db_versions.get(path) ?? 0
+    if vm.field(h,"fileVersion")? != version { fail sql_fault("database changed during transaction") }
+    let bytes = vm.get(h)?.bytes.clone()
+    if (try vm.write_file(path,bytes)).is_err() {
+        vm.set(h,"fileVersion",NONE)?
+        fail sql_fault("database write failed for $path")
+    }
+    vm.set(h,"fileVersion",version+1)?
 }
 
 fn run_sql(mut vm: Vm, h: u64, sql: str, params: [bsqlite.OwnedVal], query: bool) -> SqlResult needs { Platform } fails { Error } {
     let i = vm.id(h)?
     if vm.heap[i].ty != DB || vm.field(h, "closed")? != 0 { fail sql_fault("closed or invalid database") }
+    vm.refresh_db(h)?
     if vm.trace_framework { vm.trace.push("sql: $sql\n") }
     let clock = vm.epoch + vm.now
     let result = database_sql(mut vm.heap[i].bytes, sql, params, query, clock)?
@@ -60,13 +81,16 @@ fn run_sql(mut vm: Vm, h: u64, sql: str, params: [bsqlite.OwnedVal], query: bool
 }
 
 fn db_version(mut vm: Vm, h: u64) -> u64 needs { Platform } fails { Error } {
+    vm.refresh_db(h)?
     if vm.get(h)?.bytes.is_empty() { return 0 }
     let result = run_sql(mut vm, h, "PRAGMA user_version", [], true)?
     if result.rows.len() != 1 || result.rows[0].len() != 1 { fail sql_fault("missing database version") }
     sql_long(result.rows[0][0])?.to_u32().to_u64()
 }
 
-fn transaction_begin(mut vm: Vm, db: u64) fails { Error } {
+fn transaction_begin(mut vm: Vm, db: u64) needs { Platform } fails { Error } {
+    if vm.field(db,"closed")? != 0 { fail sql_fault("closed database") }
+    vm.refresh_db(db)?
     let current = vm.field(db, "transaction")?
     if current != 0 {
         if vm.field(db, "success")? != 0 { fail thrown("IllegalStateException", "transaction already marked successful") }
@@ -151,10 +175,7 @@ fn database_helper(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
             let db = vm.alloc(DB)?
             if !name.is_empty() {
                 let path = "databases/$name"
-                if read_data(vm.root, path, FILE_LIMIT)? is .Some(image) {
-                    let i = vm.id(db)?
-                    vm.heap[i].bytes = move image
-                }
+                if vm.root == 0 && !vm.mkdir("databases") { fail sql_fault("invalid database directory") }
                 vm.set_text(db, move path)?
             }
             vm.set(h, "opening", 1)?
@@ -173,4 +194,26 @@ fn database_helper(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
         _ => return .None
     }
     .Some(ResultWord {})
+}
+
+test "package files share committed SQLite data without losing writes to stale transactions" {
+    provide { std.sys.Host, Platform } {
+        let vm = Vm {}
+        let a = vm.alloc(DB)?
+        let b = vm.alloc(DB)?
+        let path = "databases/list"
+        vm.set_text(a,path.clone())?
+        vm.set_text(b,path.clone())?
+        let _ = run_sql(mut vm,a,"CREATE TABLE list(id INTEGER PRIMARY KEY)",[],false)?
+        transaction_begin(mut vm,b)?
+        let _ = run_sql(mut vm,b,"INSERT INTO list VALUES(2)",[],false)?
+        assert run_sql(mut vm,a,"SELECT * FROM list",[],true)?.rows.is_empty()
+        let _ = run_sql(mut vm,a,"INSERT INTO list VALUES(9)",[],false)?
+        vm.set(b,"success",1)?
+        assert (try transaction_end(mut vm,b)).is_err()
+        let rows = run_sql(mut vm,b,"SELECT id FROM list",[],true)?
+        assert rows.rows.len() == 1 && sql_long(rows.rows[0][0])? == 9
+        let .Some(image) = vm.read_file(path)? else { fail problem("invisible database") }
+        assert utf8(image[0..15])? == "SQLite format 3"
+    }
 }

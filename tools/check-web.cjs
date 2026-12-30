@@ -231,9 +231,11 @@ async function corpus(browser) {
           Array.from(document.querySelectorAll('#screen output')).filter(el => allowed.includes(el.textContent)).length === 1,
           step.expect);
       } else if ('expect' in step) {
-        await page.waitForFunction(({expect, count = 1, font, contains}) =>
+        await page.waitForFunction(({expect, count = 1, font, contains, checked, error}) =>
           Array.from(document.querySelectorAll('#screen output, #screen input:not([type=range]), #screen textarea, #screen button'))
             .filter(el => (contains ? (el.value || el.textContent).includes(expect) : (el.value || el.textContent) === expect) &&
+              (checked === undefined || el.getAttribute('aria-checked') === String(checked)) &&
+              (error === undefined || el.title === error) &&
               (!font || parseFloat(getComputedStyle(el).fontSize) === font)).length === count, step);
       } else if (step.icons) {
         const icons = await screen.locator('button').evaluateAll(async buttons => {

@@ -13,6 +13,8 @@ typedef struct {
     uint32_t kind, enabled, editable, visible, foreground, background, has_background, gravity, key_listener;
     int32_t image_scale;
     __unsafe_unretained NSDictionary *choice;
+    __unsafe_unretained NSString *checkRole;
+    BOOL checked;
     float radius;
     uint32_t font_family, font_style;
     float x, y, width, height, text_size, alpha, padding[4];
@@ -20,6 +22,7 @@ typedef struct {
     float paint_clip[4], input_clip[4];
     const char *text;
     const char *description;
+    const char *error_text;
     size_t click_target;
     const uint8_t *image;
     size_t image_len;
@@ -369,7 +372,8 @@ void dl_view(void *opaque, const NativeView *node) {
         if (node->kind == 1) {
             NSButton *button = [NSButton buttonWithTitle:@"" target:host action:@selector(clicked:)];
             button.bezelStyle = NSBezelStyleRegularSquare;
-            button.buttonType = NSButtonTypeMomentaryPushIn;
+            button.buttonType = !node->checkRole.length ? NSButtonTypeMomentaryPushIn :
+                [node->checkRole isEqualToString:@"radio"] ? NSButtonTypeRadio : NSButtonTypeSwitch;
             view = button;
         } else if (node->kind == 2 || node->kind == 3) {
             NSTextField *text = [DroidlessTextField new];
@@ -418,6 +422,11 @@ void dl_view(void *opaque, const NativeView *node) {
     NSString *text = [NSString stringWithUTF8String:node->text];
     NSString *description = node->description ? [NSString stringWithUTF8String:node->description] : nil;
     view.accessibilityLabel = description;
+    NSString *error = node->error_text && node->error_text[0] ? [NSString stringWithUTF8String:node->error_text] : nil;
+    view.toolTip = error;
+    view.accessibilityHelp = error;
+    view.layer.borderWidth = error ? 2 : 0;
+    view.layer.borderColor = error ? NSColor.systemRedColor.CGColor : nil;
     NSData *imageData = node->image_len ? [NSData dataWithBytes:node->image length:node->image_len] : nil;
     if (node->image_len && getenv("DROIDLESS_NATIVE_TRACE")) fprintf(stderr, "native image handle=%zu bytes=%zu\n", node->handle, node->image_len);
     NSImage *image = imageData ? [[NSImage alloc] initWithData:imageData] : nil;
@@ -451,9 +460,14 @@ void dl_view(void *opaque, const NativeView *node) {
         button.enabled = node->enabled != 0;
         button.font = viewFont(node);
         button.title = text;
-        button.image = image;
-        button.imagePosition = image ? (text.length ? NSImageLeading : NSImageOnly) : NSNoImage;
-        button.bordered = !node->has_background;
+        if (node->checkRole.length) {
+            button.state = node->checked ? NSControlStateValueOn : NSControlStateValueOff;
+            button.enabled = button.enabled && node->click_target;
+        } else {
+            button.image = image;
+            button.imagePosition = image ? (text.length ? NSImageLeading : NSImageOnly) : NSNoImage;
+            button.bordered = !node->has_background;
+        }
         button.layer.cornerRadius = node->radius ?: (node->has_background ? 5 : 0);
         button.attributedTitle = [[NSAttributedString alloc] initWithString:text attributes:@{NSForegroundColorAttributeName:color(node->foreground),NSFontAttributeName:button.font}];
         button.accessibilityLabel = description ?: text;

@@ -93,6 +93,15 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
             return .Some(single(vm.field(intent, "component")?))
         }
         "getLastNonConfigurationInstance()Ljava/lang/Object;" => return .Some(single(0))
+        "registerForContextMenu(Landroid/view/View;)V" | "unregisterForContextMenu(Landroid/view/View;)V" => {
+            let _ = vm.view_id(b)?
+            vm.set(b,"contextMenu",if sig.starts_with("register") { h } else { 0u64 })?
+        }
+        "startManagingCursor(Landroid/database/Cursor;)V" | "stopManagingCursor(Landroid/database/Cursor;)V" => {
+            let list = vm.child(h,"managedCursors","Ljava/util/ArrayList;")?
+            let add = sig.starts_with("start")
+            if vm.get(list)?.items.contains(b) != add { vm.subscribe(list,b,add)? }
+        }
         "getLayoutInflater()Landroid/view/LayoutInflater;" => return .Some(single(vm.inflater(h)?))
         "getFragmentManager()Landroid/app/FragmentManager;" => {
             let m = vm.child(h, "fragments", MANAGER)?
@@ -115,6 +124,10 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
             let _ = call(apk, mut vm, "", "onContentChanged()V", [h])?
         }
         "findViewById(I)Landroid/view/View;" => return .Some(single(vm.find(vm.field(h, "content")?, b)?))
+        "setTitle(I)V" => {
+            let text = vm.string(apk.resources.string(b)?)?
+            vm.set(h,"title",text)?
+        }
         "setTitle(Ljava/lang/CharSequence;)V" => vm.set(h, "title", b)?
         "getTitle()Ljava/lang/CharSequence;" => return .Some(single(vm.field(h, "title")?))
         "getApplication()Landroid/app/Application;" => return .Some(single(vm.application))
@@ -173,7 +186,22 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     if owner == DB { return database_api(mut vm, sig, args)? }
     if owner == DB_STMT { return statement_api(mut vm, sig, args)? }
     if owner == CONTENT_VALUES { return values_api(mut vm, sig, args)? }
-    if owner == DB_CURSOR { return cursor_api(mut vm, sig, args)? }
+    if owner == CURSOR_ADAPTER || owner == RESOURCE_CURSOR_ADAPTER || owner == SIMPLE_CURSOR_ADAPTER {
+        return cursor_adapter(apk,mut vm,owner,sig,args)?
+    }
+    if owner == DB_CURSOR {
+        let result = cursor_api(mut vm,sig,args)?
+        if sig == "requery()Z" && result is .Some(v) && v.bits != 0 {
+            let list = vm.field(reg(args,0)?,"adapters")?
+            if list != 0 {
+                let listeners = vm.get(list)?.items.clone()
+                for adapter in listeners {
+                    if vm.get(list)?.items.contains(adapter) { let _ = call(apk,mut vm,"","notifyDataSetChanged()V",[adapter])? }
+                }
+            }
+        }
+        return result
+    }
     if owner == DIALOG || owner == "Landroid/content/DialogInterface;" { return dialog_api(apk,mut vm,sig,args)? }
     if owner == "Landroid/media/RingtoneManager;" && sig == "getRingtone(Landroid/content/Context;Landroid/net/Uri;)Landroid/media/Ringtone;" {
         // Neither host exposes a system tone provider. Android reports an unavailable tone as null.
@@ -205,6 +233,10 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     if owner == INTENT || owner == BUNDLE || owner == "Landroid/os/BaseBundle;" || owner == COMPONENT {
         return intent_api(apk, mut vm, owner, sig, args)?
     }
+    if owner == PENDING || owner == REMOTE || owner == WIDGETS { return widget_api(apk,mut vm,owner,sig,args)? }
+    if owner == SERVICE || owner == INTENT_SERVICE {
+        if service_api(apk,mut vm,owner,sig,args)? is .Some(v) { return .Some(v) }
+    }
     if owner == LIST_ACTIVITY && list_activity(apk,mut vm,sig,args)? is .Some(v) { return .Some(v) }
     if owner == "Landroid/app/Activity;" || owner == LIST_ACTIVITY {
         if activity_call(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }
@@ -230,6 +262,8 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
         if sig == "getDrawable(I)Landroid/graphics/drawable/Drawable;" { return resource_api(apk, mut vm, sig, args)? }
         if file_context(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }
         match sig {
+            "startService(Landroid/content/Intent;)Landroid/content/ComponentName;" |
+            "stopService(Landroid/content/Intent;)Z" => return .Some(service_request(apk,mut vm,reg(args,1)?,sig.starts_with("start"))?)
             "getContentResolver()Landroid/content/ContentResolver;" => return .Some(single(shared_object(mut vm, RESOLVER)?))
             "getPackageManager()Landroid/content/pm/PackageManager;" => return .Some(single(shared_object(mut vm, PACKAGES)?))
             "getApplicationInfo()Landroid/content/pm/ApplicationInfo;" => return .Some(single(app_info(apk, mut vm)?))

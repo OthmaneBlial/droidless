@@ -12,6 +12,25 @@ fn change_focus(apk: Apk, mut vm: Vm, next: u64) needs { Platform } fails { Erro
     }
 }
 
+fn check_rows(apk: Apk, mut vm: Vm, list: u64, pos: u64, checked: bool) needs { Platform } fails { Error } {
+    let mode = vm.field(list,"choiceMode")?
+    if mode == 0 { return }
+    let rows = vm.get(list)?.items.clone()
+    if pos != NONE && pos >= rows.len() { return }
+    for i in 0..rows.len() {
+        if i != pos && pos != NONE && (mode != 1 || !checked) { continue }
+        let row = rows[i]
+        let active = checked && i == pos
+        let state = if active { 1u64 } else { 0u64 }
+        vm.set(row,"chosen",state)?
+        let kind = vm.view(row)?.kind
+        let method = if kind == "CheckedTextView" || kind == "CheckBox" || kind == "RadioButton" {
+            "setChecked(Z)V"
+        } else { "setActivated(Z)V" }
+        let _ = call(apk,mut vm,"",method,[row,state])?
+    }
+}
+
 fn grid_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     let h = reg(args, 0)?
     let b = reg(args, 1) ?? 0
@@ -28,6 +47,29 @@ fn grid_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> n
             empty_state(apk,mut vm,h)?
         }
         "getEmptyView()Landroid/view/View;" => return .Some(single(vm.field(h,"emptyView")?))
+        "setChoiceMode(I)V" => {
+            if b > 2 { fail problem("unsupported ListView choice mode $b") }
+            if vm.field(h,"choiceMode")? != b { check_rows(apk,mut vm,h,NONE,false)? }
+            vm.set(h,"choiceMode",b)?
+        }
+        "getChoiceMode()I" => return .Some(single(vm.field(h,"choiceMode")?))
+        "setItemsCanFocus(Z)V" => vm.set(h,"itemsCanFocus",b)?
+        "getItemsCanFocus()Z" => return .Some(single(vm.field(h,"itemsCanFocus")?))
+        "clearChoices()V" => check_rows(apk,mut vm,h,NONE,false)?
+        "setItemChecked(IZ)V" => check_rows(apk,mut vm,h,b,reg(args,2)? != 0)?
+        "isItemChecked(I)Z" => {
+            let row = vm.get(h)?.items.get(b) ?? 0
+            return .Some(truth(row != 0 && vm.field(row,"chosen")? != 0))
+        }
+        "getCheckedItemPosition()I" | "getCheckedItemCount()I" => {
+            let count = 0u64
+            let pos = NONE
+            for row in vm.get(h)?.items {
+                if vm.field(row,"chosen")? != 0 { count += 1; pos = vm.field(row,"position")? }
+            }
+            if sig == "getCheckedItemCount()I" { return .Some(single(count)) }
+            return .Some(single(if vm.field(h,"choiceMode")? == 1 { pos } else { NONE }))
+        }
         "getCount()I" => return .Some(single(vm.get(h)?.items.len()))
         "setOnItemClickListener(Landroid/widget/AdapterView$$OnItemClickListener;)V" => vm.set(h, "itemClick", b)?
         "getOnItemClickListener()Landroid/widget/AdapterView$$OnItemClickListener;" => return .Some(single(vm.field(h, "itemClick")?))

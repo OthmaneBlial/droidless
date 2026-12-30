@@ -148,12 +148,17 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; overflow: auto;
 #screen button, #screen input, #screen select, #screen [role=button] { pointer-events: auto; font-family: inherit }
 #screen [role=button] { cursor: pointer }
 #screen button { justify-content: center; padding: 0 3px; border: 2px solid #f7f8fa; background: #e1e6ef; border-radius: 9px; font-weight: 500; color: inherit }
+#screen button[aria-checked] { background: transparent; padding-left: 9px; gap: .45em; justify-content: flex-start; border: 0 }
+#screen button[aria-checked]::before { content: ''; flex: none; width: .84em; height: .84em; border: 2px solid currentColor; border-radius: 4px }
+#screen button[role=radio]::before { border-radius: 50% }
+#screen button[aria-checked=true]::before { background: currentColor; box-shadow: inset 0 0 0 2px white }
 #screen output.scroll-text { pointer-events: auto; overflow: auto; white-space: pre; align-items: flex-start }
 #screen input, #screen output { padding: 2px 9px; background: transparent; border: 0 }
 #screen input { border-bottom: 2px solid #677b94; background: white; color: inherit }
 #screen button:hover, #screen [role=button]:hover { filter: brightness(.92) }
 #screen button:active { background: #bcc9e1 }
 #screen :focus-visible { outline-offset: -4px }
+#screen [aria-invalid=true] { box-shadow: inset 0 0 0 2px #c62a2a }
 @media (max-width: 940px) {
   main { gap: 5% }
   #stage, .loaded #stage { padding: 14px; min-height: 400px }

@@ -123,9 +123,15 @@ fn install_adapter(apk: Apk, mut vm: Vm, grid: u64, adapter: u64) needs { Platfo
 fn click_cell(apk: Apk, mut vm: Vm, grid: u64, cell: u64) -> bool needs { Platform } fails { Error } {
     let adapter = vm.field(grid, "adapter")?
     let listener = vm.field(grid, "itemClick")?
-    if listener == 0 || adapter == 0 || vm.field(cell, "parent")? != grid { return false }
+    let mode = vm.field(grid,"choiceMode")?
+    if (listener == 0 && mode == 0) || adapter == 0 || vm.field(cell, "parent")? != grid { return false }
     let n = vm.field(cell, "position")?
     if call(apk, mut vm, "", "isEnabled(I)Z", [adapter, n])?.bits == 0 { return false }
+    if mode != 0 {
+        let active = mode == 1 || vm.field(cell,"chosen")? == 0
+        check_rows(apk,mut vm,grid,n,active)?
+        if listener == 0 { return true }
+    }
     let id = call(apk, mut vm, "", "getItemId(I)J", [adapter, n])?.bits
     let _ = call(apk, mut vm, "", "onItemClick(Landroid/widget/AdapterView;Landroid/view/View;IJ)V", [listener,grid,cell,n,id & NONE,id >> 32])?
     true

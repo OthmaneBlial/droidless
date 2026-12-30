@@ -18,6 +18,10 @@ fn Vm.write_file(mut vm: Vm, path: str, bytes: [u8]) needs { Platform } fails { 
         if n > FILE_LIMIT || vm.files.len() >= 16384 { fail io_error("ephemeral file limit") }
         vm.files.insert(path.clone(), bytes.to_vec())
     }
+    if path.starts_with("databases/") {
+        let version = vm.db_versions.get(path) ?? 0
+        vm.db_versions.insert(path.clone(),version+1)
+    }
 }
 
 priv fn open_stream(apk: Apk, mut vm: Vm, h: u64, path: str, output: bool, append: bool) needs { Platform } fails { Error } {

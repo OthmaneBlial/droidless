@@ -2,6 +2,7 @@ namespace droidless
 
 const DATE: str = "Ljava/util/Date;"
 const LOCALE: str = "Ljava/util/Locale;"
+const CURRENCY: str = "Ljava/util/Currency;"
 const RES_BUNDLE: str = "Ljava/util/ResourceBundle;"
 const LIST_BUNDLE: str = "Ljava/util/ListResourceBundle;"
 
@@ -26,7 +27,43 @@ fn locale_call(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<R
         }
         return .Some(ResultWord {})
     }
+    if ty == CURRENCY {
+        if sig == "getInstance(Ljava/util/Locale;)Ljava/util/Currency;" || sig == "getInstance(Ljava/lang/String;)Ljava/util/Currency;" {
+            if a == 0 { fail null_error() }
+            let code = if sig.starts_with("getInstance(Ljava/util/Locale;") {
+                let key = call(apk,mut vm,"","getCountry()Ljava/lang/String;",[a])?.bits
+                match vm.text(key)? {
+                    "US" => "USD"
+                    "GB" => "GBP"
+                    _ => fail thrown("IllegalArgumentException","unsupported currency locale")
+                }
+            } else { vm.text(a)? }
+            if code != "USD" && code != "GBP" { fail thrown("IllegalArgumentException","unsupported currency $code") }
+            let root = shared_object(mut vm,LOCALE)?
+            let currency = vm.child(root,code,CURRENCY)?
+            vm.set_text(currency,move code)?
+            return .Some(single(currency))
+        }
+        if sig == "getCurrencyCode()Ljava/lang/String;" || sig == "toString()Ljava/lang/String;" {
+            let code = vm.text(a)?
+            return vm_reply(mut vm,move code)?
+        }
+        if sig == "getDefaultFractionDigits()I" { return .Some(single(2)) }
+        return .None
+    }
     if ty == LOCALE {
+        if sig == "getAvailableLocales()[Ljava/util/Locale;" {
+            let items = vm.array("[Ljava/util/Locale;",4)?
+            let i = vm.id(items)?
+            let n = 0u64
+            for name in ["US","UK","ROOT","ENGLISH"] {
+                let field = Field { owner: LOCALE, name: name.clone(), ty: LOCALE, key: "$name:Ljava/util/Locale;" }
+                let loc = platform_field(apk,mut vm,LOCALE,field,Step { op:0x62 })?.bits
+                vm.heap[i].items[n] = loc
+                n += 1
+            }
+            return .Some(single(items))
+        }
         if sig == "getDefault()Ljava/util/Locale;" { return .Some(single(shared_object(mut vm,LOCALE)?)) }
         let text = vm.get(a)?.text
         let name = if vm.field(a,"root")? != 0 { "" } else if text.is_empty() { "en_US" } else { text.clone() }
@@ -77,4 +114,32 @@ fn locale_call(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<R
     if value == 0 { fail bundle_missing("missing resource bundle key $key") }
     if vm.get(value)?.ty != "Ljava/lang/String;" { fail thrown("ClassCastException","resource bundle value is not a string") }
     .Some(single(value))
+}
+
+test "declared currencies are interned and a changed input clears the active validation error" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm {}
+        let available = "getAvailableLocales()[Ljava/util/Locale;"
+        let .Some(list) = locale_call(apk,mut vm,LOCALE,available,[])? else { fail problem("missing locales") }
+        let by_locale = "getInstance(Ljava/util/Locale;)Ljava/util/Currency;"
+        let by_code = "getInstance(Ljava/lang/String;)Ljava/util/Currency;"
+        let locales = vm.get(list.bits)?.items.clone()
+        for i in 0..2 {
+            let code = vm.intern(if i == 0 { "USD" } else { "GBP" })?
+            let .Some(c) = locale_call(apk,mut vm,CURRENCY,by_locale,[locales[i]])? else { fail problem("missing local currency") }
+            let .Some(other) = locale_call(apk,mut vm,CURRENCY,by_code,[code])? else { fail problem("missing currency code") }
+            assert c.bits == other.bits
+        }
+        assert (try locale_call(apk,mut vm,CURRENCY,by_locale,[locales[2]])).is_err()
+        let input = vm.alloc("Landroid/widget/EditText;")?
+        let host = vm.alloc(LIST_ACTIVITY)?
+        let _ = add_view(apk,mut vm,input,host)?
+        let error = vm.intern("Required")?
+        let _ = call(apk,mut vm,"","setError(Ljava/lang/CharSequence;)V",[input,error])?
+        assert vm.view(input)?.error_text == "Required"
+        set_input(apk,mut vm,input,"A")?
+        assert call(apk,mut vm,"","getError()Ljava/lang/CharSequence;",[input])?.bits == 0
+        assert vm.view(input)?.error_text.is_empty()
+    }
 }

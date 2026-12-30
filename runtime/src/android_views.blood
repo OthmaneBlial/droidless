@@ -73,6 +73,11 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
             let text = if sig == "setText(I)V" && b != 0 { apk.resources.string(b)? } else { vm.text(b)? }
             change_text(apk, mut vm, a,text,sig.starts_with("append"))?
         }
+        "setError(Ljava/lang/CharSequence;)V" => {
+            vm.set(a,"errorText",b)?
+            vm.views[i].error_text = vm.text(b)?
+        }
+        "getError()Ljava/lang/CharSequence;" => return .Some(single(vm.field(a,"errorText")?))
         "setHint(Ljava/lang/CharSequence;)V" => vm.views[i].hint = vm.text(b)?
         "setHint(I)V" => vm.views[i].hint = apk.resources.string(b)?
         "getText()Ljava/lang/CharSequence;" | "getText()Landroid/text/Editable;" | "getEditableText()Landroid/text/Editable;" => {

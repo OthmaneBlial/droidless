@@ -110,6 +110,12 @@ fn phase(apk: Apk, mut vm: Vm, h: u64, stage: str) needs { Platform } fails { Er
                 if vm.field(dialog,"host")? == h { dismiss_dialog(apk,mut vm,dialog)? }
             }
             fragment_phase(apk, mut vm, h, 0)?
+            let list = vm.field(h,"managedCursors")?
+            if list != 0 {
+                let cursors = vm.get(list)?.items.clone()
+                for cursor in cursors { let _ = call(apk,mut vm,"","close()V",[cursor])? }
+                vm.set(h,"managedCursors",0)?
+            }
             vm.set(h, "token", 0)?
         }
         _ => {}
@@ -118,7 +124,6 @@ fn phase(apk: Apk, mut vm: Vm, h: u64, stage: str) needs { Platform } fails { Er
 
 // End a host session without uncovering the parent Activity between screens.
 fn shutdown(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
-    if vm.activities.is_empty() { return }
     vm.budget = 0
     vm.touch = Touch {}
     let dialogs = vm.dialogs.clone()
@@ -126,13 +131,21 @@ fn shutdown(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
     vm.jobs.clear()
     let screens = vm.activities.clone()
     for h in screens { vm.set(h, "finishing", 1)? }
-    let top = vm.foreground()?
-    phase(apk, mut vm, top, "Pause")?
-    phase(apk, mut vm, top, "Stop")?
+    if !vm.activities.is_empty() {
+        let top = vm.foreground()?
+        phase(apk, mut vm, top, "Pause")?
+        phase(apk, mut vm, top, "Stop")?
+    }
     while !vm.activities.is_empty() {
         let h = vm.foreground()?
         phase(apk, mut vm, h, "Destroy")?
         let _ = vm.activities.pop() ?? break
+    }
+    if vm.statics.lookup(SERVICE) is .Some(registry) {
+        for name in apk.manifest.services {
+            let service = vm.field(registry,descriptor(name))?
+            if service != 0 { destroy_service(apk,mut vm,service)? }
+        }
     }
     vm.focus = 0
     vm.picker = 0

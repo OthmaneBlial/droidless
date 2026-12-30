@@ -36,13 +36,7 @@ fn array_adapter(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
             let row = vm.field(a,"row")?
             if sig.starts_with("getDrop") { row = vm.default_field(a,"dropRow",row)? }
             let view = reg(args,2)?
-            if view == 0 {
-                if row == SIMPLE_SPINNER || row == 0x01090003 || row == 0x01090009 || row == 0x0109000a {
-                    view = vm.alloc("Landroid/widget/TextView;")?
-                    let i = add_view(apk,mut vm,view,context)?
-                    vm.views[i].id = 0x01020014
-                } else { view = inflate(apk,mut vm,context,row,0)? }
-            }
+            if view == 0 { view = resource_row(apk,mut vm,context,row)? }
             if !apk.is_a(vm.get(view)?.ty,"Landroid/widget/TextView;") { fail problem("ArrayAdapter row must be a TextView") }
             let item = call(apk,mut vm,"","getItem(I)Ljava/lang/Object;",[a,b])?.bits
             let text = object_text(apk,mut vm,item)?

@@ -255,7 +255,10 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     if owner == "Ljava/util/BitSet;" {
         if bitset(mut vm, sig, args)? is .Some(v) { return v }
     }
-    if owner == DATE || owner == LOCALE || owner == LIST_BUNDLE || owner == RES_BUNDLE {
+    if owner == CALENDAR || owner == GREGORIAN || owner == DATE_FORMAT {
+        if calendar_api(mut vm,owner,sig,args)? is .Some(v) { return v }
+    }
+    if owner == CURRENCY || owner == DATE || owner == LOCALE || owner == LIST_BUNDLE || owner == RES_BUNDLE {
         if locale_call(apk, mut vm, owner, sig, args)? is .Some(v) { return v }
     }
     if owner == TIMER || owner == TIMER_TASK {

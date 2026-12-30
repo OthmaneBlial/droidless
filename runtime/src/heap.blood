@@ -42,6 +42,7 @@ struct Vm {
     parsers: Map<u64, Parser> = Map.new<u64, Parser>()
     patterns: Map<u64, regex.PcreMatcher> = Map.new<u64, regex.PcreMatcher>()
     root: u32 = 0
+    db_versions: Map<str, u64> = Map.new<str, u64>()
     files: Map<str, Vec<u8>> = Map.new<str, Vec<u8>>()
     directories: Set<str> = Set.new<str>()
     prefs: Map<str, u64> = Map.new<str, u64>()

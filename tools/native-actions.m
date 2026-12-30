@@ -70,7 +70,8 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
         NSPoint point = NSMakePoint([tap[0] doubleValue],[tap[1] doubleValue]);
         for (NSView *v in surface.subviews) {
             if (v.hidden || NSIsEmptyRect(v.frame)) continue;
-            if (tap && [v isKindOfClass:NSButton.class] && NSPointInRect(point,v.frame)) found = v;
+            if (tap && NSPointInRect(point,v.frame) && ([v isKindOfClass:NSButton.class] ||
+                ([v isKindOfClass:NSImageView.class] && v.gestureRecognizers.count))) found = v;
             if ((click && [v.accessibilityLabel isEqualToString:click]) ||
                 (input && [v isKindOfClass:NSTextField.class] && ((NSTextField *)v).editable && index-- == 0) ||
                 (action[@"image"] && [v isKindOfClass:NSImageView.class] && ((NSImageView *)v).image)) {
@@ -139,6 +140,12 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
         NSMutableArray *labels = [NSMutableArray array];
         for (NSView *v in surface.subviews) {
             if (v.hidden) continue;
+            if (action[@"checked"]) {
+                if ([v isKindOfClass:NSButton.class] && (((NSButton *)v).state == NSControlStateValueOn) == [action[@"checked"] boolValue])
+                    [labels addObject:((NSButton *)v).title];
+                continue;
+            }
+            if (action[@"error"] && ![(v.toolTip ?: @"") isEqualToString:action[@"error"]]) continue;
             if ([v isKindOfClass:NSTextField.class] &&
                 (!allowed || !((NSTextField *)v).editable) &&
                 (!action[@"font"] || ((NSTextField *)v).font.pointSize == [action[@"font"] doubleValue])) {

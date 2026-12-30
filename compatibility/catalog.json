@@ -733,9 +733,66 @@
       "origin": "third-party",
       "artifact_url": "https://f-droid.org/archive/ivl.android.moneybalance_1.apk",
       "file": "MoneyBalance.apk",
-      "status": "blocked",
-      "blocker": "unsupported API Landroid/widget/CursorAdapter;-><init>(Landroid/content/Context;Landroid/database/Cursor;I)V",
-      "location": "Livl/android/moneybalance/CalculationListActivity$CalculationAdapter;-><init>(Livl/android/moneybalance/CalculationListActivity;Landroid/content/Context;)V (DEX 1, pc 0x0004)"
+      "status": "interactive-subset",
+      "notes": "Open New Calculation, trigger title validation, enter Lunch, add Anna and Sam, remove Anna and verify Sam remains.",
+      "actions": [
+        {
+          "menu": "New Calculation"
+        },
+        {
+          "menu": "Save"
+        },
+        {
+          "expect": "",
+          "error": "This field is required."
+        },
+        {
+          "focus": 0
+        },
+        {
+          "type": "Lunch"
+        },
+        {
+          "expect": "Lunch",
+          "error": ""
+        },
+        {
+          "focus": 1
+        },
+        {
+          "type": "Anna"
+        },
+        {
+          "focus": 2
+        },
+        {
+          "type": "Sam"
+        },
+        {
+          "expect": "Anna"
+        },
+        {
+          "expect": "Sam"
+        },
+        {
+          "tap": [
+            345,
+            218
+          ]
+        },
+        {
+          "expect": "Anna",
+          "count": 0
+        },
+        {
+          "expect": "Sam"
+        }
+      ],
+      "callbacks": [
+        "Livl/android/moneybalance/CalculationEditorActivity;->validate()Z",
+        "Livl/android/moneybalance/CalculationEditorActivity$1;->afterTextChanged(Landroid/text/Editable;)V",
+        "Livl/android/moneybalance/CalculationEditorActivity$3;->onClick(Landroid/view/View;)V"
+      ]
     },
     {
       "package": "com.nauj27.android.colorpicker",
@@ -790,8 +847,8 @@
       "artifact_url": "https://f-droid.org/archive/bander.notepad_12.apk",
       "file": "Note.apk",
       "status": "blocked",
-      "blocker": "unsupported API Landroid/app/ListActivity;->registerForContextMenu(Landroid/view/View;)V",
-      "location": "Lbander/notepad/NoteList;->onCreate(Landroid/os/Bundle;)V (DEX 1, pc 0x001c)"
+      "blocker": "unsupported API Landroid/app/ListActivity;->managedQuery(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;",
+      "location": "Lbander/notepad/NoteList;->onResume()V (DEX 1, pc 0x004c)"
     },
     {
       "package": "org.jessies.mathdroid",
@@ -831,9 +888,59 @@
       "origin": "third-party",
       "artifact_url": "https://f-droid.org/archive/com.tastycactus.timesheet_6.apk",
       "file": "Timesheet.apk",
-      "status": "blocked",
-      "blocker": "unsupported API Landroid/database/sqlite/SQLiteDatabase;->query(Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;",
-      "location": "Lcom/tastycactus/timesheet/TimesheetDatabase;->getTasks(Z)Landroid/database/Cursor; (DEX 1, pc 0x0023)"
+      "status": "interactive-subset",
+      "notes": "Add a billable task, start it from the list and stop it. Widget updates stay inside the guest session.",
+      "actions": [
+        {
+          "menu": "Add Task"
+        },
+        {
+          "focus": 0
+        },
+        {
+          "type": "Design"
+        },
+        {
+          "expect": "Billable?",
+          "checked": false
+        },
+        {
+          "click": "Billable?"
+        },
+        {
+          "expect": "Billable?",
+          "checked": true
+        },
+        {
+          "click": "Add Task"
+        },
+        {
+          "expect": "Design",
+          "checked": false
+        },
+        {
+          "click": "Design"
+        },
+        {
+          "expect": "Design",
+          "checked": true
+        },
+        {
+          "click": "Design"
+        },
+        {
+          "expect": "Design",
+          "checked": false
+        }
+      ],
+      "callbacks": [
+        "Lcom/tastycactus/timesheet/TaskEditActivity$1;->onClick(Landroid/view/View;)V",
+        "Lcom/tastycactus/timesheet/TimesheetDatabase;->newTask(Ljava/lang/String;Z)V",
+        "Lcom/tastycactus/timesheet/TimesheetActivity;->onActivityResult(IILandroid/content/Intent;)V",
+        "Lcom/tastycactus/timesheet/TimesheetActivity;->onListItemClick(Landroid/widget/ListView;Landroid/view/View;IJ)V",
+        "Lcom/tastycactus/timesheet/TimesheetDatabase;->changeTask(J)V",
+        "Lcom/tastycactus/timesheet/TimesheetAppWidgetProvider$UpdateService;->onHandleIntent(Landroid/content/Intent;)V"
+      ]
     },
     {
       "package": "de.steinpfeffer.rdt",
@@ -899,8 +1006,8 @@
       "artifact_url": "https://f-droid.org/archive/jpf.android.diary_1.apk",
       "file": "Diary.apk",
       "status": "blocked",
-      "blocker": "unsupported API Ljava/util/GregorianCalendar;->getInstance()Ljava/util/Calendar;",
-      "location": "Ljpf/android/diary/Diary;->today()V (DEX 1, pc 0x0000)"
+      "blocker": "unsupported field Ljava/io/File;->separator:Ljava/lang/String;",
+      "location": "Ljpf/android/diary/Diary;->getHome()Ljava/io/File; (DEX 1, pc 0x0013)"
     },
     {
       "package": "caldwell.ben.trolly",
@@ -942,8 +1049,8 @@
       "file": "Scribbler.apk",
       "status": "blocked",
       "trigger": "Start",
-      "blocker": "unsupported API Landroid/app/Activity;->startService(Landroid/content/Intent;)Landroid/content/ComponentName;",
-      "location": "Lcom/gmail/altakey/effy/MainActivity$1;->onClick(Landroid/view/View;)V (DEX 1, pc 0x002d)"
+      "blocker": "unsupported API Landroid/os/Binder;-><init>()V",
+      "location": "Lcom/gmail/altakey/effy/MainService$MainBinder;-><init>(Lcom/gmail/altakey/effy/MainService;)V (DEX 1, pc 0x0002)"
     },
     {
       "package": "com.hlidskialf.android.pomodoro",

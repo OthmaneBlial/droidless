@@ -18,10 +18,17 @@ fn Vm.cursor_value(mut vm: Vm, v: bsqlite.OwnedVal) -> u64 fails { Error } {
 
 fn Vm.sql_cursor(mut vm: Vm, table: SqlResult) -> u64 fails { Error } {
     let h = vm.alloc(DB_CURSOR)?
+    vm.fill_cursor(h,table)?
+    h
+}
+
+fn Vm.fill_cursor(mut vm: Vm, h: u64, table: SqlResult) fails { Error } {
     let i = vm.id(h)?
     let width = table.columns.len()
     if width == 0 || width*table.rows.len() > 100000 { fail problem("cursor size or column limit") }
+    if vm.field(h,"width")? != 0 && width != vm.field(h,"width")? { fail sql_fault("cursor projection changed") }
     vm.heap[i].bits = NONE
+    vm.heap[i].items.clear()
     vm.set(h, "width", width)?
     vm.set(h, "count", table.rows.len())?
     for j in 0..width {
@@ -37,7 +44,6 @@ fn Vm.sql_cursor(mut vm: Vm, table: SqlResult) -> u64 fails { Error } {
             vm.heap[i].items.push(value)
         }
     }
-    h
 }
 
 fn cursor_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
@@ -49,8 +55,20 @@ fn cursor_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { P
     if sig == "close()V" {
         vm.set(h, "closed", 1)?
         vm.set(h, "updateDb", 0)?
+        vm.set(h, "queryDb", 0)?
+        vm.set(h, "queryArgs", 0)?
         vm.heap[i].items.clear()
         return .Some(ResultWord {})
+    }
+    if sig == "requery()Z" {
+        if closed { return .Some(truth(false)) }
+        let db = vm.field(h,"queryDb")?
+        if db == 0 { return .None }
+        let sql = vm.get(h)?.text.clone()
+        let params = vm.sql_args(vm.field(h,"queryArgs")?)?
+        let result = run_sql(mut vm,db,sql,params,true)?
+        vm.fill_cursor(h,result)?
+        return .Some(truth(true))
     }
     if closed { fail thrown("IllegalStateException", "cursor closed") }
     let update = vm.field(h,"updateDb")?
@@ -79,6 +97,8 @@ fn cursor_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { P
             vm.heap[i].bits = if target == NONE { NONE } else { std.num.min(target, count) }
             return .Some(truth(target < count))
         }
+        "isFirst()Z" => return .Some(truth(count != 0 && pos == 0))
+        "isLast()Z" => return .Some(truth(count != 0 && pos == count-1))
         "isAfterLast()Z" => return .Some(truth(count == 0 || pos == count))
         "isBeforeFirst()Z" => return .Some(truth(count == 0 || pos == NONE))
         "getColumnIndex(Ljava/lang/String;)I" | "getColumnIndexOrThrow(Ljava/lang/String;)I" => {
@@ -90,7 +110,7 @@ fn cursor_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { P
         }
         _ => {}
     }
-    if sig != "getBlob(I)[B" && sig != "getLong(I)J" && sig != "getInt(I)I" && sig != "getShort(I)S" &&
+    if sig != "getFloat(I)F" && sig != "getDouble(I)D" && sig != "getBlob(I)[B" && sig != "getLong(I)J" && sig != "getInt(I)I" && sig != "getShort(I)S" &&
         sig != "getString(I)Ljava/lang/String;" && sig != "isNull(I)Z" { return .None }
     if pos >= count || b >= width || pos*width+b >= vm.heap[i].items.len() { fail thrown("IndexOutOfBoundsException", "cursor position $pos column $b") }
     let value = vm.heap[i].items[pos*width+b]
@@ -99,6 +119,17 @@ fn cursor_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { P
         if value == 0 { return .Some(single(0)) }
         let text = vm.text(value)?
         return vm_reply(mut vm, move text)?
+    }
+    if sig == "getFloat(I)F" || sig == "getDouble(I)D" {
+        let n = if value == 0 { 0.0f64 } else {
+            let item = vm.get(value)?
+            match item.ty {
+                "Ljava/lang/Double;" => std.f64.from_bits(item.bits)
+                "Ljava/lang/Long;" => item.bits.to_i64().to_f64()
+                _ => std.num.parse_f64(vm.text(value)?) ?? fail sql_fault("not a floating-point number")
+            }
+        }
+        return .Some(if sig == "getFloat(I)F" { float32(n.to_f32()) } else { wide(n.to_bits()) })
     }
     if sig == "getBlob(I)[B" { return .Some(single(value)) }
     if sig == "getLong(I)J" || sig == "getInt(I)I" || sig == "getShort(I)S" {

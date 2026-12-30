@@ -101,6 +101,15 @@ fn drawable(apk: Apk, mut vm: Vm, v: Resolved) -> u64 fails { Error } {
     if v.value.kind == 0 { return 0 }
     let h = if v.value.kind >= 28 && v.value.kind <= 31 {
         boxed(mut vm, COLOR_DRAWABLE, v.value.data)?
+    } else if v.id == 0x0108005a || v.id == 0x01080038 || v.id == 0x0108002b || v.id == 0x01080033 {
+        // Standard Android clear and add controls use host-neutral glyphs.
+        let path = if v.id == 0x0108005a || v.id == 0x01080038 { "M6 6L18 18M6 18L18 6" } else { "M5 12H19M12 5V19" }
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><path d='$path' stroke='#263241' stroke-width='2.5' stroke-linecap='round'/></svg>"
+        let bytes: [u8] = svg
+        let image = vm.store_bitmap(bytes.to_vec(),24,24)?
+        let obj = vm.alloc(BITMAP_DRAWABLE)?
+        vm.bitmap_drawable(obj,image)?
+        obj
     } else {
         if v.value.kind != 3 || !apk.files.contains(v.value.text) { fail problem("unsupported drawable @0x${hex(v.id, 8)}") }
         let path = v.value.text

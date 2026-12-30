@@ -144,7 +144,9 @@ def replay_public(name):
                 if color != action["background"]:
                     raise ValueError(f"step {step} expected {action}, saw {color}")
             else:
-                labels = [v["text"] for v in views(tree) if v["kind"] in ("TextView", "EditText", "Button", "CheckedTextView")
+                labels = [v["text"] for v in views(tree) if v["kind"] in ("TextView", "EditText", "Button", "CheckedTextView", "CheckBox", "Switch", "RadioButton")
+                          and ("checked" not in action or (v["check_role"] and v["checked"] == action["checked"]))
+                          and ("error" not in action or v["error_text"] == action["error"])
                           and ("font" not in action or v["text_size"] == action["font"])]
                 if isinstance(action["expect"], list):
                     matches = sum(v["kind"] == "TextView" and v["text"] in action["expect"] for v in views(tree))

@@ -119,11 +119,85 @@ fn write_values(mut vm: Vm, sig: str, args: [u64]) -> ResultWord needs { Platfor
     if insert { wide(if r.changed == 0 { std.u64.MAX } else { r.inserted.to_u64() }) } else { integer(r.changed.to_i32()) }
 }
 
+// SQLiteDatabase.query and the provider query builder share projections and bindings.
+struct Query {
+    table: str
+    columns: u64 = 0
+    distinct: bool = false
+    selection: str = ""
+    bindings: u64 = 0
+    group: str = ""
+    having: str = ""
+    order: str = ""
+    limit: str = ""
+}
+
+fn select_sql(mut vm: Vm, db: u64, query: Query) -> u64 needs { Platform } fails { Error } {
+    if !query.having.is_empty() && query.group.is_empty() { fail thrown("IllegalArgumentException","HAVING requires GROUP BY") }
+    if query.table.trim().is_empty() { fail sql_fault("missing table name") }
+    let sql = if query.distinct { "SELECT DISTINCT " } else { "SELECT " }
+    if query.columns == 0 || vm.get(query.columns)?.items.is_empty() { sql.push("*") }
+    else {
+        let cols = vm.get(query.columns)?
+        if cols.ty != "[Ljava/lang/String;" || cols.items.len() > 256 { fail sql_fault("invalid projection") }
+        for i in 0..cols.items.len() {
+            if i != 0 { sql.push(", ") }
+            sql.push(vm.get(cols.items[i])?.text)
+            if sql.len() > 65536 { fail sql_fault("projection too long") }
+        }
+    }
+    sql.push(" FROM ${query.table}")
+    if !query.selection.is_empty() { sql.push(" WHERE ${query.selection}") }
+    if !query.group.is_empty() { sql.push(" GROUP BY ${query.group}") }
+    if !query.having.is_empty() { sql.push(" HAVING ${query.having}") }
+    if !query.order.is_empty() { sql.push(" ORDER BY ${query.order}") }
+    if !query.limit.is_empty() {
+        let parts = query.limit.split(",")
+        if parts.len() > 2 { fail thrown("IllegalArgumentException","invalid LIMIT") }
+        for part in parts {
+            let _ = std.num.parse_u64(part.trim()) ?? fail thrown("IllegalArgumentException","invalid LIMIT")
+        }
+        sql.push(" LIMIT ${query.limit}")
+    }
+    query_cursor(mut vm,db,move sql,query.bindings)?
+}
+
+fn query_cursor(mut vm: Vm, db: u64, move sql: str, bindings: u64) -> u64 needs { Platform } fails { Error } {
+    let params = vm.sql_args(bindings)?
+    let result = run_sql(mut vm,db,sql,params,true)?
+    let cursor = vm.sql_cursor(result)?
+    vm.set(cursor,"queryDb",db)?
+    vm.set_text(cursor,move sql)?
+    if bindings != 0 {
+        let saved = vm.alloc("[Ljava/lang/String;")?
+        let i = vm.id(saved)?
+        vm.heap[i].items = vm.get(bindings)?.items.clone()
+        vm.set(cursor,"queryArgs",saved)?
+    }
+    cursor
+}
+
+fn db_query(mut vm: Vm, args: [u64], flag: bool) -> u64 needs { Platform } fails { Error } {
+    let n = if flag { 2u64 } else { 1u64 }
+    let table = vm.text(reg(args,n)?)?
+    let selection = vm.text(reg(args,n+2)?)?
+    let group = vm.text(reg(args,n+4)?)?
+    let having = vm.text(reg(args,n+5)?)?
+    let order = vm.text(reg(args,n+6)?)?
+    let limit = vm.text(reg(args,n+7) ?? 0)?
+    select_sql(mut vm,reg(args,0)?,Query { table, columns:reg(args,n+1)?, distinct:flag && reg(args,1)? != 0,
+        selection, bindings:reg(args,n+3)?, group, having, order, limit })?
+}
+
 fn database_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     let h = reg(args, 0)?
     let b = reg(args, 1) ?? 0
     let c = reg(args, 2) ?? 0
     match sig {
+        "query(Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;" |
+        "query(Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;" |
+        "query(ZLjava/lang/String;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;" =>
+            return .Some(single(db_query(mut vm,args,sig.starts_with("query(Z"))?))
         "isOpen()Z" => return .Some(truth(vm.field(h, "closed")? == 0))
         "close()V" => vm.set(h, "closed", 1)?
         "getVersion()I" => return .Some(single(db_version(mut vm, h)?))
@@ -152,9 +226,9 @@ fn database_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs {
                 }
                 return .Some(single(cursor))
             }
+            if query { return .Some(single(query_cursor(mut vm,h,move sql,c)?)) }
             let params = vm.sql_args(c)?
-            let table = run_sql(mut vm, h, sql, params, query)?
-            if query { return .Some(single(vm.sql_cursor(table)?)) }
+            let _ = run_sql(mut vm,h,sql,params,false)?
         }
         "compileStatement(Ljava/lang/String;)Landroid/database/sqlite/SQLiteStatement;" => {
             let sql = vm.get(b)?.text.clone()

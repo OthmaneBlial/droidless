@@ -22,6 +22,8 @@ Look for `Result 7:-1:at finish:image/png`. Replace the second click with `--bac
 - [Adapters](../runtime/src/adapters.blood) bind cells, listen for data changes and obtain guest item IDs. Materialization is bounded at 2,048 cells. The [grid fixture](../examples/grids/) checks a 64-bit ID, rebinding, image counts and collection of old cells.
 - [Bitmap handling](../runtime/src/bitmaps.blood) reads dimensions and retains original compressed bytes for platform decoding. [SwpieView](storage.md#selected-pictures) exercises JPEG, PNG and WebP files from an explicit grant.
 
+[ListActivity](../runtime/src/list_activity.blood) uses the system list and empty IDs. A [CursorAdapter](../runtime/src/cursor_adapter.blood) maps the SQLite result to views and returns the original 64-bit row ID. A requery uses the saved bindings and notifies the adapter. Single and multiple choice lists expose checked state through the same tree as checkboxes. Form errors appear on the corresponding field in both hosts.
+
 ## Actions and callbacks
 
 [Events](../runtime/src/events.blood) validate targets, call the guest, process due work and activity changes, update layout and collect unreachable objects. Hosts draw the new snapshot. Headless output uses Android visibility codes 0, 4 and 8 for visible, invisible and gone. Inactive or covered controls cannot be addressed as active handles.
@@ -41,6 +43,6 @@ Indices start at zero. Use `--trace-framework` to inspect calls and `--trace-byt
 
 ## State and time
 
-[Files and SQLite](storage.md) support persistence in the Notepad scenario. [Scheduling](threading.md) drives callbacks and animations. The guest clipboard is local to the session. A guest `System.exit` stops that session and carries its status back to the host.
+[Files and SQLite](storage.md) support persistence in the Notepad scenario. Named database connections share committed package files, including in an ephemeral session. A transaction fails on commit if another connection changed its file. The [civil clock](../runtime/src/calendar.blood) uses UTC and a subset of Gregorian fields. Currency selection currently covers USD and GBP. [Scheduling](threading.md) drives callbacks and animations. The guest clipboard is local to the session. A guest `System.exit` stops that session and carries its status back to the host.
 
 The [fixture and public checks](verification.md) are the compatibility contract. See also [collections](collections.md), [reflection](reflection.md) and [current blockers](../compatibility/README.md).

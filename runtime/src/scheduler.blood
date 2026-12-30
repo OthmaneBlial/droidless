@@ -85,12 +85,20 @@ fn next_wake(vm: Vm) -> i64 {
 
 fn run_job(apk: Apk, mut vm: Vm, mut job: Job) needs { Platform } fails { Error } {
     let thread = job.thread
+    let service = job.task != 0 && vm.get(job.task)?.ty == SERVICE_JOB
     if !job.frames.is_empty() {
         vm.frames = std.mem.replace(mut job.frames, [])
         if job.wait.reason == "sleep" || job.wait.reason == "join" || job.wait.reason == "loop" {
             vm.set(thread, "woke", 1)?
         }
         let _ = execute(apk, mut vm, 0)?
+    } else if service {
+        if thread == vm.main_thread { service_dispatch(apk,mut vm,job.task)? }
+        else if vm.field(thread,"alive")? != 0 {
+            let h = vm.field(job.task,"instance")?
+            let intent = vm.field(job.task,"intent")?
+            let _ = lifecycle(apk,mut vm,"onHandleIntent(Landroid/content/Intent;)V",[h,intent])?
+        }
     } else if job.task != 0 {
         let _ = call(apk, mut vm, "", "run()V", [job.task])?
     } else if job.message != 0 {
@@ -99,6 +107,7 @@ fn run_job(apk: Apk, mut vm: Vm, mut job: Job) needs { Platform } fails { Error 
     } else {
         let _ = call(apk, mut vm, "", "run()V", [thread])?
     }
+    if service && thread != vm.main_thread { handler_done(mut vm,job.task)? }
     if job.message != 0 { vm.set(job.message, "queued", 0)? }
     else if job.task == 0 { vm.set(thread, "alive", 0)? }
 }

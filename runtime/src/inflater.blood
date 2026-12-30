@@ -170,7 +170,9 @@ fn perform_click(apk: Apk, mut vm: Vm, h: u64) -> bool needs { Platform } fails 
     let i = vm.view_id(h)?
     if !vm.views[i].enabled || vm.views[i].visible != 0 { return false }
     let cell = vm.field(h, "cell")?
-    if cell != 0 && vm.field(cell, "itemClick")? != 0 { return click_cell(apk, mut vm, cell, h)? }
+    if cell != 0 && (vm.field(cell, "itemClick")? != 0 || vm.field(cell, "choiceMode")? != 0) { return click_cell(apk, mut vm, cell, h)? }
+    let toggle = !vm.views[i].check_role.is_empty() && vm.views[i].kind != "CheckedTextView" && vm.field(h,"clickable")? != 0
+    if toggle { let _ = call(apk,mut vm,"","toggle()V",[h])? }
     let listener = vm.views[i].listener
     let name = vm.views[i].xml_click.clone()
     if listener != 0 {
@@ -182,7 +184,7 @@ fn perform_click(apk: Apk, mut vm: Vm, h: u64) -> bool needs { Platform } fails 
         let _ = call(apk, mut vm, "", "$name(Landroid/view/View;)V", [activity, h])?
         return true
     }
-    false
+    toggle
 }
 
 fn click_text(apk: Apk, mut vm: Vm, text: str) needs { Platform } fails { Error } {
@@ -215,5 +217,9 @@ fn set_input(apk: Apk, mut vm: Vm, h: u64, text: str) needs { Platform } fails {
     if !vm.views[i].editable || !vm.views[i].enabled { fail problem("View is not editable") }
     if text.len() > MIB { fail problem("input exceeds 1 MiB") }
     change_focus(apk,mut vm,h)?
+    if vm.field(h,"errorText")? != 0 && vm.views[i].text != text {
+        vm.set(h,"errorText",0)?
+        vm.views[i].error_text = ""
+    }
     change_text(apk, mut vm, h, text)?
 }

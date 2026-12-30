@@ -1,0 +1,119 @@
+namespace droidless
+
+const CALENDAR: str = "Ljava/util/Calendar;"
+const GREGORIAN: str = "Ljava/util/GregorianCalendar;"
+const DATE_FORMAT: str = "Ljava/text/DateFormat;"
+
+// Both hosts expose the same guest clock in UTC. Blood's civil clock spans 1677–2262.
+fn civil(ms: i64) -> std.time.DateTime fails { Error } {
+    if ms < -9223372036854 || ms > 9223372036854 { fail thrown("IllegalArgumentException","calendar timestamp outside range") }
+    std.time.utc(std.time.Timestamp { ns:ms*1000000 })
+}
+
+fn civil_ms(year: i32, month: i32, day: i32) -> i64 fails { Error } {
+    if year < 1677 || year > 2262 || month < 0 || month > 11 || day < 1 || day > 31 {
+        fail thrown("IllegalArgumentException","calendar date outside range")
+    }
+    let m = (month+1).to_u8()
+    let d = day.to_u8()
+    if m < 1 || m > 12 || d < 1 || d > 31 { fail problem("invalid civil date") }
+    let date = std.time.date(year,m,d) ?? fail thrown("IllegalArgumentException","invalid calendar date")
+    std.time.days_from_civil(date)*86400000
+}
+
+fn calendar_field(t: std.time.DateTime, field: u64) -> i32 fails { Error } {
+    match field {
+        1 => t.date.year
+        2 => t.date.month.to_i32()-1
+        5 => t.date.day.to_i32()
+        6 => (std.time.days_from_civil(t.date) - std.time.days_from_civil(std.time.Date { year:t.date.year,month:1,day:1 })+1).to_i32()
+        7 => ((std.time.days_from_civil(t.date)+700004)%7+1).to_i32()
+        9 => t.time.hour.to_i32()/12
+        10 => t.time.hour.to_i32()%12
+        11 => t.time.hour.to_i32()
+        12 => t.time.minute.to_i32()
+        13 => t.time.second.to_i32()
+        14 => t.time.nano.to_i32()/1000000
+        15 | 16 => 0
+        _ => fail problem("unsupported Calendar field $field")
+    }
+}
+
+fn display_date(t: std.time.DateTime, style: u64) -> str fails { Error } {
+    let day = t.date.day.to_i32()
+    let year = t.date.year
+    match style {
+        0 => "${std.time.weekday_long(std.time.weekday(t.date))}, ${std.time.month_long(t.date.month)} $day, $year"
+        1 => "${std.time.month_long(t.date.month)} $day, $year"
+        2 => "${std.time.month_short(t.date.month)} $day, $year"
+        3 => "${t.date.month.to_i32()}/$day/${std.time.format_civil(t,"%y")}"
+        _ => fail thrown("IllegalArgumentException","invalid DateFormat style")
+    }
+}
+
+fn calendar_api(mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let a = reg(args,0) ?? 0
+    let b = reg(args,1) ?? 0
+    if ty == DATE_FORMAT {
+        if sig == "getDateInstance(I)Ljava/text/DateFormat;" || sig == "getDateInstance()Ljava/text/DateFormat;" {
+            let formatter = vm.alloc(ty)?
+            vm.set(formatter,"style",if args.is_empty() { 2u64 } else { a })?
+            return .Some(single(formatter))
+        }
+        if sig == "format(Ljava/util/Date;)Ljava/lang/String;" {
+            let t = civil(vm.field(b,"time")?.to_i64())?
+            let text = display_date(t,vm.field(a,"style")?)?
+            return vm_reply(mut vm,move text)?
+        }
+        return .None
+    }
+    if sig == "getInstance()Ljava/util/Calendar;" {
+        let c = vm.alloc(GREGORIAN)?
+        let now = vm.epoch + vm.now
+        vm.set(c,"time",now)?
+        return .Some(single(c))
+    }
+    let old = vm.field(a,"time")?.to_i64()
+    let ms = match sig {
+        "<init>()V" => (vm.epoch+vm.now).to_i64()
+        "get(I)I" => return .Some(integer(calendar_field(civil(old)?,b)?))
+        "getTime()Ljava/util/Date;" => {
+            let date = vm.alloc(DATE)?
+            vm.set(date,"time",old.to_u64())?
+            return .Some(single(date))
+        }
+        "getTimeInMillis()J" => return .Some(wide(old.to_u64()))
+        "setTimeInMillis(J)V" => pair(args,1)?.to_i64()
+        "setTime(Ljava/util/Date;)V" => vm.field(b,"time")?.to_i64()
+        "<init>(III)V" | "set(III)V" => {
+            let start = civil_ms(b.to_i32(),reg(args,2)?.to_i32(),reg(args,3)?.to_i32())?
+            if sig == "set(III)V" { start+(old%86400000+86400000)%86400000 } else { start }
+        }
+        "add(II)V" => {
+            let amount = reg(args,2)?.to_i32().to_i64()
+            let step = match b {
+                5 | 6 | 7 => 86400000i64
+                10 | 11 => 3600000i64
+                12 => 60000i64
+                13 => 1000i64
+                14 => 1i64
+                _ => fail problem("unsupported Calendar.add field $b")
+            }
+            old+amount*step
+        }
+        _ => return .None
+    }
+    let _ = civil(ms)?
+    vm.set(a,"time",ms.to_u64())?
+    .Some(ResultWord {})
+}
+
+test "Calendar uses zero-based months, Sunday as one, UTC and leap days" {
+    let t = civil(civil_ms(2024,1,29)?)?
+    assert calendar_field(t,2)? == 1 && calendar_field(t,6)? == 60
+    assert display_date(t,0)? == "Thursday, February 29, 2024"
+    assert calendar_field(civil(0)?,7)? == 5
+    assert calendar_field(civil(-1)?,14)? == 999
+    assert (try civil_ms(2025,1,29)).is_err()
+    assert (try civil(std.i64.MAX)).is_err()
+}

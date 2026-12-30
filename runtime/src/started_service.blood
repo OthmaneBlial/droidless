@@ -1,0 +1,157 @@
+namespace droidless
+
+const SERVICE: str = "Landroid/app/Service;"
+const INTENT_SERVICE: str = "Landroid/app/IntentService;"
+const SERVICE_JOB: str = "Ldroidless/runtime/ServiceJob;"
+
+fn service_target(apk: Apk, vm: Vm, intent: u64) -> str fails { Error } {
+    let component = vm.field(intent,"component")?
+    if component == 0 { fail problem("unsupported implicit service intent") }
+    let name = vm.text(component)?
+    let ty = descriptor(name)
+    if vm.text(vm.field(component,"package")?)? != apk.manifest.package || !apk.manifest.services.contains(name) ||
+        !apk.classes.contains(ty) || !apk.is_a(ty,SERVICE) { fail problem("unsupported or undeclared Service $name") }
+    ty
+}
+
+fn service_request(apk: Apk, mut vm: Vm, intent: u64, start: bool) -> ResultWord needs { Platform } fails { Error } {
+    let ty = service_target(apk,vm,intent)?
+    let registry = shared_object(mut vm,SERVICE)?
+    let active = vm.field(registry,ty)? != 0 || vm.field(registry,"queued:$ty")? != 0
+    if !start && !active { return truth(false) }
+    let task = vm.alloc(SERVICE_JOB)?
+    if start {
+        let copy = transfer_intent(apk,mut vm,intent)?
+        vm.set(task,"intent",copy)?
+    }
+    vm.set(registry,"queued:$ty",if start { 1u64 } else { 0u64 })?
+    vm.set_text(task,move ty)?
+    enqueue(mut vm, Job { thread:vm.main_thread, task, due:vm.now })?
+    if start { single(vm.field(intent,"component")?) } else { truth(true) }
+}
+
+fn destroy_service(apk: Apk, mut vm: Vm, service: u64) needs { Platform } fails { Error } {
+    let registry = shared_object(mut vm,SERVICE)?
+    let ty = vm.get(service)?.ty.clone()
+    if vm.field(registry,ty)? != service { return }
+    vm.set(registry,ty,0)?
+    let worker = vm.field(service,"worker")?
+    if worker != 0 { vm.set(worker,"alive",0)? }
+    let _ = lifecycle(apk,mut vm,"onDestroy()V",[service])?
+}
+
+fn service_dispatch(apk: Apk, mut vm: Vm, task: u64) needs { Platform } fails { Error } {
+    let intent = vm.field(task,"intent")?
+    let h = vm.field(task,"instance")?
+    if h != 0 {
+        if vm.field(h,"startId")? == vm.field(task,"id")? { destroy_service(apk,mut vm,h)? }
+        return
+    }
+    let ty = vm.text(task)?
+    let registry = shared_object(mut vm,SERVICE)?
+    let service = vm.field(registry,ty)?
+    vm.set(registry,"queued:$ty",0)?
+    if intent == 0 {
+        if service != 0 { destroy_service(apk,mut vm,service)? }
+        return
+    }
+    if service == 0 {
+        init_class(apk,mut vm,ty)?
+        service = vm.alloc(ty)?
+        let _ = call(apk,mut vm,ty,"<init>()V",[service])?
+        vm.set(registry,ty,service)?
+        let _ = lifecycle(apk,mut vm,"onCreate()V",[service])?
+    }
+    let id = vm.field(service,"startId")? + 1
+    vm.set(service,"startId",id)?
+    let _ = lifecycle(apk,mut vm,"onStartCommand(Landroid/content/Intent;II)I",[service,intent,0,id])?
+}
+
+// Only the head of an IntentService queue is runnable. A suspended handler
+// retains its slot until the DEX frame finishes, including across host polls.
+fn queue_handler(mut vm: Vm, h: u64, intent: u64, id: u64) fails { Error } {
+    let worker = vm.field(h,"worker")?
+    if worker == 0 { fail problem("IntentService has no worker") }
+    let task = vm.alloc(SERVICE_JOB)?
+    vm.set(task,"instance",h)?
+    vm.set(task,"id",id)?
+    vm.set(task,"intent",intent)?
+    vm.subscribe(h,task,true)?
+    if vm.get(h)?.items.len() == 1 { enqueue(mut vm,Job { thread:worker, task, due:vm.now })? }
+}
+
+fn handler_done(mut vm: Vm, task: u64) fails { Error } {
+    let h = vm.field(task,"instance")?
+    vm.subscribe(h,task,false)?
+    let worker = vm.field(h,"worker")?
+    if vm.field(worker,"alive")? == 0 { return }
+    enqueue(mut vm,Job { thread:vm.main_thread, task, due:vm.now })?
+    let next = vm.get(h)?.items.get(0) ?? 0
+    if next != 0 { enqueue(mut vm,Job { thread:worker, task:next, due:vm.now })? }
+}
+
+fn service_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    match sig {
+        "<init>()V" | "onDestroy()V" => {}
+        "<init>(Ljava/lang/String;)V" => vm.set(h,"name",b)?
+        "getApplication()Landroid/app/Application;" => return .Some(single(vm.application))
+        "onCreate()V" => {
+            if owner == INTENT_SERVICE {
+                let t = vm.child(h,"worker",THREAD)?
+                let name = vm.field(h,"name")?
+                vm.set(t,"started",1)?
+                vm.set(t,"alive",1)?
+                vm.set(t,"name",name)?
+                let looper = vm.child(t,"looper",LOOPER)?
+                vm.set(looper,"thread",t)?
+            }
+        }
+        "onStartCommand(Landroid/content/Intent;II)I" => {
+            let _ = call(apk,mut vm,"","onStart(Landroid/content/Intent;I)V",[h,b,reg(args,3)?])?
+            return .Some(single(if owner == INTENT_SERVICE { 2u64 } else { 1u64 }))
+        }
+        "onStart(Landroid/content/Intent;I)V" => {
+            if owner == INTENT_SERVICE { queue_handler(mut vm,h,b,reg(args,2)?)? }
+        }
+        "stopSelf()V" | "stopSelf(I)V" | "stopSelfResult(I)Z" => {
+            let id = vm.field(h,"startId")?
+            let stop = sig == "stopSelf()V" || id == b
+            if stop {
+                let task = vm.alloc(SERVICE_JOB)?
+                vm.set(task,"instance",h)?
+                vm.set(task,"id",id)?
+                enqueue(mut vm,Job { thread:vm.main_thread, task, due:vm.now })?
+            }
+            if sig.ends_with("Z") { return .Some(truth(stop)) }
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+test "two service starts copy extras and serialize sleeping handlers before a single main-thread destruction" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/scheduling.apk")?)?
+        let vm = Vm {}
+        launch(apk,mut vm)?
+        let ty = "Lorg/droidless/scheduling/SerialService;"
+        let host = vm.foreground()?
+        let _ = call(apk,mut vm,ty,"send(Landroid/content/Context;)V",[host])?
+        pump(apk,mut vm)?
+        for expected in ["+A","+A.B","+A.B.-"] {
+            vm.collect()
+            let log = call(apk,mut vm,ty,"report()Ljava/lang/String;",[])?.bits
+            assert vm.text(log)? == expected
+            vm.now += 5
+            pump(apk,mut vm)?
+        }
+        assert vm.jobs.is_empty()
+        let foreign = vm.component_name("org.other","org.droidless.scheduling.SerialService")?
+        let intent = vm.alloc(INTENT)?
+        vm.set(intent,"component",foreign)?
+        assert (try service_request(apk,mut vm,intent,true)).is_err()
+        assert vm.jobs.is_empty()
+    }
+}

@@ -19,6 +19,7 @@ static void drawNode(Surface *s, NSDictionary *node, size_t parentTarget, double
     NativeView view = {
         .handle = [node[@"handle"] unsignedLongLongValue],
         .kind = [node[@"control"] unsignedIntValue],
+        .checkRole = v[@"check_role"], .checked = [v[@"checked"] boolValue],
         .enabled = [v[@"enabled"] boolValue], .editable = [v[@"editable"] boolValue],
         .foreground = [node[@"foreground"] unsignedIntValue],
         .background = [v[@"background"] unsignedIntValue],
@@ -31,7 +32,7 @@ static void drawNode(Surface *s, NSDictionary *node, size_t parentTarget, double
         .width = [r[@"width"] floatValue], .height = [r[@"height"] floatValue],
         .font_family = [v[@"font_family"] unsignedIntValue], .font_style = [v[@"font_style"] unsignedIntValue],
         .text_size = [v[@"text_size"] floatValue], .alpha = alpha * [v[@"alpha"] floatValue],
-        .text = [v[@"text"] UTF8String],
+        .text = [v[@"text"] UTF8String], .error_text = [v[@"error_text"] UTF8String],
         .description = description.length ? description.UTF8String : NULL,
         .click_target = [node[@"target"] unsignedLongLongValue] ?: parentTarget,
     };
