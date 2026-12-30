@@ -1,0 +1,120 @@
+namespace droidless
+
+struct Document {
+    name: str
+    mime: str
+    bytes: Vec<u8>
+}
+
+// A grant is a bounded, read-only snapshot. No URI from the guest reaches
+// the host filesystem. A second grant invalidates IDs from the first one.
+fn read_documents(token: u32) -> Vec<Document> needs { Platform } fails { Error } {
+    let empty: Vec<u8> = []
+    let n = Platform.io(token, 6, b"list", b"", mut empty)
+    if n < 2 || n > 1024*1024 { fail problem("cannot list selected folder") }
+    let raw = Vec.filled<u8>(n.to_u64(), 0)
+    if Platform.io(token, 6, b"list", b"", mut raw) != n { fail problem("folder changed during selection") }
+    let names = std.json.decode_bytes<Vec<str>>(raw) ?? fail problem("invalid directory listing")
+    if names.len() > 256 { fail problem("select a folder with at most 256 files") }
+    let total = 0u64
+    let files: Vec<Document> = []
+    let seen = Set.new<str>()
+    for name in names {
+        if name.is_empty() || name.len() > 1024 || name.starts_with(".") || name.contains("/") ||
+            name.contains("\u{0}") || seen.contains(name) { fail problem("invalid document name") }
+        seen.insert(name.clone())
+        let size = Platform.io(token, 7, name, b"", mut empty)
+        if size < 0 { fail problem("cannot read the selected document") }
+        total += size.to_u64()
+        if total > 64*MIB || size.to_u64() > 16*MIB { fail problem("folder limit 64 MiB total, 16 MiB per file") }
+        let bytes = Vec.filled<u8>(size.to_u64(), 0)
+        if Platform.io(token, 7, name, b"", mut bytes) != size { fail problem("document changed during selection") }
+        let mime = (image_info(bytes) ?? ImageInfo { width: 0, height: 0, mime: "application/octet-stream" }).mime.clone()
+        files.push(Document { name: name.clone(), mime: move mime, bytes: move bytes })
+    }
+    files
+}
+
+fn complete_picker(apk: Apk, mut vm: Vm, token: u32) needs { Platform } fails { Error } {
+    let h = vm.picker
+    if h == 0 || vm.foreground()? != h { fail problem("no folder request pending") }
+    let request = vm.field(h, "folderRequest")?
+    let data = 0u64
+    if token != 0 {
+        vm.documents = read_documents(token)?
+        vm.grant += 1
+        data = vm.alloc(INTENT)?
+        let uri = vm.uri("${TREE_PREFIX}folder${vm.grant}")?
+        vm.set(data, "data", uri)?
+        vm.set(data, "flags", 1)?
+    }
+    vm.picker = 0
+    let _ = call(apk, mut vm, "", "onActivityResult(IILandroid/content/Intent;)V",
+        [h,request,if data == 0 { 0u64 } else { NONE },data])?
+}
+
+fn document_row(columns: [str], root: str, file: Document) -> Vec<bsqlite.OwnedVal> fails { Error } {
+    let row: Vec<bsqlite.OwnedVal> = []
+    for col in columns {
+        match col {
+            "document_id" => row.push(.Text(std.bytes.of_str("$root/${file.name}")))
+            "mime_type" => row.push(.Text(std.bytes.of_str(file.mime)))
+            "_display_name" => row.push(.Text(std.bytes.of_str(file.name)))
+            "_size" => row.push(.Int(file.bytes.len().to_i64()))
+            "flags" => row.push(.Int(0))
+            _ => fail problem("unsupported document column $col")
+        }
+    }
+    row
+}
+
+fn document_target(vm: Vm, uri: u64, stream: bool = false) -> u64 fails { Error } {
+    let text = vm.get(uri)?.text
+    let denied = thrown("SecurityException", "no document grant")
+    if vm.grant == 0 || !text.starts_with(TREE_PREFIX) || text.contains("?") || text.contains("#") { fail denied }
+    let p = uri_parts(text)?
+    let root = "folder${vm.grant}"
+    if p.path.len() < 4 || p.path[0] != "tree" || p.path[1] != root || p.path[2] != "document" { fail denied }
+    if p.path.len() == 5 && p.path[3] == root && p.path[4] == "children" { return NONE }
+    // ContentResolver opens the file ID even if the caller used a children URI.
+    if p.path.len() == 4 || (stream && p.path.len() == 5 && p.path[4] == "children") {
+        for n in 0..vm.documents.len() {
+            if p.path[3] == "$root/${vm.documents[n].name}" { return n }
+        }
+    }
+    fail denied
+}
+
+fn resolver_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let _ = vm.id(reg(args, 0)?)?
+    match sig {
+        "query(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;" => {
+            if reg(args, 3)? != 0 || reg(args, 4)? != 0 || reg(args, 5)? != 0 {
+                fail problem("unsupported document selection or sort order")
+            }
+            let target = document_target(vm, reg(args, 1)?)?
+            let projection = reg(args, 2)?
+            let table = SqlResult {}
+            if projection == 0 {
+                table.columns = ["document_id","mime_type","_display_name","_size","flags"]
+            } else {
+                let array = vm.get(projection)?
+                if array.ty != "[Ljava/lang/String;" || array.items.len() > 64 { fail problem("invalid projection") }
+                for col in array.items { table.columns.push(vm.get(col)?.text.clone()) }
+            }
+            let root = "folder${vm.grant}"
+            for n in 0..vm.documents.len() {
+                if target != NONE && target != n { continue }
+                table.rows.push(document_row(table.columns, root, vm.documents[n])?)
+            }
+            .Some(single(vm.sql_cursor(table)?))
+        }
+        "openInputStream(Landroid/net/Uri;)Ljava/io/InputStream;" => {
+            let at = document_target(vm, reg(args, 1)?, true)?
+            if at == NONE { fail Error { exception: "Ljava/io/FileNotFoundException;", message: "cannot read a directory" } }
+            let bytes = vm.documents[at].bytes.clone()
+            .Some(single(vm.source_stream(move bytes)?))
+        }
+        _ => .None
+    }
+}

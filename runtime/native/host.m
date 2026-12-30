@@ -1,12 +1,14 @@
 // The same frame and event protocol is used in the browser.
 #import "macos.m"
 
+extern uint32_t droidless_directory(const uint8_t *, size_t);
+extern void droidless_release_root(uint32_t);
 extern bool droidless_time(uint64_t, uint64_t);
 extern uint32_t droidless_event(uint64_t, const uint8_t *, size_t, uint64_t, const uint8_t *, size_t);
 extern uint32_t droidless_image(uint64_t, uint64_t, uint8_t *, size_t);
 extern uint32_t droidless_read(uint64_t, uint8_t *, size_t);
 
-typedef struct { uint64_t session; void *window; int status; double origin, wake; } Surface;
+typedef struct { uint64_t session; void *window; int status; bool picker; double origin, wake; } Surface;
 
 static void drawNode(Surface *s, NSDictionary *node, size_t parentTarget) {
     NSDictionary *v = node[@"view"], *r = node[@"rect"];
@@ -58,13 +60,14 @@ static int refresh(Surface *s) {
         return 0;
     }
     if ([frame[@"trace"] length]) fputs([frame[@"trace"] UTF8String], stderr);
-    if (frame[@"tree"] == NSNull.null) return 0;
+    s->picker = [frame[@"picker"] boolValue];
+    if (frame[@"tree"] == NSNull.null && !s->picker) return 0;
     if (!s->origin) s->origin = NSProcessInfo.processInfo.systemUptime - [frame[@"now"] doubleValue] / 1000;
     s->wake = [frame[@"wake"] longLongValue] < 0 ? 0 :
         s->origin + ([frame[@"now"] doubleValue] + [frame[@"wake"] doubleValue]) / 1000;
     NSString *title = [frame[@"label"] stringByAppendingString:@" — DROIDLESS"];
     dl_begin(s->window, title.UTF8String, 0, 0);
-    drawNode(s, frame[@"tree"], 0);
+    if (frame[@"tree"] != NSNull.null) drawNode(s, frame[@"tree"], 0);
     dl_end(s->window);
     return 1;
 }
@@ -79,6 +82,22 @@ static int receive(void *context, uint32_t kind, size_t handle, const char *text
         case 5: op = "--back"; break;
         case 10: op = "focus"; break;
         case 6:
+            if (s->picker) {
+                s->picker = false;
+                char *path = NULL;
+                int result = dl_choose_directory(s->window, &path);
+                uint32_t token = path ? droidless_directory((const uint8_t *)path, strlen(path)) : 0;
+                dl_free_path(path);
+                if (result < 0 || (result > 0 && !token)) {
+                    fprintf(stderr, "DROIDLESS: cannot open selected folder\n");
+                    s->status = 1;
+                    return 0;
+                }
+                const char *action = token ? "--documents" : "--cancel-documents";
+                droidless_event(s->session, (const uint8_t *)action, strlen(action), token, NULL, 0);
+                droidless_release_root(token);
+                return refresh(s) ? 2 : 0;
+            }
             if (!s->wake || NSProcessInfo.processInfo.systemUptime < s->wake) return 1;
             op = "tick"; break;
         case 8: return 1;

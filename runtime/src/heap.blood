@@ -24,6 +24,9 @@ struct Frame {
 }
 
 struct Vm {
+    picker: u64 = 0
+    grant: u64 = 0
+    documents: Vec<Document> = []
     image_bytes: u64 = 0
     typed: Map<u64, Vec<Resolved>> = Map.new<u64, Vec<Resolved>>()
     parsers: Map<u64, Parser> = Map.new<u64, Parser>()

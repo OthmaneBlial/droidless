@@ -139,7 +139,9 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     if owner == PARCEL || owner == BUNDLE || owner == URI {
         if parcel_api(apk, mut vm, owner, sig, args)? is .Some(v) { return .Some(v) }
     }
-    if owner == INTENT || owner == BUNDLE || owner == "Landroid/os/BaseBundle;" || owner == URI || owner == COMPONENT {
+    if owner == RESOLVER { return resolver_api(mut vm, sig, args)? }
+    if owner == URI || owner == DOCUMENTS { return uri_api(apk, mut vm, owner, sig, args)? }
+    if owner == INTENT || owner == BUNDLE || owner == "Landroid/os/BaseBundle;" || owner == COMPONENT {
         return intent_api(apk, mut vm, owner, sig, args)?
     }
     if owner == "Landroid/app/Activity;" {
@@ -163,6 +165,7 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
         if sig == "getDrawable(I)Landroid/graphics/drawable/Drawable;" { return resource_api(apk, mut vm, sig, args)? }
         if file_context(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }
         match sig {
+            "getContentResolver()Landroid/content/ContentResolver;" => return .Some(single(shared_object(mut vm, RESOLVER)?))
             "getPackageManager()Landroid/content/pm/PackageManager;" => return .Some(single(shared_object(mut vm, PACKAGES)?))
             "getApplicationInfo()Landroid/content/pm/ApplicationInfo;" => return .Some(single(app_info(apk, mut vm)?))
             "getSystemService(Ljava/lang/String;)Ljava/lang/Object;" => {

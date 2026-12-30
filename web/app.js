@@ -29,7 +29,8 @@ function stop(message, error = false) {
   for (const url of images.values()) URL.revokeObjectURL(url);
   images.clear();
   document.body.classList.remove('loaded');
-  $('running').hidden = $('device').hidden = true;
+  $('running').hidden = $('device').hidden = $('picker').hidden = true;
+  $('viewport').hidden = false;
   $('help').hidden = $('empty').hidden = false;
   $('trace').textContent = $('time').textContent = '';
   $('status').classList.toggle('error', error);
@@ -124,7 +125,7 @@ function draw(node, active, inherited = 0) {
 function show({frame, timing, error, images: added, activeImages}) {
   clearTimeout(watchdog);
   if (error) return stop(apk.name + ' · ' + error, true);
-  if (!frame.tree) return stop('The app closed. Choose a file to start again.');
+  if (!frame.tree && !frame.picker) return stop('The app closed. Choose a file to start again.');
   clearTimeout(clock);
   if (--pending) arm();
   else if (frame.wake >= 0) clock = setTimeout(() => send('tick'), Math.min(frame.wake, 2147483647));
@@ -144,7 +145,14 @@ function show({frame, timing, error, images: added, activeImages}) {
     if (!ids.has(id)) { URL.revokeObjectURL(url); images.delete(id); }
   }
   for (const [id, blob] of added) images.set(id, URL.createObjectURL(blob));
-  draw(frame.tree, active);
+  $('picker').hidden = !frame.picker;
+  $('viewport').hidden = frame.picker;
+  if (frame.picker) {
+    $('select').focus({preventScroll: true});
+  } else {
+    fit();
+    draw(frame.tree, active);
+  }
   for (const [handle, el] of controls) {
     if (!active.has(handle)) { el.remove(); controls.delete(handle); }
   }
@@ -186,7 +194,14 @@ $('sample').onclick = async () => {
     open(new File([await response.blob()], 'counter.apk'));
   } catch { stop('Could not load the sample. Choose a local APK.', true); }
 };
-$('back').onclick = () => send('--back');
+$('select').onclick = () => $('folder').click();
+$('folder').onchange = e => {
+  const files = Array.from(e.target.files);
+  e.target.value = '';
+  if (files.length && !$('picker').hidden) send('--documents', 1, files);
+};
+$('cancel').onclick = () => send('--cancel-documents');
+$('back').onclick = () => send($('picker').hidden ? '--back' : '--cancel-documents');
 $('restart').onclick = () => open(apk);
 document.ondragover = event => { event.preventDefault(); $('stage').classList.add('over'); };
 document.ondragleave = () => $('stage').classList.remove('over');
@@ -197,7 +212,8 @@ document.ondrop = event => {
 };
 document.onkeydown = event => {
   if (!engine || !seq || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-  if (event.key === 'Escape') { event.preventDefault(); return send('--back'); }
+  if (event.key === 'Escape') { event.preventDefault(); return $('back').click(); }
+  if (!$('picker').hidden) return;
   if (event.target.matches('input, textarea, summary') || event.target.closest('button:not(#screen button)')) return;
   const label = ({Enter: '=', '*': 'x'})[event.key] || event.key;
   const button = [...screen.querySelectorAll('button:enabled')].find(el => el.textContent === label);

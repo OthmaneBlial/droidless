@@ -1,4 +1,4 @@
-// The only OS paths accepted from the CLI are the data root and APK.
+// Directory capabilities come from the CLI or a local NSOpenPanel.
 // Descendants are single components, always resolved from a directory FD.
 #import <Foundation/Foundation.h>
 #include <fcntl.h>
@@ -44,6 +44,13 @@ static bool identity(int fd, const uint8_t *pkg, size_t n) {
         read(file, marker, sizeof(marker)) == (ssize_t)n && !memcmp(pkg, marker, n);
     close(file);
     return ok;
+}
+
+uint32_t droidless_directory(const uint8_t *path, size_t n) {
+    if (!n || n >= PATH_MAX || memchr(path, 0, n)) return 0;
+    char name[PATH_MAX] = {0};
+    memcpy(name, path, n);
+    return (uint32_t)(open(name, O_DIRECTORY | O_RDONLY | O_CLOEXEC | O_NOFOLLOW) + 1);
 }
 
 uint32_t droidless_root(const uint8_t *dir, size_t len, const uint8_t *pkg, size_t n) {
@@ -114,7 +121,7 @@ static int kind(int parent, const char *name) {
 
 static int listDir(int parent, const char *name, uint8_t *out, size_t capacity) {
     @autoreleasepool {
-        int fd = directory(parent, name, false);
+        int fd = name ? directory(parent, name, false) : openat(parent, ".", O_DIRECTORY | O_RDONLY | O_CLOEXEC);
         if (fd < 0) return -1;
         DIR *dir = fdopendir(fd);
         if (!dir) { close(fd); return -1; }
@@ -123,6 +130,7 @@ static int listDir(int parent, const char *name, uint8_t *out, size_t capacity) 
         while ((entry = readdir(dir))) {
             const char *item = entry->d_name;
             if (!strcmp(item, ".") || !strcmp(item, "..") || !strncmp(item, ".dl-", 4) || kind(fd, item) <= 0) continue;
+            if (!name && (*item == '.' || kind(fd, item) != 1)) continue;
             NSString *str = [NSString stringWithUTF8String:item];
             if (str) [names addObject:str];
             if (names.count > 16384) { closedir(dir); return -1; }
@@ -144,6 +152,12 @@ int32_t droidless_io(uint32_t token, uint32_t op, const uint8_t *path, size_t n,
     char *name = copy, *slash;
     int fd = dup((int)token - 1);
     if (fd < 0) return -1;
+    if (op == 6 || op == 7) {
+        int result = op == 6 ? listDir(fd, NULL, out, capacity) :
+            (strchr(name, '/') ? -1 : readFile(fd, name, out, capacity));
+        close(fd);
+        return result;
+    }
     while ((slash = strchr(name, '/'))) {
         *slash = 0;
         int next = directory(fd, name, op == 2 || op == 3);

@@ -9,6 +9,15 @@ fn event(apk: Apk, mut vm: Vm, action: str, id: u64, text: str) needs { Platform
             if delta > 86400000 || vm.now > 0x7fffffffffffffff - delta { fail problem("clock interval out of bounds") }
             vm.now += delta
         }
+        "--documents" => complete_picker(apk, mut vm, id.to_u32())?
+        "--cancel-documents" => complete_picker(apk, mut vm, 0)?
+        "--click-first-image" => {
+            let image = 0u64
+            for h in vm.reachable()? {
+                if vm.view(h)?.image != 0 { image = h; break }
+            }
+            if image == 0 || !perform_click(apk, mut vm, image)? { fail problem("no clickable image") }
+        }
         "--click" => click_text(apk, mut vm, text)?
         "click" => {
             if !vm.reachable()?.contains(id) || !perform_click(apk, mut vm, id)? { fail problem("inactive View") }

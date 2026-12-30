@@ -1,0 +1,141 @@
+namespace droidless
+
+const DOCUMENTS: str = "Landroid/provider/DocumentsContract;"
+const RESOLVER: str = "Landroid/content/ContentResolver;"
+const TREE_PREFIX: str = "content://droidless.documents/tree/"
+
+struct UriParts {
+    scheme: str = ""
+    authority: str = ""
+    path: Vec<str> = []
+}
+
+fn uri_digit(ch: u8) -> u8 fails { Error } {
+    if ch >= 48 && ch <= 57 { return ch - 48 }
+    if ch >= 65 && ch <= 70 { return ch - 55 }
+    if ch >= 97 && ch <= 102 { return ch - 87 }
+    fail thrown("IllegalArgumentException", "invalid URI escape")
+}
+
+fn decode_segment(text: str) -> str fails { Error } {
+    let buf: Vec<u8> = []
+    let i = 0u64
+    while i < text.len() {
+        let c = text.byte(i)
+        if c == 37 {
+            if i+2 >= text.len() { fail thrown("IllegalArgumentException", "truncated URI escape") }
+            buf.push(16 * uri_digit(text.byte(i+1))? + uri_digit(text.byte(i+2))?)
+            i += 2
+        } else { buf.push(c) }
+        i += 1
+    }
+    utf8(buf) ?? fail thrown("IllegalArgumentException", "invalid UTF-8 in URI")
+}
+
+fn encode_segment(text: str) -> str {
+    let out = ""
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 ||
+            c == 95 || c == 45 || c == 33 || c == 46 || c == 126 || c >= 39 && c <= 42 {
+            out.push(text[i..i+1])
+        } else { out.push("%${std.text.ascii_upper_str(hex(c.to_u64(),2))}") }
+    }
+    out
+}
+
+fn uri_parts(text: str) -> UriParts fails { Error } {
+    if text.len() > 16384 { fail thrown("IllegalArgumentException", "URI length limit") }
+    let parts = UriParts {}
+    let start = 0u64
+    let end = text.len()
+    let scheme = true
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c == 63 || c == 35 { end = i; break }
+        if c == 47 { scheme = false }
+        if scheme && c == 58 {
+            parts.scheme = text[0..i].clone()
+            start = i+1
+            scheme = false
+        }
+    }
+    if start+2 <= end && text[start..start+2] == "//" {
+        start += 2
+        let a = start
+        while start < end && text.byte(start) != 47 { start += 1 }
+        parts.authority = text[a..start].clone()
+    } else if start != 0 && start < end && text.byte(start) != 47 { return parts }
+    for raw in text[start..end].clone().split("/") {
+        if raw.is_empty() { continue }
+        if parts.path.len() >= 256 { fail thrown("IllegalArgumentException", "URI path limit") }
+        parts.path.push(decode_segment(raw)?)
+    }
+    parts
+}
+
+fn Vm.uri(mut vm: Vm, move text: str) -> u64 fails { Error } {
+    if text.len() > 16384 { fail thrown("IllegalArgumentException", "URI length limit") }
+    let h = vm.alloc(URI)?
+    vm.set_text(h, move text)?
+    h
+}
+
+fn uri_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    if owner == URI {
+        match sig {
+            "parse(Ljava/lang/String;)Landroid/net/Uri;" => {
+                let text = vm.get(h)?.text.clone()
+                return .Some(single(vm.uri(move text)?))
+            }
+            "equals(Ljava/lang/Object;)Z" => return .Some(truth(b != 0 && vm.get(b)?.ty == URI && vm.text(b)? == vm.text(h)?))
+            "hashCode()I" => return .Some(integer(string_hash(vm.get(h)?.text)))
+            "toString()Ljava/lang/String;" => {
+                let text = vm.text(h)?
+                return vm_reply(mut vm, move text)?
+            }
+            _ => {}
+        }
+    }
+    let p = uri_parts(vm.get(h)?.text)?
+    if owner == URI {
+        match sig {
+            "getAuthority()Ljava/lang/String;" => return .Some(single(if p.authority.is_empty() { 0u64 } else { vm.string(p.authority.clone())? }))
+            "getScheme()Ljava/lang/String;" => return .Some(single(if p.scheme.is_empty() { 0u64 } else { vm.string(p.scheme.clone())? }))
+            "getPathSegments()Ljava/util/List;" => {
+                let list = vm.alloc("Ljava/util/ArrayList;")?
+                let i = vm.id(list)?
+                for part in p.path {
+                    let s = vm.string(part.clone())?
+                    vm.heap[i].items.push(s)
+                }
+                return collections(apk, mut vm, "Ljava/util/Collections;", "unmodifiableList(Ljava/util/List;)Ljava/util/List;", [list])?
+            }
+            "getLastPathSegment()Ljava/lang/String;" => return .Some(single(if p.path.is_empty() { 0u64 } else { vm.string(p.path[p.path.len()-1].clone())? }))
+            _ => return .None
+        }
+    }
+    if sig == "getDocumentId(Landroid/net/Uri;)Ljava/lang/String;" && p.path.len() >= 2 && p.path[0] == "document" {
+        return .Some(single(vm.string(p.path[1].clone())?))
+    }
+    if p.path.len() < 2 || p.path[0] != "tree" { fail thrown("IllegalArgumentException", "not a tree URI") }
+    match sig {
+        "getTreeDocumentId(Landroid/net/Uri;)Ljava/lang/String;" => .Some(single(vm.string(p.path[1].clone())?))
+        "getDocumentId(Landroid/net/Uri;)Ljava/lang/String;" => {
+            if p.path.len() < 4 || p.path[2] != "document" { fail thrown("IllegalArgumentException", "not a document URI") }
+            .Some(single(vm.string(p.path[3].clone())?))
+        }
+        "buildChildDocumentsUriUsingTree(Landroid/net/Uri;Ljava/lang/String;)Landroid/net/Uri;" |
+        "buildDocumentUriUsingTree(Landroid/net/Uri;Ljava/lang/String;)Landroid/net/Uri;" => {
+            if p.authority.is_empty() { fail thrown("IllegalArgumentException", "no document authority") }
+            let doc = vm.get(b)?.text
+            if doc.len() > 16384 { fail thrown("IllegalArgumentException", "document ID limit") }
+            let suffix = if sig.starts_with("buildChild") { "/children" } else { "" }
+            let text = "content://${p.authority}/tree/${encode_segment(p.path[1])}/document/${encode_segment(doc)}$suffix"
+            .Some(single(vm.uri(move text)?))
+        }
+        _ => .None
+    }
+}

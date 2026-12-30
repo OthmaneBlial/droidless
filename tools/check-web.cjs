@@ -17,6 +17,12 @@ async function choose(page, file) {
   await (await chooser).setFiles(file);
 }
 
+async function selectFolder(page) {
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('#select').click();
+  await (await chooser).setFiles(resolve(__dirname, '../examples/images/assets'));
+}
+
 async function check(browser) {
   const errors = [];
   const times = [];
@@ -106,6 +112,18 @@ async function check(browser) {
       await page.getByText('4 photos · refreshed from adapter', {exact: true}).waitFor();
       assert.equal(await page.locator('#screen img').count(), 4);
       console.log('PASS grid image selection, long ID and adapter refresh');
+      await choose(page, resolve(__dirname, '../fixtures/generated/documents.apk'));
+      await page.getByText('Pick image folder', {exact: true}).click();
+      await page.locator('#cancel').click();
+      await page.getByText('Folder selection cancelled', {exact: true}).waitFor();
+      await page.getByText('Pick image folder', {exact: true}).click();
+      await selectFolder(page);
+      await page.getByText('3 images · document streams', {exact: true}).waitFor();
+      assert.deepEqual(await page.locator('#screen img').evaluateAll(async list => {
+        await Promise.all(list.map(el => el.decode()));
+        return list.map(el => el.alt);
+      }), ['sample.jpg', 'sample.png', 'sample.webp']);
+      console.log('PASS folder denial, local selection, document query and image streams');
       await choose(page, resolve(__dirname, '../fixtures/generated/results.apk'));
       await page.getByText('Open child', {exact: true}).click();
       await page.getByText('Return result', {exact: true}).click();

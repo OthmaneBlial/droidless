@@ -99,7 +99,8 @@ fn options(args: [str], mut vm: Vm) -> Options fails { Error } {
                     fail problem("viewport dimensions must be 128..4096")
                 }
             }
-            "--advance-ms" | "--click" | "--input" | "--input-at" | "--back" | "--focus-at" => {
+            "--click-first-image" | "--cancel-documents" => opts.actions.push(Action { op: arg.clone() })
+            "--documents" | "--advance-ms" | "--click" | "--input" | "--input-at" | "--back" | "--focus-at" => {
                 let item = Action { op: arg.clone() }
                 if arg == "--input-at" || arg == "--focus-at" {
                     item.id = std.num.parse_u64(operand(args, mut i)?.to_owned()) ?? fail problem("expected editor index")
@@ -121,6 +122,7 @@ fn options(args: [str], mut vm: Vm) -> Options fails { Error } {
 
 extern service Screen {
     fn root(path: [u8], package: [u8]) -> u32 = "droidless_root"
+    fn directory(path: [u8]) -> u32 = "droidless_directory"
     fn release(root: u32) = "droidless_release_root"
     fn show(handle: u64, width: u32, height: u32) -> i32 = "droidless_window"
 }
@@ -142,7 +144,14 @@ fn cli(args: [str], mut vm: Vm) -> str needs { std.sys.Fs, std.sys.Clock, Screen
     defer Screen.release(storage)
     vm.epoch = (std.sys.Clock.wall().ns / 1000000).to_u64()
     launch(app, mut vm)?
-    for a in opts.actions { event(app, mut vm, a.op, a.id, a.text)? }
+    for a in opts.actions {
+        if a.op == "--documents" {
+            let folder = Screen.directory(a.text)
+            if folder == 0 { fail problem("cannot open the selected folder") }
+            defer Screen.release(folder)
+            event(app, mut vm, a.op, folder.to_u64(), "")?
+        } else { event(app, mut vm, a.op, a.id, a.text)? }
+    }
     if !opts.headless {
         let reply = render(app, vm)?
         let w = vm.width.to_u32()
@@ -165,7 +174,7 @@ pub fn main() {
     provide { std.sys.Host, Screen, Platform } {
         let args = std.os.args()
         if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
-            std.sys.Stdio.eprintln("Usage: droidless run [--headless] APK [--size WIDTHxHEIGHT] [--click LABEL] [--input TEXT] [--back]\n  droidless inspect|manifest|dex|methods|classes|resources APK\n  droidless invoke APK METHOD [WORD ...]")
+            std.sys.Stdio.eprintln("Usage: droidless run [--headless] APK [--size WIDTHxHEIGHT] [--click LABEL] [--input TEXT] [--documents FOLDER] [--click-first-image] [--back]\n  droidless inspect|manifest|dex|methods|classes|resources APK\n  droidless invoke APK METHOD [WORD ...]")
             return
         }
         let vm = Vm {}

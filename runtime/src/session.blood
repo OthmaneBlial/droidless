@@ -19,7 +19,7 @@ fn describe(err: Error) -> str {
 fn render(app: Apk, vm: Vm) -> str fails { Error } {
     let activity = if vm.activities.is_empty() { "" } else { vm.get(vm.foreground()?)?.ty.clone() }
     let tree = snapshot(vm)?
-    "{\"package\":${std.json.encode(app.manifest.package)},\"label\":${std.json.encode(app.manifest.label)},\"activity\":${std.json.encode(activity)},\"instructions\":${vm.instructions},\"now\":${vm.now},\"wake\":${next_wake(vm)},\"trace\":${std.json.encode(vm.trace)},\"tree\":$tree}"
+    "{\"package\":${std.json.encode(app.manifest.package)},\"label\":${std.json.encode(app.manifest.label)},\"activity\":${std.json.encode(activity)},\"picker\":${vm.picker != 0},\"instructions\":${vm.instructions},\"now\":${vm.now},\"wake\":${next_wake(vm)},\"trace\":${std.json.encode(vm.trace)},\"tree\":$tree}"
 }
 
 fn fault_json(err: Error) -> str { "{\"error\":${std.json.encode(describe(err))}}" }

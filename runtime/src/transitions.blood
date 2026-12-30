@@ -39,7 +39,16 @@ fn observers(apk: Apk, mut vm: Vm, sig: str, h: u64, state: u64) needs { Platfor
 
 fn start_activity(apk: Apk, mut vm: Vm, h: u64, intent: u64, request: u64) needs { Platform } fails { Error } {
     let comp = vm.field(intent, "component")?
-    if comp == 0 { fail problem("unsupported implicit intent ${vm.text(vm.field(intent, "action")?)?}") }
+    if comp == 0 {
+        let action = vm.text(vm.field(intent, "action")?)?
+        if action != "android.intent.action.OPEN_DOCUMENT_TREE" || request == NONE {
+            fail problem("unsupported implicit intent $action")
+        }
+        if vm.picker != 0 { fail problem("a folder request is already pending") }
+        vm.picker = h
+        vm.set(h, "folderRequest", request)?
+        return
+    }
     let name = vm.text(comp)?
     if vm.text(vm.field(comp, "package")?)? != apk.manifest.package || !apk.manifest.activities.contains(name) {
         fail Error { exception: "Landroid/content/ActivityNotFoundException;", message: "undeclared Activity $name" }

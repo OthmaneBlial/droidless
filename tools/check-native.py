@@ -27,8 +27,8 @@ def apk(filename, package):
     return path
 
 
-def replay(path, actions, *, trace=None, size="390x720", data=None):
-    cmd = [args.binary, "run", "--size", size, path]
+def replay(path, actions, *, trace=None, size="390x720", data=None, setup=()):
+    cmd = [args.binary, "run", "--size", size, path, *setup]
     cmd += ["--data-dir", data] if data else ["--ephemeral"]
     if trace:
         cmd.append("--trace-bytecode")
@@ -53,6 +53,11 @@ with tempfile.TemporaryDirectory() as tmp:
     replay(root / "fixtures/generated/grids.apk",
            [{"images": 7}, {"click": "Photo 3"}, {"expect": "Selected photo 3 · id 3000000002"},
             {"click": "Refresh photos"}, {"expect": "4 photos · refreshed from adapter"}, {"images": 4}])
+    assets = root / "examples/images/assets"
+    docs = root / "fixtures/generated/documents.apk"
+    replay(docs, [{"images": 3}, {"expect": "3 images · document streams"}],
+           setup=["--click", "Pick image folder", "--documents", assets])
+    replay(docs, [{"click": "Pick image folder"}, {"expect": "Folder selection cancelled"}])
     prefs = root / "fixtures/generated/preferences.apk"
     replay(prefs, [{"click": "Edit note"}, {"focus": 0}, {"type": "Keep me"},
                    {"click": "Save note"}, {"expect": "Keep me"}], data=tmp)

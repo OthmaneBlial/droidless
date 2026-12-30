@@ -56,6 +56,14 @@
           <b id="name"></b>
           <button type="button" id="restart" title="Restart the APK" aria-label="Restart">↻</button>
         </div>
+        <div id="picker" hidden role="group" aria-labelledby="grant">
+          <strong id="grant">Open a local folder?</strong>
+          <p>The APK can read files in this folder for this session. Choose a folder you trust. Subfolders and hidden files are skipped.</p>
+          <small>256 files · 16 MiB per file · 64 MiB total</small>
+          <input type="file" id="folder" webkitdirectory multiple hidden>
+          <button type="button" id="select">Choose folder</button>
+          <button type="button" id="cancel">Cancel</button>
+        </div>
         <div id="viewport"><div id="screen" role="group" aria-label="App controls" tabindex="-1"></div></div>
       </div>
     </section>

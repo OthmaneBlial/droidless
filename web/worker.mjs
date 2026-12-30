@@ -1,7 +1,38 @@
 import {instantiate} from './runtime.mjs';
 import {storage} from './storage.mjs';
 
-let engine, origin, store;
+let engine, origin, store, folder;
+function io(op, name, data, out) {
+  if (op === 6) {
+    if (!folder || folder.size > 256) return -1;
+    const bytes = new TextEncoder().encode(JSON.stringify([...folder.keys()].sort()));
+    if (out.byteLength === bytes.byteLength) out.set(bytes);
+    return bytes.byteLength;
+  }
+  if (op === 7) {
+    const file = folder?.get(name);
+    if (!file || file.size > 0x7fffffff) return -1;
+    if (out.byteLength && out.byteLength === file.size) {
+      const bytes = new Uint8Array(new FileReaderSync().readAsArrayBuffer(file));
+      if (bytes.length !== file.size) return -1;
+      out.set(bytes);
+    }
+    return file.size;
+  }
+  return store?.io(op, name, data, out) ?? -1;
+}
+
+function select(files) {
+  folder = new Map();
+  try {
+    for (const file of files) {
+      if (file.webkitRelativePath.split('/').length !== 2 || file.name.startsWith('.')) continue;
+      if (folder.has(file.name) || folder.size >= 256) throw Error('Choose a folder with up to 256 unique files.');
+      folder.set(file.name, file);
+    }
+    return engine.event('--documents', 1);
+  } finally { folder = undefined; }
+}
 let bitmaps = new Set();
 
 function collectImages(node, current, added) {
@@ -22,7 +53,7 @@ async function open({file, width, height, trace, persist}) {
   const fetched = now();
   const module = await WebAssembly.compile(bytes);
   const compiled = now();
-  engine = await instantiate(module, (...args) => store?.io(...args) ?? -1);
+  engine = await instantiate(module, io);
   const ready = now();
   const apk = new Uint8Array(await file.arrayBuffer());
   const read = now();
@@ -46,7 +77,7 @@ async function receive(data) {
   try {
     const {op, id, text} = data;
     if (op !== 'open') engine.clock(now() - origin);
-    const result = op === 'open' ? await open(data) : {frame: engine.event(op, id, text)};
+    const result = op === 'open' ? await open(data) : {frame: op === '--documents' ? select(text) : engine.event(op, id, text)};
     const current = new Set();
     result.images = [];
     collectImages(result.frame.tree, current, result.images);

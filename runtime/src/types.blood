@@ -4,6 +4,7 @@ fn platform_parent(ty: str) -> str {
     match ty {
         "Ljava/lang/ArithmeticException;"
         | "Ljava/lang/NullPointerException;"
+        | "Ljava/lang/SecurityException;"
         | "Ljava/lang/ClassCastException;"
         | "Ljava/lang/NegativeArraySizeException;"
         | "Ljava/lang/ArrayStoreException;"

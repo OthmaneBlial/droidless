@@ -70,3 +70,30 @@ with tempfile.TemporaryDirectory(prefix="droidless-storage-") as tmp:
     run(data, error="cannot open private package data")
     assert outside.read_bytes() == b"private host data"
 print("PASS persistent and ephemeral data, schema, modes, corruption, links and package identity")
+
+with tempfile.TemporaryDirectory(prefix="droidless-picker-") as tmp:
+    data = Path(tmp)
+    folder = data / "grant"
+    folder.mkdir()
+    contents = (root / "examples/images/assets/sample.jpg").read_bytes()
+    outside = data / "secret.jpg"
+    outside.write_bytes(contents)
+    (folder / "link.jpg").symlink_to(outside)
+    (folder / "hard.jpg").hardlink_to(outside)
+    os.mkfifo(folder / "fifo")
+    (folder / ".hidden.jpg").write_bytes(contents)
+    (folder / "nested").mkdir()
+    (folder / "nested" / "nested.jpg").write_bytes(contents)
+    (folder / "Résumé 100%.jpg").write_bytes(contents)
+    apk = root / "fixtures/generated/documents.apk"
+    pick = ["--click", "Pick image folder"]
+    assert "Folder selection cancelled" in run(None, *pick, "--cancel-documents")
+    assert "1 images · document streams" in run(None, *pick, "--documents", folder)
+    run(None, "--documents", folder, error="no folder request pending")
+    (data / "alias").symlink_to(folder)
+    run(None, *pick, "--documents", data / "alias", error="cannot open the selected folder")
+    with (folder / "large").open("wb") as file:
+        file.truncate(16 * 1024 * 1024 + 1)
+    run(None, *pick, "--documents", folder, error="folder limit")
+    assert outside.read_bytes() == contents
+print("PASS explicit directory grant, cancellation, Unicode, links, special files and limits")

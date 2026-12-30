@@ -41,19 +41,6 @@ fn intent_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option
     let b = reg(args, 1) ?? 0
     let c = reg(args, 2) ?? 0
     if owner == BUNDLE || owner == "Landroid/os/BaseBundle;" { return extras(apk, mut vm, false, sig, args)? }
-    if owner == URI {
-        match sig {
-            "parse(Ljava/lang/String;)Landroid/net/Uri;" => {
-                let text = vm.get(h)?.text.clone()
-                let uri = vm.alloc(URI)?
-                vm.set_text(uri, move text)?
-                return .Some(single(uri))
-            }
-            "equals(Ljava/lang/Object;)Z" => return .Some(truth(b != 0 && vm.get(b)?.ty == URI && vm.text(b)? == vm.text(h)?))
-            "hashCode()I" => return .Some(integer(string_hash(vm.get(h)?.text)))
-            _ => return .None
-        }
-    }
     if owner == COMPONENT {
         match sig {
             "getClassName()Ljava/lang/String;" => {

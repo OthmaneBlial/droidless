@@ -77,8 +77,10 @@ def replay(name, data):
         nodes = list(views(json.loads(p.stdout)))
         if isinstance(expected, int):
             actual = sum(v["kind"] == "ImageView" for v in nodes)
-            if actual != expected:
-                raise ValueError(f"step {step}: {actual} image views, expected {expected}")
+            decoded = f"Decoded image views: {expected}" in p.stderr.splitlines() if args.reference else (
+                sum(bool(v.get("image")) for v in nodes if v["kind"] == "ImageView") == expected)
+            if actual != expected or not decoded:
+                raise ValueError(f"step {step}: {actual} image views, expected {expected} decoded")
         else:
             labels = [v["text"] for v in nodes]
             for label in expected:

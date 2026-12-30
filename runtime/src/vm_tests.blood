@@ -518,3 +518,21 @@ test "adapter rebinding keeps old cells through errors and drops focus before de
         }
     }
 }
+
+test "a document URI is not a directory grant and stale IDs cannot cross selections" {
+    let vm = Vm {}
+    let encoded = encode_segment("folder1/café 100%.jpg")
+    assert encoded == "folder1%2Fcaf%C3%A9%20100%25.jpg"
+    let path = vm.uri("${TREE_PREFIX}folder1/document/$encoded")?
+    assert (document_target(vm, path) ?? NONE) == NONE
+    vm.grant = 1
+    vm.documents.push(Document { name: "café 100%.jpg", mime: "image/jpeg", bytes: [1,2] })
+    assert document_target(vm, path)? == 0
+    for invalid in ["..%2Fsecret", "folder1%2F..%2Fsecret", "%G7", "%E", "folder1%2Fsecret%00"] {
+        let uri = vm.uri("${TREE_PREFIX}folder1/document/$invalid")?
+        let rejected = try document_target(vm, uri)
+        assert rejected is .Err(_)
+    }
+    vm.grant = 2
+    assert (document_target(vm, path) ?? NONE) == NONE
+}

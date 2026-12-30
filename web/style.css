@@ -123,6 +123,12 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; overflow: auto;
 .plate b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 .plate button { font: 23px/1 Chivo; min-width: 36px }
 .plate button:hover, .plate button:focus-visible { color: var(--lime) }
+#picker { border-radius: 12px; background: var(--paper); color: var(--ink); padding: 28px 22px; font-size: 15px }
+#picker strong { font-size: 23px; letter-spacing: -.03em }
+#picker p { margin: 12px 0 }
+#picker small { display: block; color: var(--muted); line-height: 1.6; margin-bottom: 22px }
+#picker button { padding: 10px 15px; border: 2px solid; background: var(--lime); border-radius: 8px; font-weight: bold }
+#picker #cancel { background: transparent; margin-left: 6px }
 #viewport { overflow: hidden; border-radius: 4px 4px 12px 12px }
 #screen { position: relative; transform-origin: 0 0; background: #f7f8fa; color: var(--ink); overflow: hidden; font-family: system-ui, sans-serif }
 #screen > * { position: absolute; overflow: hidden; display: flex; align-items: center; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; line-height: 1.15 }
