@@ -25,6 +25,8 @@ The default player address is `http://127.0.0.1:8765/`. Set `DROIDLESS_URL=http:
 
 `artifacts/web.json` contains 11 measured samples after one warm-up per APK, a digest of the served module and its uncompressed byte count. Browser and OS caches may be warm. The calculator path here is `7+5=`. The other two paths use the same buttons as AppKit.
 
+[Blood profiling and optimizations](profiling.md) covers view storage, allocation pressure and DEX class lookup.
+
 ## Historical measurements
 
 The [earlier calculator report](macos-arm64-blood.json) used a shared Rust framework and a small bytecode experiment. The [first headless measurements](macos-arm64-initial.json) predate the current host. See the [pinned release](rust-reference.md) for reproduction.

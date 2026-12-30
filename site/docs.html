@@ -34,6 +34,7 @@ cd droidless
 sh tools/build.sh
 target/blood/droidless run fixtures/generated/counter.apk</code></pre></div>
         <p>Click <strong>Increment</strong>. The zero at the top should become a one. Edit the text field, then press <strong>Copy input</strong> to send the new text to the display. Escape sends Android Back.</p>
+        <p>For a double-clickable app, install Python 3.12+ and run <code>sh tools/macos-app.sh</code>. Open <code>artifacts/DROIDLESS.app</code> and choose an APK. This local build is ad hoc signed and has no Apple notarization. See <a href="https://github.com/OthmaneBlial/droidless/blob/main/docs/build.md">packaging and verification</a>.</p>
       </section>
       <section id="web">
         <h2>Run an Android APK in your browser</h2>
@@ -80,16 +81,15 @@ target/blood/droidless run --headless --ephemeral \
       </section>
       <section id="development">
         <h2>Test a change</h2>
-        <p>Run from the root of your checkout. The native driver uses background windows and switches to control actions when the session is locked. The browser check uses a separate Google Chrome instance. See the <a href="https://github.com/OthmaneBlial/droidless/tree/main/compatibility">browser setup and replay commands</a> for its dependencies.</p>
-        <div class="code"><div>Local checks <button data-copy="ci-code">Copy</button></div><pre><code id="ci-code">(cd runtime &amp;&amp; blood check &amp;&amp; blood lint &amp;&amp; blood test --release)
-sh tools/build.sh
-python3 tools/check-native.py --fixtures-only --binary target/blood/droidless</code></pre></div>
+        <p>Use Python 3.12+, Node 22+ and wasm-ld. Run from the root of your checkout. The native driver uses background windows and switches to control actions when the session is locked. The browser check uses a separate Google Chrome instance. See the <a href="https://github.com/OthmaneBlial/droidless/tree/main/compatibility">browser setup and replay commands</a> for its dependencies.</p>
+        <div class="code"><div>Local checks <button data-copy="ci-code">Copy</button></div><pre><code id="ci-code">sh tools/ci.sh</code></pre></div>
         <p>For a missing API, share an upstream APK link, version, platform, exact input and the first diagnostic. Remove personal data before <a href="https://github.com/OthmaneBlial/droidless/issues/new?template=incompatible-apk.md">opening an issue</a>.</p>
       </section>
       <section id="reference">
         <h2>Source and measurements</h2>
         <ul><li><a href="https://github.com/OthmaneBlial/droidless/blob/main/runtime/src/interpreter.blood">Interpreter</a> and <a href="https://github.com/OthmaneBlial/droidless/blob/main/runtime/src/session.blood">host protocol</a></li>
-        <li><a href="https://github.com/OthmaneBlial/droidless/tree/main/benchmarks">Benchmark methods and historical results</a></li>
+        <li><a href="https://github.com/OthmaneBlial/droidless/blob/main/docs/architecture.md">Architecture</a>, <a href="https://github.com/OthmaneBlial/droidless/blob/main/docs/framework.md">Android framework</a> and <a href="https://github.com/OthmaneBlial/droidless/blob/main/docs/storage.md">storage</a></li>
+        <li><a href="https://github.com/OthmaneBlial/droidless/tree/main/benchmarks">Benchmarks and profiling</a></li>
         <li><a href="https://github.com/OthmaneBlial/droidless/blob/main/CHANGELOG.md">Changelog</a></li></ul>
       </section>
     </main>

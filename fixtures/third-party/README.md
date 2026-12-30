@@ -18,7 +18,7 @@ checks; they are not redistributed as repository fixtures:
 ```sh
 sh tools/fetch-kascalc.sh
 sh tools/fetch-simple-calculator.sh
-python3 tools/compatibility.py
+python3 tools/compatibility.py --calculators
 ```
 
 Simple Calculator's original APK is pinned to upstream commit
