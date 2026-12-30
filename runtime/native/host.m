@@ -1,5 +1,6 @@
 // The same frame and event protocol is used in the browser.
 #import "macos.m"
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 extern uint32_t droidless_directory(const uint8_t *, size_t);
 extern void droidless_release_root(uint32_t);
@@ -150,6 +151,36 @@ static int receive(void *context, uint32_t kind, size_t handle, const char *text
     droidless_event(s->session, (const uint8_t *)op, strlen(op), handle, (const uint8_t *)text, text ? strlen(text) : 0);
     if (!refresh(s, kind == 8)) return 0;
     return (kind == 3 || kind == 4) && !s->consumed ? 1 : 2;
+}
+
+// Finder launches the bundle without arguments. Keep CLI invocations non-modal.
+int32_t droidless_pick_apk(uint8_t *out, size_t capacity) {
+    @autoreleasepool {
+        if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"org.droidless.desktop"]) return -1;
+        if (getenv("DROIDLESS_BACKGROUND")) return 0;
+        [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        [NSApp activateIgnoringOtherApps:YES];
+        NSOpenPanel *panel = [NSOpenPanel openPanel];
+        panel.title = @"Open an Android app";
+        panel.message = @"Choose an APK you trust. Droidless runs a subset of Android without an Android sandbox.";
+        panel.allowedContentTypes = @[[UTType typeWithFilenameExtension:@"apk"]];
+        if ([panel runModal] != NSModalResponseOK) return 0;
+        NSData *path = [panel.URL.path dataUsingEncoding:NSUTF8StringEncoding];
+        if (!path.length || path.length > capacity) return -2;
+        memcpy(out, path.bytes, path.length);
+        return (int32_t)path.length;
+    }
+}
+
+void droidless_alert(const uint8_t *message, size_t length) {
+    @autoreleasepool {
+        if (getenv("DROIDLESS_BACKGROUND")) return;
+        NSAlert *alert = [NSAlert new];
+        alert.messageText = @"Droidless couldn’t run this APK";
+        alert.informativeText = [[NSString alloc] initWithBytes:message length:length encoding:NSUTF8StringEncoding];
+        [alert runModal];
+    }
 }
 
 int32_t droidless_window(uint64_t session, uint32_t width, uint32_t height) {

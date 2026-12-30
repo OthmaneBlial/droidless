@@ -7,7 +7,7 @@ Package {
         macos: Link {
             c_sources: ["native/host.m", "native/storage.m"]
             c_flags: ["-fobjc-arc"]
-            frameworks: ["AppKit", "QuartzCore"]
+            frameworks: ["AppKit", "QuartzCore", "UniformTypeIdentifiers"]
         }
     } }
     deps: [Dep { name: "xml", source: .Blood }, Dep { name: "regex", source: .Blood }, Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] }]

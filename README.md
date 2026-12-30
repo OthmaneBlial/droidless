@@ -23,6 +23,8 @@ sh tools/build.sh
 target/blood/droidless run fixtures/generated/counter.apk
 ```
 
+For a local app bundle, run `sh tools/macos-app.sh` with Python 3.12+ and open `artifacts/DROIDLESS.app`. Choose a trusted APK in the file picker. Press **Escape** for Android Back. The bundle is signed ad hoc and has no Apple notarization. [Build and verify a release archive](docs/build.md).
+
 ### Put the same APK on both screens
 
 ```sh
@@ -98,4 +100,4 @@ The [historical Rust reference](benchmarks/rust-reference.md) is pinned at [`cf8
 
 A small, repeatable failure is useful. [Report an incompatible APK](https://github.com/OthmaneBlial/droidless/issues/new/choose) with its public source, version, exact steps and first error. Please leave private files and personal data out of reports.
 
-For a code change, add a focused test, run `cd runtime && blood check && blood lint && blood test --release` and replay the affected APK. [Apache 2.0](LICENSE) · [Changelog](CHANGELOG.md)
+For a code change, add a focused test, run [local CI](docs/build.md#local-checks) with `sh tools/ci.sh` and replay the affected APK. [Apache 2.0](LICENSE) · [Changelog](CHANGELOG.md)

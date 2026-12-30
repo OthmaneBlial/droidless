@@ -134,6 +134,8 @@ fn options(args: [str], mut vm: Vm) -> Options fails { Error } {
 }
 
 extern service Screen {
+    fn pick(mut out: [u8]) -> i32 = "droidless_pick_apk"
+    fn alert(message: [u8]) = "droidless_alert"
     fn root(path: [u8], package: [u8]) -> u32 = "droidless_root"
     fn directory(path: [u8]) -> u32 = "droidless_directory"
     fn release(root: u32) = "droidless_release_root"
@@ -203,6 +205,26 @@ fn cli(args: [str], mut vm: Vm) -> str needs { std.sys.Fs, std.sys.Clock, Screen
 pub fn main() {
     provide { std.sys.Host, Screen, Platform } {
         let args = std.os.args()
+        let picked = false
+        if args.is_empty() {
+            let buffer = Vec.filled<u8>(4096, 0)
+            let size = Screen.pick(mut buffer)
+            if size == 0 { return }
+            if size != -1 {
+                if size < 0 || size.to_u64() > buffer.len() {
+                    Screen.alert("The selected file path is invalid.")
+                    return
+                }
+                let path = utf8(buffer[0..size.to_u64()]) ?? ""
+                if path.is_empty() {
+                    Screen.alert("The selected file path is invalid.")
+                    return
+                }
+                args.push("run")
+                args.push(move path)
+                picked = true
+            }
+        }
         if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
             std.sys.Stdio.eprintln("Usage: droidless run [--headless] APK [--size WIDTHxHEIGHT] [--click LABEL] [--key CHAR] [--menu-item TITLE] [--tap X Y] [--touch ACTION X Y] [--input TEXT] [--choose-at INDEX VALUE] [--documents FOLDER] [--click-first-image] [--back]\n  [--trace-bytecode] [--trace-methods] [--trace-framework] [--trace-lifecycle] [--stats]\n  [--data-dir DIR | --ephemeral] [--focus-at INDEX] [--input-at INDEX TEXT] [--advance-ms MS]\n  droidless inspect|manifest|dex|methods|classes|resources APK\n  droidless invoke APK METHOD [WORD ...]")
             return
@@ -223,6 +245,7 @@ pub fn main() {
                 let prefix = if exception.is_empty() { "" } else { "$exception " }
                 let file = ""
                 for arg in args { if arg.ends_with(".apk") { file = "$arg: " } }
+                if picked { Screen.alert("$file$prefix$message") }
                 std.sys.Stdio.eprintln("DROIDLESS: $file$prefix$message")
                 provide { std.os.Libc } { std.os.exit(1) }
             }
