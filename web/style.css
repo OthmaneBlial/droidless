@@ -156,3 +156,22 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; overflow: auto;
   .actions { gap: 13px }
   #sample { font-size: 12px }
 }
+body.sample { width: 100%; max-width: none; background: var(--paper); display: block; min-height: 0 }
+.sample main { display: flex; padding: 0; gap: 0; flex-direction: column; align-items: stretch }
+.sample main #stage { order: -1; min-height: 0; border: 0; padding: 0; box-shadow: none; background: none; display: block }
+.sample #device { width: 100%; border: 0; box-shadow: none; background: none; color: var(--ink); padding: 0; border-radius: 0 }
+.sample .plate { margin: 0; padding: 0 11px 0 20px; background: #e9ebea; height: 43px; border-bottom: 1px solid #c6cacf }
+.sample .plate b { padding-left: 26px; font-size: 13px; font-weight: 600 }
+.sample .plate button:hover, .sample .plate button:focus-visible { color: #245caa }
+.sample .plate:before { content: ''; width: 9px; height: 9px; border-radius: 100%; background: #ed7e64; box-shadow: 14px 0 #f1c956,28px 0 #8abd64 }
+.sample header, .sample footer, .sample .intro > :not(#running, #status), .sample #back,
+.sample #empty, .sample.loaded #status, .sample dl div:not(:nth-child(3)), .sample details { display: none }
+.sample #screen, .sample #viewport { background: var(--paper) }
+.sample #viewport { border-radius: 0; max-height: 62cqw }
+.sample #screen button { background: #e2edff; border: 2px solid #fffdf7; border-radius: 8px; font-weight: 620 }
+.sample #screen input { border: 1px solid #aaafb5; border-radius: 4px; background: white }
+.sample #screen output { font-weight: 650; letter-spacing: -.025em }
+.sample #status { padding: 2em; text-align: center }
+.sample #running { margin: 0; width: 100%; padding: 0 18px 4px }
+.sample #running dl div { padding: 8px 0; font-size: 12px }
+.sample #running dd { font-weight: 700 }

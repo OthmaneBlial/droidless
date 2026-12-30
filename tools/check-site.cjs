@@ -1,0 +1,53 @@
+// Serve target/site after build-site.sh. Optional argument tests the published site.
+const {chromium} = require('playwright-core');
+const assert = require('node:assert/strict');
+const url = process.argv[2] || 'http://127.0.0.1:8766/';
+
+(async () => {
+  const browser = await chromium.launch({channel: 'chrome', headless: true});
+  const errors = [];
+  try {
+    for (const width of [1440, 900, 390, 320]) {
+      const page = await browser.newPage({viewport: {width, height: 900}});
+      page.setDefaultTimeout(15000);
+      page.on('pageerror', e => errors.push(e.message));
+      page.on('response', r => { if (!r.ok() && r.status() !== 304) errors.push(r.url()); });
+      for (const route of ['', 'docs.html', 'play/']) {
+        await page.goto(url + route);
+        await page.evaluate(() => document.fonts.ready);
+        if (!route) {
+          const app = page.frameLocator('iframe');
+          await app.getByText('Increment', {exact: true}).click();
+          await app.locator('output').filter({hasText: /^1$/}).waitFor();
+          await app.locator('#screen input').fill('Hello');
+          await app.getByText('Copy input', {exact: true}).click();
+          await app.locator('output').filter({hasText: 'Hello'}).waitFor();
+          assert(await app.locator('#count').textContent() > 0);
+          await app.locator('#restart').click();
+          await app.locator('output').filter({hasText: /^0$/}).waitFor();
+        }
+        const issues = await page.evaluate(() => {
+          const ids = [...document.querySelectorAll('[id]')].map(e => e.id);
+          const issues = ids.filter((id, i) => ids.indexOf(id) !== i);
+          for (const link of document.querySelectorAll('a[href^="#"]')) {
+            if (!ids.includes(link.hash.slice(1))) issues.push(link.hash);
+          }
+          for (const button of document.querySelectorAll('[data-copy]')) {
+            if (!document.getElementById(button.dataset.copy)?.textContent) issues.push(button.dataset.copy);
+          }
+          if (document.documentElement.scrollWidth > innerWidth) issues.push('horizontal overflow');
+          if (document.querySelectorAll('h1').length !== 1) issues.push('expected one heading');
+          return issues;
+        });
+        assert.deepEqual(issues, [], route + ' at ' + width + ' px ' + issues);
+        if (process.env.DROIDLESS_PREVIEW) {
+          const name = route.split(/[./]/)[0] || 'home';
+          await page.screenshot({path: 'artifacts/' + name + width + '.png', fullPage: true});
+        }
+      }
+      console.log('PASS home + embedded DEX input, docs, player', width);
+      await page.close();
+    }
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exitCode = 1; });

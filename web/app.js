@@ -181,3 +181,11 @@ document.onkeydown = event => {
   const button = [...screen.querySelectorAll('button:enabled')].find(el => el.textContent === label);
   if (button) { event.preventDefault(); button.click(); }
 };
+
+// The project page embeds the same player with the first-party sample.
+if (location.search === '?sample') {
+  document.body.classList.add('sample');
+  $('name').textContent = 'Counter';
+  $('status').textContent = 'Loading the APK…';
+  $('sample').click();
+}
