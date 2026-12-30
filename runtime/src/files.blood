@@ -1,0 +1,179 @@
+namespace droidless
+
+const FILE: str = "Ljava/io/File;"
+const FILE_IN: str = "Ljava/io/FileInputStream;"
+const FILE_OUT: str = "Ljava/io/FileOutputStream;"
+const CHANNEL: str = "Ljava/nio/channels/FileChannel;"
+const FILE_LIMIT: u64 = 64 * MIB
+
+fn file_error(path: str) -> Error {
+    Error { exception: "Ljava/io/FileNotFoundException;", message: "no guest file $path" }
+}
+
+fn io_error(message: str) -> Error { Error { exception: "Ljava/io/IOException;", message: message.clone() } }
+
+fn join_path(parent: str, child: str) -> str {
+    if child.starts_with("/") || parent.is_empty() { return child.clone() }
+    if parent.ends_with("/") { return "$parent$child" }
+    "$parent/$child"
+}
+
+fn file_parent(path: str) -> str {
+    let n = path.len()
+    while n > 1 && path.byte(n-1) == 47 { n -= 1 }
+    while n > 0 && path.byte(n-1) != 47 { n -= 1 }
+    if n == 0 || path == "/" { return "" }
+    if n == 1 { return "/" }
+    path[0..n-1].clone()
+}
+
+fn absolute_path(pkg: str, path: str) -> str {
+    if path.starts_with("/") { return path.clone() }
+    "/data/data/$pkg/files/$path"
+}
+
+fn guest_path(pkg: str, path: str) -> Option<str> {
+    if path.len() > 1024 || path.contains("\0") { return .None }
+    let full = absolute_path(pkg, path)
+    let pieces: Vec<str> = []
+    for part in full.split("/") {
+        if part.is_empty() || part == "." { continue }
+        if part == ".." {
+            let _ = pieces.pop() ?? return .None
+        } else {
+            if part.len() > 255 || pieces.len() >= 64 { return .None }
+            pieces.push(part.clone())
+        }
+    }
+    let relative = ""
+    let start = 3u64
+    if pieces.len() < 3 { return .None }
+    if pieces[0] == "storage" && pieces[1] == "emulated" && pieces[2] == "0" {
+        relative = "external"
+    } else if pieces.len() >= 4 && pieces[0] == "data" && pieces[1] == "user" && pieces[2] == "0" && pieces[3] == pkg {
+        start = 4
+    } else if pieces[0] != "data" || pieces[1] != "data" || pieces[2] != pkg { return .None }
+    for i in start..pieces.len() { relative = join_path(relative, pieces[i]) }
+    if relative.is_empty() || relative.starts_with(".") { return .None }
+    .Some(move relative)
+}
+
+fn Vm.file_kind(vm: Vm, path: str) -> i32 needs { Platform } {
+    if vm.root == 0 {
+        if vm.directories.contains(path) { return 2 }
+        if vm.files.contains(path) { return 1 }
+        return 0
+    }
+    let out: Vec<u8> = []
+    Platform.io(vm.root, 4, path, b"", mut out)
+}
+
+fn Vm.mkdir(mut vm: Vm, path: str) -> bool needs { Platform } {
+    if vm.root != 0 {
+        let out: Vec<u8> = []
+        return Platform.io(vm.root, 3, path, b"", mut out) == 0
+    }
+    let dir = ""
+    for piece in path.split("/") {
+        dir = join_path(dir, piece)
+        if vm.files.contains(dir) || vm.directories.len() >= 16384 { return false }
+        let _ = vm.directories.insert(dir.clone())
+    }
+    true
+}
+
+fn Vm.file_names(vm: Vm, path: str) -> Vec<str> needs { Platform } fails { Error } {
+    if vm.root != 0 {
+        let data = read_data(vm.root, path, 4*MIB, 5)? ?? fail io_error("unavailable directory")
+        return std.json.decode_bytes<Vec<str>>(data) ?? fail io_error("invalid directory listing")
+    }
+    let names: Vec<str> = []
+    let prefix = "$path/"
+    for key in vm.directories.items_view() {
+        if key.starts_with(prefix) && !key[prefix.len()..key.len()].contains("/") { names.push(key[prefix.len()..key.len()].clone()) }
+    }
+    for key in vm.files.keys_view() {
+        if key.starts_with(prefix) && !key[prefix.len()..key.len()].contains("/") { names.push(key[prefix.len()..key.len()].clone()) }
+    }
+    names.sort_by { a, b => a.cmp(b) }
+    names
+}
+
+fn Vm.file(mut vm: Vm, move path: str) -> u64 fails { Error } {
+    let h = vm.alloc(FILE)?
+    vm.set_text(h, move path)?
+    h
+}
+
+fn file_context(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let pkg = apk.manifest.package
+    let name = ""
+    let dir = match sig {
+        "getCacheDir()Ljava/io/File;" => "cache"
+        "getFilesDir()Ljava/io/File;" => "files"
+        "getDatabasePath(Ljava/lang/String;)Ljava/io/File;" | "getFileStreamPath(Ljava/lang/String;)Ljava/io/File;" => {
+            name = vm.text(reg(args, 1)?)?
+            if !private_name(name) { fail file_error(name) }
+            if sig.starts_with("getDatabase") { "databases" } else { "files" }
+        }
+        "getDir(Ljava/lang/String;I)Ljava/io/File;" => {
+            let label = vm.text(reg(args, 1)?)?
+            if !private_name(label) || reg(args, 2)? != 0 { fail file_error(label) }
+            "app_$label"
+        }
+        _ => return .None
+    }
+    if !vm.mkdir(dir) { fail io_error("cannot create private directory $dir") }
+    let path = "/data/data/$pkg/$dir"
+    if !name.is_empty() { path = join_path(path, name) }
+    .Some(single(vm.file(move path)?))
+}
+
+fn file_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    let path = vm.text(h)?
+    let pkg = apk.manifest.package
+    match sig {
+        "<init>(Ljava/lang/String;)V" => {
+            let text = vm.get(b)?.text.clone()
+            vm.set_text(h, move text)?
+        }
+        "<init>(Ljava/io/File;Ljava/lang/String;)V" | "<init>(Ljava/lang/String;Ljava/lang/String;)V" => {
+            let full = join_path(vm.text(b)?, vm.get(reg(args, 2)?)?.text)
+            vm.set_text(h, move full)?
+        }
+        "getParentFile()Ljava/io/File;" | "getParent()Ljava/lang/String;" => {
+            let parent = file_parent(path)
+            if parent.is_empty() { return .Some(single(0)) }
+            if sig.starts_with("getParentFile") { return .Some(single(vm.file(move parent)?)) }
+            return vm_reply(mut vm, move parent)?
+        }
+        "getName()Ljava/lang/String;" => {
+            let parts = path.split("/")
+            return vm_reply(mut vm, parts[parts.len()-1].clone())?
+        }
+        "getPath()Ljava/lang/String;" => return vm_reply(mut vm, path.clone())?
+        "getAbsolutePath()Ljava/lang/String;" => return vm_reply(mut vm, absolute_path(pkg, path))?
+        "isAbsolute()Z" => return .Some(truth(path.starts_with("/")))
+        "exists()Z" | "isDirectory()Z" | "isFile()Z" | "mkdirs()Z" | "list()[Ljava/lang/String;" => {
+            let .Some(relative) = guest_path(pkg, path) else { return .Some(single(0)) }
+            let kind = vm.file_kind(relative)
+            if sig == "exists()Z" { return .Some(truth(kind > 0)) }
+            if sig == "isDirectory()Z" { return .Some(truth(kind == 2)) }
+            if sig == "isFile()Z" { return .Some(truth(kind == 1)) }
+            if sig == "mkdirs()Z" { return .Some(truth(kind != 2 && vm.mkdir(relative))) }
+            if kind != 2 { return .Some(single(0)) }
+            let names = vm.file_names(relative)?
+            let list = vm.array("[Ljava/lang/String;", names.len().to_i32())?
+            let i = vm.id(list)?
+            for n in 0..names.len() {
+                let item = vm.string(names[n].clone())?
+                vm.heap[i].items[n] = item
+            }
+            return .Some(single(list))
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}

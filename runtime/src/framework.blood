@@ -43,6 +43,15 @@ fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> Result
 
 fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultWord needs { Platform } fails { Error } {
     let a = if args.len() > 0 { args[0] } else { 0u64 }
+    if owner == FILE {
+        if file_api(apk, mut vm, sig, args)? is .Some(v) { return v }
+    }
+    if owner == FILE_IN || owner == FILE_OUT || owner == "Ljava/io/InputStream;" || owner == "Ljava/io/OutputStream;" {
+        if stream_api(apk, mut vm, owner, sig, args)? is .Some(v) { return v }
+    }
+    if owner == CHANNEL {
+        if channel_api(mut vm, sig, args)? is .Some(v) { return v }
+    }
     if owner == TIME_UNIT || owner == ENUM {
         if enum_api(apk, mut vm, sig, args)? is .Some(v) { return v }
     }

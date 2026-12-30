@@ -6,15 +6,15 @@ extern service Platform {
     fn io(root: u32, op: u32, path: [u8], data: [u8], mut out: [u8]) -> i32 = "droidless_io"
 }
 
-fn read_data(root: u32, path: str, limit: u64) -> Option<Vec<u8>> needs { Platform } fails { Error } {
+fn read_data(root: u32, path: str, limit: u64, op: u32 = 1) -> Option<Vec<u8>> needs { Platform } fails { Error } {
     if root == 0 { return .None }
     let empty: Vec<u8> = []
-    let n = Platform.io(root, 1, path, b"", mut empty)
+    let n = Platform.io(root, op, path, b"", mut empty)
     if n == -2 { return .None }
     if n < 0 { fail problem("cannot read private file $path") }
     if n.to_u64() > limit { fail problem("private file $path exceeds ${limit / MIB} MiB") }
     let buf = Vec.filled<u8>(n.to_u64(), 0)
-    if Platform.io(root, 1, path, b"", mut buf) != n { fail problem("private file changed during read: $path") }
+    if Platform.io(root, op, path, b"", mut buf) != n { fail problem("private file changed during read: $path") }
     .Some(move buf)
 }
 

@@ -296,3 +296,32 @@ test "arraycopy overlaps, a fixed list aliases its array and atomic arithmetic w
         assert call(apk, mut vm, "Ljava/lang/Long;", "rotateRight(JI)J", [1, 0, 1])?.bits == 0x8000000000000000
     }
 }
+
+test "private files, bounded channels and virtual process identity run in the guest" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm {}
+        launch(apk, mut vm)?
+        let host = vm.foreground()?
+        let name = "Lorg/droidless/counter/FileChannelContract;"
+        let pkg = apk.manifest.package
+        assert guest_path(pkg, "/etc/hosts").is_none()
+        assert guest_path(pkg, "/data/data/$pkg/../outside/file").is_none()
+        assert (guest_path(pkg, ".") ?? "") == "files"
+        assert (guest_path(pkg, "/storage/emulated/0/x") ?? "") == "external/x"
+        try {
+            let channel = call(apk, mut vm, name, "run(Landroid/app/Activity;)Ljava/nio/channels/FileChannel;", [host])?.bits
+            vm.collect()
+            assert call(apk, mut vm, "", "size()J", [channel])?.bits == pkg.len() + 1
+            let _ = call(apk, mut vm, name, "release()V", [])?
+            vm.collect()
+            assert vm.slots[channel - REF - 1] == NONE
+            let _ = call(apk, mut vm, name, "output(Landroid/app/Activity;)V", [host])?
+            let list = vm.file_names("files")?
+            assert list.len() == 2 && list[0] == "channel.bin" && list[1] == "copy.bin"
+        } catch { e => {
+            std.sys.Stdio.eprintln(e.message)
+            fail e
+        } }
+    }
+}

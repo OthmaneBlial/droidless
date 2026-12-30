@@ -2,6 +2,7 @@
 // Descendants are single components, always resolved from a directory FD.
 #import <Foundation/Foundation.h>
 #include <fcntl.h>
+#include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -104,6 +105,37 @@ static int replaceFile(int parent, const char *name, const uint8_t *value, size_
     return fsync(parent);
 }
 
+static int kind(int parent, const char *name) {
+    struct stat info;
+    if (fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW)) return errno == ENOENT ? 0 : -1;
+    if (S_ISDIR(info.st_mode)) return 2;
+    return S_ISREG(info.st_mode) && info.st_nlink == 1 ? 1 : -1;
+}
+
+static int listDir(int parent, const char *name, uint8_t *out, size_t capacity) {
+    @autoreleasepool {
+        int fd = directory(parent, name, false);
+        if (fd < 0) return -1;
+        DIR *dir = fdopendir(fd);
+        if (!dir) { close(fd); return -1; }
+        NSMutableArray *names = [NSMutableArray array];
+        struct dirent *entry;
+        while ((entry = readdir(dir))) {
+            const char *item = entry->d_name;
+            if (!strcmp(item, ".") || !strcmp(item, "..") || !strncmp(item, ".dl-", 4) || kind(fd, item) <= 0) continue;
+            NSString *str = [NSString stringWithUTF8String:item];
+            if (str) [names addObject:str];
+            if (names.count > 16384) { closedir(dir); return -1; }
+        }
+        closedir(dir);
+        [names sortUsingSelector:@selector(compare:)];
+        NSData *bytes = [NSJSONSerialization dataWithJSONObject:names options:0 error:nil];
+        if (!bytes) return -1;
+        if (capacity == bytes.length) memcpy(out, bytes.bytes, bytes.length);
+        return (int)bytes.length;
+    }
+}
+
 int32_t droidless_io(uint32_t token, uint32_t op, const uint8_t *path, size_t n,
                      const uint8_t *data, size_t size, uint8_t *out, size_t capacity) {
     if (!token || !n || n > 1024 || path[0] == '.' || memchr(path, 0, n)) return -1;
@@ -114,7 +146,7 @@ int32_t droidless_io(uint32_t token, uint32_t op, const uint8_t *path, size_t n,
     if (fd < 0) return -1;
     while ((slash = strchr(name, '/'))) {
         *slash = 0;
-        int next = directory(fd, name, op == 2);
+        int next = directory(fd, name, op == 2 || op == 3);
         int err = errno;
         close(fd);
         if (next < 0) return err == ENOENT ? -2 : -1;
@@ -125,6 +157,12 @@ int32_t droidless_io(uint32_t token, uint32_t op, const uint8_t *path, size_t n,
     if (*name && strcmp(name, ".") && strcmp(name, "..")) {
         if (op == 1) result = readFile(fd, name, out, capacity);
         if (op == 2) result = replaceFile(fd, name, data, size);
+        if (op == 3) {
+            int child = directory(fd, name, true);
+            if (child >= 0) { close(child); result = 0; }
+        }
+        if (op == 4) result = kind(fd, name);
+        if (op == 5) result = listDir(fd, name, out, capacity);
     }
     close(fd);
     return result;

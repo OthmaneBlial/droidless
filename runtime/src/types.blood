@@ -65,6 +65,8 @@ fn platform_parent(ty: str) -> str {
         "Ljava/util/ListResourceBundle;" => "Ljava/util/ResourceBundle;"
         "Ljava/util/concurrent/TimeUnit;" | "Landroid/text/TextUtils$$TruncateAt;" => "Ljava/lang/Enum;"
         "Ljava/lang/ref/WeakReference;" => "Ljava/lang/ref/Reference;"
+        "Ljava/io/InputStream;" | "Ljava/io/OutputStream;" => "Ljava/io/Closeable;"
+        "Ljava/nio/channels/spi/AbstractInterruptibleChannel;" => "Ljava/nio/channels/Channel;"
         "Ljava/io/FileInputStream;" => "Ljava/io/InputStream;"
         "Ljava/io/FileOutputStream;" => "Ljava/io/OutputStream;"
         "Ljava/nio/channels/FileChannel;" => "Ljava/nio/channels/spi/AbstractInterruptibleChannel;"
@@ -172,6 +174,9 @@ fn Apk.parent(apk: Apk, ty: str) -> str {
 
 fn platform_interface(ty: str, goal: str) -> bool {
     match goal {
+        "Ljava/nio/channels/SeekableByteChannel;" | "Ljava/nio/channels/ReadableByteChannel;" |
+        "Ljava/nio/channels/WritableByteChannel;" | "Ljava/nio/channels/ByteChannel;" |
+        "Ljava/nio/channels/GatheringByteChannel;" | "Ljava/nio/channels/ScatteringByteChannel;" => ty == CHANNEL
         "Ljava/lang/CharSequence;" => ty == "Ljava/lang/String;" || ty == "Ljava/lang/StringBuilder;" || ty == "Ljava/lang/StringBuffer;"
         "Ljava/lang/Comparable;" => ty == "Ljava/lang/String;" || ty == "Ljava/lang/Number;"
         "Ljava/lang/Cloneable;" => ty == "Ljava/util/ArrayList;" || ty == "Ljava/util/HashMap;" || ty == "Ljava/util/HashSet;" ||

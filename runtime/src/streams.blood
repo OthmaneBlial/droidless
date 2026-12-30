@@ -1,0 +1,179 @@
+namespace droidless
+
+fn Vm.read_file(vm: Vm, path: str) -> Option<Vec<u8>> needs { Platform } fails { Error } {
+    if vm.root != 0 { return read_data(vm.root, path, FILE_LIMIT)? }
+    if vm.files.get_view(path) is .Some(bytes) { return .Some(bytes.to_owned()) }
+    .None
+}
+
+fn Vm.write_file(mut vm: Vm, path: str, bytes: [u8]) needs { Platform } fails { Error } {
+    if bytes.len() > FILE_LIMIT { fail io_error("file size limit") }
+    if vm.root != 0 {
+        if !write_data(vm.root, path, bytes) { fail io_error("private file write failed") }
+    } else {
+        let n = bytes.len()
+        for item in vm.files.keys_view() {
+            if item != path && vm.files.get_view(item) is .Some(buf) { n += buf.len() }
+        }
+        if n > FILE_LIMIT || vm.files.len() >= 16384 { fail io_error("ephemeral file limit") }
+        vm.files.insert(path.clone(), bytes.to_vec())
+    }
+}
+
+priv fn open_stream(apk: Apk, mut vm: Vm, h: u64, path: str, output: bool, append: bool) needs { Platform } fails { Error } {
+    let i = vm.id(h)?
+    let bytes: Vec<u8> = []
+    if path == "/proc/self/cmdline" && !output {
+        bytes.push_bytes(apk.manifest.package)
+        bytes.push(0)
+    } else {
+        let relative = guest_path(apk.manifest.package, path) ?? fail file_error(path)
+        if output {
+            let parent = file_parent(relative)
+            if parent.is_empty() || vm.file_kind(parent) != 2 || vm.file_kind(relative) == 2 { fail file_error(path) }
+            if append { bytes = vm.read_file(relative)? ?? [] }
+            vm.set_text(h, relative.clone())?
+            vm.set(h, "output", 1)?
+        } else {
+            bytes = vm.read_file(relative)? ?? fail file_error(path)
+        }
+    }
+    vm.heap[i].bits = if append { bytes.len() } else { 0 }
+    vm.heap[i].bytes = move bytes
+    vm.set(h, "opened", 1)?
+}
+
+fn close_stream(mut vm: Vm, h: u64) needs { Platform } fails { Error } {
+    if vm.field(h, "closed")? != 0 { return }
+    if vm.field(h, "output")? != 0 {
+        let path = vm.text(h)?
+        let bytes = vm.get(h)?.bytes.clone()
+        vm.write_file(path, bytes)?
+    }
+    vm.set(h, "closed", 1)?
+}
+
+fn write_stream(mut vm: Vm, h: u64, at: u64, data: [u8]) fails { Error } {
+    if vm.field(h, "output")? == 0 { fail Error { exception: "Ljava/nio/channels/NonWritableChannelException;", message: "not writable" } }
+    if at > FILE_LIMIT || data.len() > FILE_LIMIT - at { fail io_error("file size limit") }
+    let i = vm.id(h)?
+    if at + data.len() > vm.heap[i].bytes.len() { vm.heap[i].bytes.resize_u8(at + data.len(), 0) }
+    for n in 0..data.len() { vm.heap[i].bytes[at+n] = data[n] }
+}
+
+fn stream_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    let i = vm.id(h)?
+    if sig == "<init>(Ljava/lang/String;)V" || sig == "<init>(Ljava/io/File;)V" ||
+        sig == "<init>(Ljava/lang/String;Z)V" || sig == "<init>(Ljava/io/File;Z)V" {
+        let path = vm.get(b)?.text.clone()
+        open_stream(apk, mut vm, h, path, owner == FILE_OUT, (reg(args, 2) ?? 0) != 0)?
+        return .Some(ResultWord {})
+    }
+    if sig == "getChannel()Ljava/nio/channels/FileChannel;" {
+        let channel = vm.child(h, "channel", CHANNEL)?
+        vm.set(channel, "stream", h)?
+        return .Some(single(channel))
+    }
+    if sig == "close()V" {
+        close_stream(mut vm, h)?
+        return .Some(ResultWord {})
+    }
+    if vm.field(h, "opened")? == 0 { return .None }
+    if vm.field(h, "closed")? != 0 { fail io_error("stream closed") }
+    let pos = vm.heap[i].bits
+    let size = vm.heap[i].bytes.len()
+    let left = size - std.num.min(size, pos)
+    match sig {
+        "available()I" => return .Some(single(left))
+        "skip(J)J" => {
+            let count = std.num.min(left, std.num.max(0i64, pair(args, 1)?.to_i64()).to_u64())
+            vm.heap[i].bits += count
+            return .Some(wide(count))
+        }
+        "read()I" => {
+            if left == 0 { return .Some(integer(-1)) }
+            vm.heap[i].bits += 1
+            return .Some(single(vm.heap[i].bytes[pos].to_u64()))
+        }
+        "read([B)I" | "read([BII)I" | "write([B)V" | "write([BII)V" => {
+            let index = vm.id(b)?
+            if vm.heap[index].ty != "[B" { fail problem("expected byte array") }
+            let len = vm.heap[index].items.len()
+            let offset = reg(args, 2) ?? 0
+            let requested = reg(args, 3) ?? len
+            if offset > len || requested > len-offset { fail thrown("IndexOutOfBoundsException", "buffer range") }
+            if sig.starts_with("read") {
+                if requested != 0 && left == 0 { return .Some(integer(-1)) }
+                let count = std.num.min(left, requested)
+                for n in 0..count {
+                    vm.heap[index].items[offset+n] = integer(vm.heap[i].bytes[pos+n].to_i8().to_i32()).bits
+                }
+                vm.heap[i].bits += count
+                return .Some(single(count))
+            }
+            let bytes = Vec.with_capacity<u8>(requested)
+            for n in 0..requested { bytes.push(vm.heap[index].items[offset+n].to_u8()) }
+            write_stream(mut vm, h, pos, bytes)?
+            vm.heap[i].bits += requested
+        }
+        "write(I)V" => {
+            write_stream(mut vm, h, pos, [b.to_u8()])?
+            vm.heap[i].bits += 1
+        }
+        "flush()V" => {}
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+fn channel_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let ch = reg(args, 0)?
+    let h = vm.field(ch, "stream")?
+    let open = vm.field(h, "closed")? == 0
+    if sig == "isOpen()Z" { return .Some(truth(open)) }
+    if sig == "close()V" {
+        close_stream(mut vm, h)?
+        return .Some(ResultWord {})
+    }
+    if !open { fail closed_channel() }
+    let i = vm.id(h)?
+    match sig {
+        "size()J" => .Some(wide(vm.heap[i].bytes.len()))
+        "position()J" => .Some(wide(vm.heap[i].bits))
+        "position(J)Ljava/nio/channels/FileChannel;" | "position(J)Ljava/nio/channels/SeekableByteChannel;" => {
+            let pos = pair(args, 1)?
+            if pos.to_i64() < 0 { fail thrown("IllegalArgumentException", "negative position") }
+            vm.heap[i].bits = pos
+            .Some(single(ch))
+        }
+        "transferTo(JJLjava/nio/channels/WritableByteChannel;)J" | "transferFrom(Ljava/nio/channels/ReadableByteChannel;JJ)J" => {
+            let from = sig.starts_with("transferFrom")
+            let other = vm.field(reg(args, if from { 1 } else { 5 })?, "stream")?
+            if vm.field(other, "closed")? != 0 { fail closed_channel() }
+            let offset = pair(args, if from { 2 } else { 1 })?
+            let count = pair(args, if from { 4 } else { 3 })?
+            if offset.to_i64() < 0 || count.to_i64() < 0 { fail thrown("IllegalArgumentException", "negative transfer range") }
+            let input = if from { other } else { h }
+            let output = if from { h } else { other }
+            if vm.field(input, "output")? != 0 {
+                fail Error { exception: "Ljava/nio/channels/NonReadableChannelException;", message: "not readable" }
+            }
+            let src = vm.id(input)?
+            let dst = vm.id(output)?
+            let start = if from { vm.heap[src].bits } else { offset }
+            let target = if from { offset } else { vm.heap[dst].bits }
+            let size = vm.heap[src].bytes.len()
+            if start >= size || count == 0 || (from && offset > vm.heap[dst].bytes.len()) { return .Some(wide(0)) }
+            let length = std.num.min(count, size-start)
+            let data = vm.heap[src].bytes[start..start+length].to_vec()
+            write_stream(mut vm, output, target, data)?
+            if from { vm.heap[src].bits += length } else { vm.heap[dst].bits += length }
+            .Some(wide(length))
+        }
+        _ => .None
+    }
+}
+
+fn closed_channel() -> Error { Error { exception: "Ljava/nio/channels/ClosedChannelException;", message: "file channel closed" } }

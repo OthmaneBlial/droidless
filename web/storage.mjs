@@ -26,6 +26,28 @@ export async function storage(packageName) {
   return {
     io(op, path, input, out) {
       if (!path || path.startsWith('.') || path.split('/').some(s => !s || s === '..' || s === '.')) return -1;
+      if (op === 3) {
+        if (files.has(path)) return -1;
+        const key = path + '/';
+        if (!files.has(key)) {
+          files.set(key, new Uint8Array());
+          changed.add(key);
+        }
+        return 0;
+      }
+      if (op === 4 || op === 5) {
+        if (files.has(path)) return op === 4 ? 1 : -1;
+        const prefix = path + '/';
+        const names = new Set();
+        for (const key of files.keys()) if (key.startsWith(prefix) && key !== prefix) {
+          names.add(key.slice(prefix.length).split('/')[0]);
+        }
+        if (!names.size && !files.has(prefix)) return op === 4 ? 0 : -1;
+        if (op === 4) return 2;
+        const list = new TextEncoder().encode(JSON.stringify([...names].sort()));
+        if (list.length === out.length) out.set(list);
+        return list.length;
+      }
       if (op === 1) {
         const value = files.get(path);
         if (!value) return -2;

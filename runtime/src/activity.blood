@@ -116,6 +116,7 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
         return .Some(ResultWord {})
     }
     if apk.is_a(owner, "Landroid/content/Context;") {
+        if file_context(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }
         match sig {
             "getSharedPreferences(Ljava/lang/String;I)Landroid/content/SharedPreferences;" => {
                 let name = vm.text(reg(args, 1)?)?

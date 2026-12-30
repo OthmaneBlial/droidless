@@ -1,6 +1,7 @@
 namespace droidless
 
 struct Object {
+    bytes: Vec<u8> = []
     handle: u64
     view: u64 = NONE
     ty: str
@@ -24,6 +25,8 @@ struct Frame {
 
 struct Vm {
     root: u32 = 0
+    files: Map<str, Vec<u8>> = Map.new<str, Vec<u8>>()
+    directories: Set<str> = Set.new<str>()
     prefs: Map<str, u64> = Map.new<str, u64>()
     now: u64 = 0
     epoch: u64 = 0
