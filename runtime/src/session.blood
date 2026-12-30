@@ -38,11 +38,12 @@ pub fn open_bytes(bytes: [u8], width: u32, height: u32, tracing: u32) -> u64 {
     retain(move session)
 }
 
-fn request(mut s: Session, op: str, id: u64, text: str) fails { Error } {
+fn request(mut s: Session, op: str, id: u64, text: str) needs { Platform } fails { Error } {
     let .Some(app) = s.apk else { fail problem("no APK loaded") }
     s.vm.trace = ""
     if op == "start" {
         if s.vm.application != 0 { fail problem("Activity already started") }
+        if text == "persistent" { s.vm.root = 1 }
         s.vm.epoch = std.num.min(id, 0x7fffffffffffffff)
         launch(app, mut s.vm)?
     } else {
@@ -59,7 +60,7 @@ pub fn sync_time(handle: u64, elapsed: u64) -> bool {
 }
 
 @export("droidless_event")
-pub fn dispatch(handle: u64, op: [u8], id: u64, input: [u8]) -> u32 {
+pub fn dispatch(handle: u64, op: [u8], id: u64, input: [u8]) -> u32 needs { Platform } {
     let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0 }
     try {
         if input.len() > MIB || op.len() > 64 { fail problem("input size limit") }

@@ -23,6 +23,8 @@ struct Frame {
 }
 
 struct Vm {
+    root: u32 = 0
+    prefs: Map<str, u64> = Map.new<str, u64>()
     now: u64 = 0
     epoch: u64 = 0
     thread: u64 = 0
@@ -151,6 +153,7 @@ fn Vm.collect(mut vm: Vm) {
     for h in vm.roots { vm.mark(mut marked, mut work, h) }
     for h in vm.statics.values_view() { vm.mark(mut marked, mut work, h) }
     for h in vm.interned.values_view() { vm.mark(mut marked, mut work, h) }
+    for h in vm.prefs.values_view() { vm.mark(mut marked, mut work, h) }
     for h in vm.classes.values_view() { vm.mark(mut marked, mut work, h) }
     for job in vm.jobs {
         vm.mark(mut marked, mut work, job.thread)

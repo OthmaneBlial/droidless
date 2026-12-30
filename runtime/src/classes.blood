@@ -1,6 +1,6 @@
 namespace droidless
 
-fn init_class(apk: Apk, mut vm: Vm, ty: str) fails { Error } {
+fn init_class(apk: Apk, mut vm: Vm, ty: str) needs { Platform } fails { Error } {
     let .Some(loc) = apk.classes.lookup(ty) else { return }
     if vm.initialized.lookup(ty) is .Some(state) {
         if state > REF { fail caused(mut vm, "NoClassDefFoundError", ty, state)? }
@@ -47,7 +47,7 @@ fn init_class(apk: Apk, mut vm: Vm, ty: str) fails { Error } {
     vm.initialized.insert(ty.clone(), 2)
 }
 
-fn field_instruction(apk: Apk, mut vm: Vm, f: Field, s: Step) -> ResultWord fails { Error } {
+fn field_instruction(apk: Apk, mut vm: Vm, f: Field, s: Step) -> ResultWord needs { Platform } fails { Error } {
     let global = s.op >= 0x60
     let read = s.value.size == 0
     check_kind(f.ty, (s.op - 0x44) % 7)?

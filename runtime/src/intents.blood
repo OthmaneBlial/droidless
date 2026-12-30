@@ -18,7 +18,7 @@ fn copy_intent(mut vm: Vm, dst: u64, src: u64) fails { Error } {
     vm.set(dst, "extras", extras)?
 }
 
-fn transfer_intent(apk: Apk, mut vm: Vm, src: u64) -> u64 fails { Error } {
+fn transfer_intent(apk: Apk, mut vm: Vm, src: u64) -> u64 needs { Platform } fails { Error } {
     if src == 0 { return 0 }
     let h = vm.alloc(INTENT)?
     copy_intent(mut vm, h, src)?
@@ -36,7 +36,7 @@ fn transfer_intent(apk: Apk, mut vm: Vm, src: u64) -> u64 fails { Error } {
     h
 }
 
-fn intent_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+fn intent_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     let h = reg(args, 0)?
     let b = reg(args, 1) ?? 0
     let c = reg(args, 2) ?? 0

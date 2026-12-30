@@ -5,7 +5,7 @@ Package {
     ffi: .Some { value: Ffi {
         symbols: ["droidless_*"]
         macos: Link {
-            c_sources: ["native/host.m"]
+            c_sources: ["native/host.m", "native/storage.m"]
             c_flags: ["-fobjc-arc"]
             frameworks: ["AppKit", "QuartzCore"]
         }

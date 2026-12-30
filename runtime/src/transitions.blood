@@ -20,7 +20,7 @@ fn application_call(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fai
     .Some(ResultWord {})
 }
 
-fn observers(apk: Apk, mut vm: Vm, sig: str, h: u64, state: u64) fails { Error } {
+fn observers(apk: Apk, mut vm: Vm, sig: str, h: u64, state: u64) needs { Platform } fails { Error } {
     let stage = match sig {
         "onCreate(Landroid/os/Bundle;)V" => "Created"
         "onStart()V" => "Started", "onResume()V" => "Resumed", "onPause()V" => "Paused"
@@ -37,7 +37,7 @@ fn observers(apk: Apk, mut vm: Vm, sig: str, h: u64, state: u64) fails { Error }
     }
 }
 
-fn start_activity(apk: Apk, mut vm: Vm, h: u64, intent: u64, request: u64) fails { Error } {
+fn start_activity(apk: Apk, mut vm: Vm, h: u64, intent: u64, request: u64) needs { Platform } fails { Error } {
     let comp = vm.field(intent, "component")?
     if comp == 0 { fail problem("unsupported implicit intent ${vm.text(vm.field(intent, "action")?)?}") }
     let name = vm.text(comp)?
@@ -51,7 +51,7 @@ fn start_activity(apk: Apk, mut vm: Vm, h: u64, intent: u64, request: u64) fails
     vm.starts.insert(0, snapshot) ?? fail problem("failed to queue Activity")
 }
 
-fn finish_activity(apk: Apk, mut vm: Vm, h: u64) fails { Error } {
+fn finish_activity(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Error } {
     if vm.field(h, "finishing")? != 0 { return }
     let caller = vm.field(h, "caller")?
     if caller != 0 && vm.activities.contains(caller) && vm.field(caller, "finishing")? == 0 {
@@ -67,7 +67,7 @@ fn finish_activity(apk: Apk, mut vm: Vm, h: u64) fails { Error } {
     vm.set(h, "finishing", 1)?
 }
 
-fn deliver_results(apk: Apk, mut vm: Vm, h: u64) fails { Error } {
+fn deliver_results(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Error } {
     let i = vm.id(h)?
     let pending = vm.heap[i].items.clone()
     vm.heap[i].items.clear()
@@ -78,7 +78,7 @@ fn deliver_results(apk: Apk, mut vm: Vm, h: u64) fails { Error } {
     }
 }
 
-fn phase(apk: Apk, mut vm: Vm, h: u64, stage: str) fails { Error } {
+fn phase(apk: Apk, mut vm: Vm, h: u64, stage: str) needs { Platform } fails { Error } {
     let _ = call(apk, mut vm, "", "on$stage()V", [h])?
     match stage {
         "Start" => fragment_phase(apk, mut vm, h, 3)?
@@ -93,14 +93,14 @@ fn phase(apk: Apk, mut vm: Vm, h: u64, stage: str) fails { Error } {
     }
 }
 
-fn uncover(apk: Apk, mut vm: Vm, h: u64) fails { Error } {
+fn uncover(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Error } {
     phase(apk, mut vm, h, "Restart")?
     phase(apk, mut vm, h, "Start")?
     deliver_results(apk, mut vm, h)?
     phase(apk, mut vm, h, "Resume")?
 }
 
-fn advance(apk: Apk, mut vm: Vm) fails { Error } {
+fn advance(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
     for _ in 0..256 {
         let i = 0u64
         while i + 1 < vm.activities.len() {

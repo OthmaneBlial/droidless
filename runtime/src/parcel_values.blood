@@ -1,6 +1,6 @@
 namespace droidless
 
-fn parcel_value(apk: Apk, mut vm: Vm, p: u64, h: u64, depth: u64) fails { Error } {
+fn parcel_value(apk: Apk, mut vm: Vm, p: u64, h: u64, depth: u64) needs { Platform } fails { Error } {
     if depth > 32 { fail problem("Parcel nesting limit") }
     if h == 0 { return vm.write_word(p, NONE)? }
     let ty = vm.get(h)?.ty.clone()
@@ -42,7 +42,7 @@ fn parcel_value(apk: Apk, mut vm: Vm, p: u64, h: u64, depth: u64) fails { Error 
     }
 }
 
-fn unparcel_value(apk: Apk, mut vm: Vm, p: u64, loader: u64, depth: u64) -> u64 fails { Error } {
+fn unparcel_value(apk: Apk, mut vm: Vm, p: u64, loader: u64, depth: u64) -> u64 needs { Platform } fails { Error } {
     if depth > 32 { fail problem("Parcel nesting limit") }
     let tag = vm.read_word(p)?
     match tag {
@@ -76,7 +76,7 @@ fn unparcel_value(apk: Apk, mut vm: Vm, p: u64, loader: u64, depth: u64) -> u64 
     }
 }
 
-fn parcel_bundle(apk: Apk, mut vm: Vm, p: u64, h: u64, depth: u64) fails { Error } {
+fn parcel_bundle(apk: Apk, mut vm: Vm, p: u64, h: u64, depth: u64) needs { Platform } fails { Error } {
     if depth > 32 { fail problem("Parcel nesting limit") }
     if h == 0 { return vm.write_word(p, NONE)? }
     if vm.get(h)?.ty != BUNDLE { fail problem("expected Bundle") }
@@ -99,7 +99,7 @@ fn parcel_bundle(apk: Apk, mut vm: Vm, p: u64, h: u64, depth: u64) fails { Error
     vm.seek(p, end)?
 }
 
-fn unparcel_bundle(apk: Apk, mut vm: Vm, p: u64, loader: u64, depth: u64) -> u64 fails { Error } {
+fn unparcel_bundle(apk: Apk, mut vm: Vm, p: u64, loader: u64, depth: u64) -> u64 needs { Platform } fails { Error } {
     if depth > 32 { fail problem("Parcel nesting limit") }
     let length = vm.read_word(p)?
     if length == NONE { return 0 }

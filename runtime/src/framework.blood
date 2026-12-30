@@ -34,7 +34,7 @@ fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> Result
     fail problem("unsupported field $owner->${f.key}")
 }
 
-fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultWord fails { Error } {
+fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultWord needs { Platform } fails { Error } {
     let a = if args.len() > 0 { args[0] } else { 0u64 }
     if owner == "Ljava/lang/Class;" || owner == "Ljava/lang/Package;" || owner == "Ljava/lang/ClassLoader;" {
         if reflection(apk, mut vm, owner, sig, args)? is .Some(v) { return v }

@@ -1,0 +1,136 @@
+namespace droidless
+
+const PREFS: str = "Landroid/content/SharedPreferences;"
+const EDITOR: str = "Landroid/content/SharedPreferences$$Editor;"
+
+// Keep the existing on-disk schema. Integers and raw float bits never
+// round-trip through the JavaScript Number type.
+fn read_prefs(mut vm: Vm, h: u64, bytes: [u8]) fails { Error, std.json.Bad } {
+    let source = std.json.Cursor.new(bytes)
+    let doc = source.next_doc()? ?? fail problem("empty preference file")
+    if !source.at_end() || doc.field("schema")?.as_u64()? != 1 { fail problem("invalid preference schema") }
+    let top = doc
+    let fields = 0u64
+    while top.next_field()?.is_some() { fields += 1 }
+    if fields != 2 { fail problem("unexpected preference fields") }
+    let entries = doc.field("values")?
+    while true {
+        let .Some(entry) = entries.next_field()? else { break }
+        let key = entry.key_str()?
+        if vm.get(h)?.fields.len() >= 16384 || vm.get(h)?.fields.contains(key) { fail problem("duplicate or excessive preferences") }
+        let typed = entry.value
+        let member = typed.next_field()? ?? fail problem("missing preference type")
+        if typed.next_field()?.is_some() { fail problem("ambiguous preference type") }
+        let v = member.value
+        let value = match member.key_str()? {
+            "String" => vm.string(v.as_str()?)?
+            "Int" => boxed(mut vm, wrapper_class("I"), v.decode<i32>()?.to_u32().to_u64())?
+            "Long" => boxed(mut vm, wrapper_class("J"), v.as_i64()?.to_u64())?
+            "Float" => boxed(mut vm, wrapper_class("F"), v.decode<u32>()?.to_u64())?
+            "Boolean" => boxed(mut vm, wrapper_class("Z"), truth(v.as_bool()?).bits)?
+            _ => fail problem("unknown preference type")
+        }
+        vm.set(h, key, value)?
+    }
+}
+
+fn save_prefs(vm: Vm, h: u64) -> bool needs { Platform } fails { Error } {
+    if vm.root == 0 { return true }
+    let prefs = vm.get(h)?
+    let out = "{\"schema\":1,\"values\":{"
+    let separator = ""
+    for key in prefs.fields.keys_view() {
+        let v = vm.get(prefs.fields.get(key) ?? 0)?
+        let encoded = match v.ty {
+            "Ljava/lang/String;" => "\"String\":${std.json.encode(v.text)}"
+            "Ljava/lang/Integer;" => "\"Int\":${v.bits.to_i32()}"
+            "Ljava/lang/Long;" => "\"Long\":${v.bits.to_i64()}"
+            "Ljava/lang/Float;" => "\"Float\":${v.bits}"
+            "Ljava/lang/Boolean;" => "\"Boolean\":${v.bits != 0}"
+            _ => fail problem("invalid preference type")
+        }
+        out.push("$separator${std.json.encode(key)}:{$encoded}")
+        if out.len() > MIB - 2 { return false }
+        separator = ","
+    }
+    out.push("}}")
+    write_data(vm.root, prefs.text, out)
+}
+
+fn preferences(mut vm: Vm, name: str, mode: u64) -> u64 needs { Platform } fails { Error } {
+    if mode != 0 { fail problem("only MODE_PRIVATE preferences are supported") }
+    let path = pref_path(name)?
+    if vm.prefs.lookup(path) is .Some(saved) { return saved }
+    if vm.prefs.len() >= 128 { fail problem("preference store limit") }
+    let h = vm.alloc(PREFS)?
+    if read_data(vm.root, path, MIB)? is .Some(bytes) {
+        try { read_prefs(mut vm, h, bytes)? } catch { _ => fail problem("invalid preference file $path") }
+    }
+    vm.set_text(h, path.clone())?
+    vm.prefs.insert(move path, h)
+    h
+}
+
+fn commit_prefs(mut vm: Vm, editor: u64) -> bool needs { Platform } fails { Error } {
+    let i = vm.id(editor)?
+    let owner = vm.heap[i].items.get(0) ?? fail problem("invalid preference editor")
+    let dest = vm.id(owner)?
+    let updated = if vm.heap[i].bits != 0 { Map.new<str, u64>() } else { vm.heap[dest].fields.clone() }
+    let changes = vm.heap[i].fields
+    for key in changes.keys_view() {
+        let v = changes.get(key) ?? 0
+        if v == 0 { let _ = updated.remove(key) }
+        else { updated.insert(key.clone(), v) }
+    }
+    if updated.len() > 16384 { fail problem("preference entry limit") }
+    vm.heap[dest].fields = move updated
+    vm.heap[i].fields = Map.new<str, u64>()
+    vm.heap[i].bits = 0
+    save_prefs(vm, owner)?
+}
+
+fn pref_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args, 0)?
+    let i = vm.id(h)?
+    let b = reg(args, 1) ?? 0
+    if vm.heap[i].ty != owner { fail problem("invalid preference receiver") }
+    if owner == PREFS {
+        if sig == "edit()Landroid/content/SharedPreferences$$Editor;" {
+            let editor = vm.alloc(EDITOR)?
+            let j = vm.id(editor)?
+            vm.heap[j].items.push(h)
+            return .Some(single(editor))
+        }
+        if sig == "contains(Ljava/lang/String;)Z" { return .Some(truth(vm.heap[i].fields.contains(vm.text(b)?))) }
+        let kind = extra_type(sig)
+        if kind.is_empty() || !sig.starts_with("get") || args.len() < 3 { return .None }
+        let key = vm.text(b)?
+        let .Some(value) = vm.heap[i].fields.lookup(key) else {
+            return .Some(as_kind(kind, if is_wide(kind) { pair(args, 2)? } else { args[2] }))
+        }
+        if vm.get(value)?.ty != wrapper_class(kind) { fail thrown("ClassCastException", "wrong preference type for $key") }
+        return .Some(as_kind(kind, if is_ref(kind) { value } else { vm.get(value)?.bits }))
+    }
+    let value = match sig {
+        "clear()Landroid/content/SharedPreferences$$Editor;" => {
+            vm.heap[i].bits = 1
+            return .Some(single(h))
+        }
+        "commit()Z" => return .Some(truth(commit_prefs(mut vm, h)?))
+        "apply()V" => {
+            if !commit_prefs(mut vm, h)? { fail problem("preference write failed") }
+            return .Some(ResultWord {})
+        }
+        "remove(Ljava/lang/String;)Landroid/content/SharedPreferences$$Editor;" => 0u64
+        "putString(Ljava/lang/String;Ljava/lang/String;)Landroid/content/SharedPreferences$$Editor;" => reference(reg(args, 2)?)?
+        "putInt(Ljava/lang/String;I)Landroid/content/SharedPreferences$$Editor;" => boxed(mut vm, wrapper_class("I"), reg(args, 2)?)?
+        "putLong(Ljava/lang/String;J)Landroid/content/SharedPreferences$$Editor;" => boxed(mut vm, wrapper_class("J"), pair(args, 2)?)?
+        "putFloat(Ljava/lang/String;F)Landroid/content/SharedPreferences$$Editor;" => boxed(mut vm, wrapper_class("F"), reg(args, 2)?)?
+        "putBoolean(Ljava/lang/String;Z)Landroid/content/SharedPreferences$$Editor;" => boxed(mut vm, wrapper_class("Z"), reg(args, 2)?)?
+        _ => return .None
+    }
+    let key = vm.text(b)?
+    if vm.heap[i].fields.len() >= 16384 && !vm.heap[i].fields.contains(key) { fail problem("preference editor full") }
+    vm.set(h, key, value)?
+    .Some(single(h))
+}

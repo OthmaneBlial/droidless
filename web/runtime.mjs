@@ -2,7 +2,17 @@
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', {fatal: true});
 
-export function runtime(instance) {
+export async function instantiate(module, io = () => -1) {
+  function droidless_io(root, op, name, n, data, size, output, capacity) {
+    if (root !== 1) return -1;
+    const bytes = (p, len) => new Uint8Array(instance.exports.memory.buffer, p >>> 0, len >>> 0);
+    return io(op, decoder.decode(bytes(name, n)), bytes(data, size), bytes(output, capacity));
+  }
+  const instance = await WebAssembly.instantiate(module, {env: {droidless_io}});
+  return runtime(instance);
+}
+
+function runtime(instance) {
   const api = instance.exports;
   api.__wasm_call_ctors?.();
   let handle = 0n;

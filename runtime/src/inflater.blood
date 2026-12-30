@@ -6,7 +6,7 @@ fn view_type(tag: str) -> str {
     "Landroid/widget/$tag;"
 }
 
-fn inflate(apk: Apk, mut vm: Vm, context: u64, layout: u64, depth: u64) -> u64 fails { Error } {
+fn inflate(apk: Apk, mut vm: Vm, context: u64, layout: u64, depth: u64) -> u64 needs { Platform } fails { Error } {
     if depth > 64 { fail problem("inflater depth or include cycle") }
     let path = apk.resources.string(layout)?
     let .Some(data) = apk.files.get_view(path) else { fail problem("layout missing: $path") }
@@ -14,7 +14,7 @@ fn inflate(apk: Apk, mut vm: Vm, context: u64, layout: u64, depth: u64) -> u64 f
     inflate_element(apk, mut vm, context, tree, 0, depth + 1)?
 }
 
-fn inflate_element(apk: Apk, mut vm: Vm, context: u64, tree: [Element], index: u64, depth: u64) -> u64 fails { Error } {
+fn inflate_element(apk: Apk, mut vm: Vm, context: u64, tree: [Element], index: u64, depth: u64) -> u64 needs { Platform } fails { Error } {
     if depth > 128 { fail problem("inflated View depth limit") }
     let e = tree[index]
     if e.name == "include" {
@@ -47,7 +47,7 @@ fn inflate_element(apk: Apk, mut vm: Vm, context: u64, tree: [Element], index: u
     h
 }
 
-fn perform_click(apk: Apk, mut vm: Vm, h: u64) -> bool fails { Error } {
+fn perform_click(apk: Apk, mut vm: Vm, h: u64) -> bool needs { Platform } fails { Error } {
     let i = vm.view_id(h)?
     if !vm.views[i].enabled || vm.views[i].visible != 0 { return false }
     let listener = vm.views[i].listener
@@ -64,7 +64,7 @@ fn perform_click(apk: Apk, mut vm: Vm, h: u64) -> bool fails { Error } {
     false
 }
 
-fn click_text(apk: Apk, mut vm: Vm, text: str) fails { Error } {
+fn click_text(apk: Apk, mut vm: Vm, text: str) needs { Platform } fails { Error } {
     for h in vm.reachable()? {
         let i = vm.view_id(h)?
         if vm.views[i].text == text || vm.views[i].content_description == text {

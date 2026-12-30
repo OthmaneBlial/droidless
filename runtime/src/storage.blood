@@ -1,0 +1,42 @@
+namespace droidless
+
+// The host only sees paths scoped to an approved package directory.
+// 0 is an ephemeral session. No guest file name becomes an ambient path.
+extern service Platform {
+    fn io(root: u32, op: u32, path: [u8], data: [u8], mut out: [u8]) -> i32 = "droidless_io"
+}
+
+fn read_data(root: u32, path: str, limit: u64) -> Option<Vec<u8>> needs { Platform } fails { Error } {
+    if root == 0 { return .None }
+    let empty: Vec<u8> = []
+    let n = Platform.io(root, 1, path, b"", mut empty)
+    if n == -2 { return .None }
+    if n < 0 { fail problem("cannot read private file $path") }
+    if n.to_u64() > limit { fail problem("private file $path exceeds ${limit / MIB} MiB") }
+    let buf = Vec.filled<u8>(n.to_u64(), 0)
+    if Platform.io(root, 1, path, b"", mut buf) != n { fail problem("private file changed during read: $path") }
+    .Some(move buf)
+}
+
+fn write_data(root: u32, path: str, bytes: [u8]) -> bool needs { Platform } {
+    if root == 0 { return true }
+    let empty: Vec<u8> = []
+    Platform.io(root, 2, path, bytes, mut empty) == 0
+}
+
+fn private_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 120 || name == "." || name == ".." { return false }
+    for ch in name.chars() {
+        if !(ch >= 65 && ch <= 90 || ch >= 97 && ch <= 122 || ch >= 48 && ch <= 57 ||
+            ch == 46 || ch == 95 || ch == 45 || ch == 36) { return false }
+    }
+    true
+}
+
+fn pref_path(name: str) -> str fails { Error } {
+    if !private_name(name) { fail problem("invalid preference name") }
+    let path = "shared_prefs/"
+    for i in 0..name.len() { path.push(hex(name.byte(i).to_u64(), 2)) }
+    path.push(".json")
+    path
+}

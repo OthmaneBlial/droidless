@@ -4,7 +4,7 @@ const FRAGMENT: str = "Landroid/app/Fragment;"
 const MANAGER: str = "Landroid/app/FragmentManager;"
 const TRANSACTION: str = "Landroid/app/FragmentTransaction;"
 
-fn fragment_to(apk: Apk, mut vm: Vm, f: u64, target: u64) fails { Error } {
+fn fragment_to(apk: Apk, mut vm: Vm, f: u64, target: u64) needs { Platform } fails { Error } {
     let level = vm.field(f, "stage")?
     while level < target {
         level += 1
@@ -49,7 +49,7 @@ fn fragment_to(apk: Apk, mut vm: Vm, f: u64, target: u64) fails { Error } {
     }
 }
 
-fn fragment_phase(apk: Apk, mut vm: Vm, h: u64, target: u64) fails { Error } {
+fn fragment_phase(apk: Apk, mut vm: Vm, h: u64, target: u64) needs { Platform } fails { Error } {
     vm.set(h, "stage", target)?
     let m = vm.field(h, "fragments")?
     if m == 0 { return }
@@ -63,7 +63,7 @@ fn fragment_phase(apk: Apk, mut vm: Vm, h: u64, target: u64) fails { Error } {
     }
 }
 
-fn flush_fragments(apk: Apk, mut vm: Vm, m: u64) -> bool fails { Error } {
+fn flush_fragments(apk: Apk, mut vm: Vm, m: u64) -> bool needs { Platform } fails { Error } {
     if m == 0 { return false }
     if vm.field(m, "busy")? != 0 { fail thrown("IllegalStateException", "already executing Fragment transactions") }
     let p = vm.field(m, "pending")?
@@ -90,7 +90,7 @@ fn flush_fragments(apk: Apk, mut vm: Vm, m: u64) -> bool fails { Error } {
     !pending.is_empty()
 }
 
-fn fragment_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+fn fragment_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     let h = reg(args, 0)?
     let b = reg(args, 1) ?? 0
     if owner == MANAGER {

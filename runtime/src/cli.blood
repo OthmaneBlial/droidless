@@ -27,7 +27,7 @@ fn inspect(app: Apk, command: str) -> str fails { Error } {
 
 // Inspect a compiled static method in isolation. Arguments are primitive
 // register words, so command-line input cannot manufacture guest references.
-fn invoke_static(app: Apk, args: [str]) -> str fails { Error } {
+fn invoke_static(app: Apk, args: [str]) -> str needs { Platform } fails { Error } {
     let parts = args[2].split("->")
     if parts.len() != 2 { fail problem("expected a DEX method descriptor") }
     let .Some(loc) = app.resolve(parts[0], parts[1]) else { fail problem("unknown guest method") }
@@ -120,10 +120,12 @@ fn options(args: [str], mut vm: Vm) -> Options fails { Error } {
 }
 
 extern service Screen {
+    fn root(path: [u8], package: [u8]) -> u32 = "droidless_root"
+    fn release(root: u32) = "droidless_release_root"
     fn show(handle: u64, width: u32, height: u32) -> i32 = "droidless_window"
 }
 
-fn cli(args: [str], mut vm: Vm) -> str needs { std.sys.Fs, std.sys.Clock, Screen } fails { Error } {
+fn cli(args: [str], mut vm: Vm) -> str needs { std.sys.Fs, std.sys.Clock, Screen, Platform } fails { Error } {
     let opts = options(args, mut vm)?
     let bytes = std.sys.Fs.read_regular_bounded(opts.file, MAX_APK) ?? fail problem("cannot read ${opts.file} (256 MiB limit)")
     let app = load_apk(bytes)?
@@ -132,6 +134,12 @@ fn cli(args: [str], mut vm: Vm) -> str needs { std.sys.Fs, std.sys.Clock, Screen
         return invoke_static(app, args)?
     }
     if opts.command != "run" { return inspect(app, opts.command)? }
+    if !opts.ephemeral {
+        vm.root = Screen.root(opts.data_dir, app.manifest.package)
+        if vm.root == 0 { fail problem("cannot open private package data for ${app.manifest.package}") }
+    }
+    let storage = vm.root
+    defer Screen.release(storage)
     vm.epoch = (std.sys.Clock.wall().ns / 1000000).to_u64()
     launch(app, mut vm)?
     for a in opts.actions { event(app, mut vm, a.op, a.id, a.text)? }
@@ -154,7 +162,7 @@ fn cli(args: [str], mut vm: Vm) -> str needs { std.sys.Fs, std.sys.Clock, Screen
 }
 
 pub fn main() {
-    provide { std.sys.Host, Screen } {
+    provide { std.sys.Host, Screen, Platform } {
         let args = std.os.args()
         if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
             std.sys.Stdio.eprintln("Usage: droidless run [--headless] APK [--size WIDTHxHEIGHT] [--click LABEL] [--input TEXT] [--back]\n  droidless inspect|manifest|dex|methods|classes|resources APK\n  droidless invoke APK METHOD [WORD ...]")

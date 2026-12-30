@@ -1,12 +1,12 @@
 // Exercise the compiled Blood module directly. Browser checks also drive DOM controls.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {runtime} from '../web/runtime.mjs';
+import {instantiate} from '../web/runtime.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url));
-const {instance, module} = await WebAssembly.instantiate(read('target/droidless.wasm'));
-assert.deepEqual(WebAssembly.Module.imports(module), []);
-const engine = runtime(instance);
+const module = await WebAssembly.compile(read('target/droidless.wasm'));
+assert.deepEqual(WebAssembly.Module.imports(module), [{module:'env', name:'droidless_io', kind:'function'}]);
+const engine = await instantiate(module);
 const all = node => [node, ...node.children.flatMap(all)];
 const counter = read('fixtures/generated/counter.apk');
 const start = () => {

@@ -45,6 +45,10 @@ with tempfile.TemporaryDirectory() as tmp:
     replay(root / "fixtures/generated/counter.apk",
            [{"click": "Increment"}, {"expect": "1"}, {"focus": 0}, {"type": "test"},
             {"click": "Copy input"}, {"expect": "Type heretest"}])
+    prefs = root / "fixtures/generated/preferences.apk"
+    replay(prefs, [{"click": "Edit note"}, {"focus": 0}, {"type": "Keep me"},
+                   {"click": "Save note"}, {"expect": "Keep me"}], data=tmp)
+    replay(prefs, [{"expect": "Keep me"}, {"click": "Clear note"}, {"expect": "No saved note"}], data=tmp)
     replay(root / "fixtures/generated/results.apk",
            [{"click": "Open child"}, {"click": "Return result"}, {"expect": "Result 7:-1:at finish:image/png"},
             {"click": "Open child"}, {"back": True}, {"expect": "Result 7:0:none"}])

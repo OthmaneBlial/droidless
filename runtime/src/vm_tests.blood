@@ -1,7 +1,7 @@
 namespace droidless
 
 test "compiled Java loop, wide calls, exception unwind and inherited dispatch" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, Platform } {
         let data = std.sys.Fs.read("../fixtures/generated/counter.apk")?
         let apk = load_apk(data)?
         let vm = Vm {}
@@ -56,7 +56,7 @@ test "Double text keeps the reference host's decimal notation" {
 }
 
 test "view inflation, listener dispatch, input and redraw share the guest heap" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, Platform } {
         let data = std.sys.Fs.read("../fixtures/generated/counter.apk")?
         let apk = load_apk(data)?
         let vm = Vm {}
@@ -73,7 +73,7 @@ test "view inflation, listener dispatch, input and redraw share the guest heap" 
 }
 
 test "collections delegate guest methods and keep iterators alive across transactions" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, Platform } {
         let apk = load_apk(std.sys.Fs.read("../fixtures/generated/collections.apk")?)?
         let vm = Vm {}
         launch(apk, mut vm)?
@@ -90,7 +90,7 @@ test "collections delegate guest methods and keep iterators alive across transac
 }
 
 test "reflection initializes only the declaring class, dispatches constructors and checks access" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, Platform } {
         let apk = load_apk(std.sys.Fs.read("../fixtures/generated/reflection.apk")?)?
         let vm = Vm {}
         launch(apk, mut vm)?
@@ -101,7 +101,7 @@ test "reflection initializes only the declaring class, dispatches constructors a
 }
 
 test "handler timing, FIFO dispatch, token cancellation and suspended workers" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, Platform } {
         let apk = load_apk(std.sys.Fs.read("../fixtures/generated/scheduling.apk")?)?
         let vm = Vm {}
         let name = "Lorg/droidless/scheduling/MainActivity;"
@@ -132,7 +132,7 @@ test "handler timing, FIFO dispatch, token cancellation and suspended workers" {
 }
 
 test "real Activity results are copied at finish and delivered after restart before resume" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, Platform } {
         let data = std.sys.Fs.read("../fixtures/generated/results.apk")?
         let apk = load_apk(data)?
         let vm = Vm {}
@@ -172,7 +172,7 @@ test "real Activity results are copied at finish and delivered after restart bef
 }
 
 test "DEX observers, queued headless fragments and interrupted Back retain Android ordering" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, Platform } {
         let data = std.sys.Fs.read("../fixtures/generated/intents.apk")?
         let apk = load_apk(data)?
         let vm = Vm {}
@@ -219,7 +219,7 @@ test "DEX observers, queued headless fragments and interrupted Back retain Andro
 }
 
 test "Parcel executes guest CREATOR, snapshots mutable lists and enforces byte boundaries" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, Platform } {
         let data = std.sys.Fs.read("../fixtures/generated/parcels.apk")?
         let apk = load_apk(data)?
         let vm = Vm {}

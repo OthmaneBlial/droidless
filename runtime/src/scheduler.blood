@@ -74,7 +74,7 @@ fn next_wake(vm: Vm) -> i64 {
     (next - vm.now).to_i64()
 }
 
-fn run_job(apk: Apk, mut vm: Vm, mut job: Job) fails { Error } {
+fn run_job(apk: Apk, mut vm: Vm, mut job: Job) needs { Platform } fails { Error } {
     let thread = job.thread
     if !job.frames.is_empty() {
         vm.frames = std.mem.replace(mut job.frames, [])
@@ -92,7 +92,7 @@ fn run_job(apk: Apk, mut vm: Vm, mut job: Job) fails { Error } {
     else { vm.set(thread, "alive", 0)? }
 }
 
-fn pump(apk: Apk, mut vm: Vm) fails { Error } {
+fn pump(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
     if !vm.frames.is_empty() { fail problem("nested guest poll") }
     for _ in 0..1024 {
         let best = NONE

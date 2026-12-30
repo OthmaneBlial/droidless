@@ -155,7 +155,7 @@ function open(file) {
   current.onmessage = event => { if (engine === current) show(event.data); };
   pending = 1;
   arm();
-  current.postMessage({op: 'open', file, width, height, trace: $('tracing').checked});
+  current.postMessage({op: 'open', file, width, height, trace: $('tracing').checked, persist: $('persist').checked});
 }
 
 $('open').onclick = () => $('apk').click();

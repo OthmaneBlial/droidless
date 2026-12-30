@@ -1,7 +1,7 @@
 namespace droidless
 
 // Empty owner requests virtual dispatch using the receiver's runtime class.
-fn begin(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+fn begin(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     if vm.frames.len() >= 128 { fail problem("guest call stack limit reached") }
     vm.calls += 1
     let ty = if owner.is_empty() { vm.get(reg(args, 0)?)?.ty.clone() } else { owner.clone() }
@@ -22,7 +22,7 @@ fn begin(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<Resu
     .Some(framework(apk, mut vm, base, sig, args)?)
 }
 
-fn call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultWord fails { Error } {
+fn call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultWord needs { Platform } fails { Error } {
     let base = vm.frames.len()
     if begin(apk, mut vm, owner, sig, args)? is .Some(v) { return v }
     execute(apk, mut vm, base)?
@@ -33,7 +33,7 @@ fn decode(mut f: Frame, code: [u16]) -> Step fails { Error } {
     step(code, mut f.regs, mut f.pc, mut f.result, mut f.caught)?
 }
 
-fn process(apk: Apk, mut vm: Vm, i: u64) -> Option<ResultWord> fails { Error } {
+fn process(apk: Apk, mut vm: Vm, i: u64) -> Option<ResultWord> needs { Platform } fails { Error } {
     let loc = vm.frames[i].method
     let d = apk.dex[loc.module]
     let m = d.methods[loc.index]
@@ -158,7 +158,7 @@ fn unwind(apk: Apk, mut vm: Vm, base: u64, move err: Error) fails { Error } {
     fail Error { message: details, guest: fault, exception: err.exception }
 }
 
-fn execute(apk: Apk, mut vm: Vm, base: u64) -> ResultWord fails { Error } {
+fn execute(apk: Apk, mut vm: Vm, base: u64) -> ResultWord needs { Platform } fails { Error } {
     while vm.frames.len() > base {
         let i = vm.frames.len() - 1
         let action = try process(apk, mut vm, i)

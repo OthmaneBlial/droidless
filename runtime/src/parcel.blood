@@ -65,7 +65,7 @@ fn Vm.read_string(mut vm: Vm, p: u64) -> u64 fails { Error } {
     vm.string(utf16(chars[0..n])?)?
 }
 
-fn parcel_object(apk: Apk, mut vm: Vm, p: u64, h: u64, flags: u64) fails { Error } {
+fn parcel_object(apk: Apk, mut vm: Vm, p: u64, h: u64, flags: u64) needs { Platform } fails { Error } {
     if h == 0 { return vm.write_word(p, NONE)? }
     let ty = vm.get(h)?.ty.clone()
     if !apk.is_a(ty, "Landroid/os/Parcelable;") { fail problem("not Parcelable: $ty") }
@@ -73,7 +73,7 @@ fn parcel_object(apk: Apk, mut vm: Vm, p: u64, h: u64, flags: u64) fails { Error
     let _ = call(apk, mut vm, "", "writeToParcel(Landroid/os/Parcel;I)V", [h, p, flags])?
 }
 
-fn unparcel_object(apk: Apk, mut vm: Vm, p: u64, loader: u64, depth: u64) -> u64 fails { Error } {
+fn unparcel_object(apk: Apk, mut vm: Vm, p: u64, loader: u64, depth: u64) -> u64 needs { Platform } fails { Error } {
     let label = vm.read_string(p)?
     if label == 0 { return 0 }
     let name = vm.text(label)?
@@ -103,7 +103,7 @@ fn unparcel_object(apk: Apk, mut vm: Vm, p: u64, loader: u64, depth: u64) -> u64
     v.bits
 }
 
-fn parcel_access(apk: Apk, mut vm: Vm, p: u64, sig: str, args: [u64], depth: u64) -> Option<ResultWord> fails { Error } {
+fn parcel_access(apk: Apk, mut vm: Vm, p: u64, sig: str, args: [u64], depth: u64) -> Option<ResultWord> needs { Platform } fails { Error } {
     let b = reg(args, 1) ?? 0
     if sig.starts_with("read") && sig.contains("Ljava/lang/ClassLoader;") && b != 0 && vm.get(b)?.ty != "Ljava/lang/ClassLoader;" {
         fail problem("invalid Parcel class loader")
@@ -150,7 +150,7 @@ fn parcel_access(apk: Apk, mut vm: Vm, p: u64, sig: str, args: [u64], depth: u64
     .Some(ResultWord {})
 }
 
-fn parcel_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+fn parcel_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     if owner == PARCEL && sig == "obtain()Landroid/os/Parcel;" { return .Some(single(vm.alloc(PARCEL)?)) }
     let h = reg(args, 0)?
     if owner != PARCEL {

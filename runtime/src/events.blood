@@ -1,6 +1,6 @@
 namespace droidless
 
-fn event(apk: Apk, mut vm: Vm, action: str, id: u64, text: str) fails { Error } {
+fn event(apk: Apk, mut vm: Vm, action: str, id: u64, text: str) needs { Platform } fails { Error } {
     vm.budget = 0
     match action {
         "tick" => {}

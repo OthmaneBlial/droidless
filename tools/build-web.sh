@@ -3,6 +3,9 @@ set -eu
 cd "$(dirname "$0")/.."
 mkdir -p target/web
 (
+    DROIDLESS_WASM_LD="${BLOOD_WASM_LD:-$(command -v wasm-ld || echo /opt/homebrew/opt/lld/bin/wasm-ld)}"
+    [ -x "$DROIDLESS_WASM_LD" ] || { echo "Set BLOOD_WASM_LD to the absolute path of wasm-ld" >&2; exit 1; }
+    export DROIDLESS_WASM_LD BLOOD_WASM_LD="$PWD/tools/wasm-link.sh"
     cd runtime
     blood build --release --target wasm32-unknown-unknown --emit cdylib -o ../target/droidless.wasm
 )

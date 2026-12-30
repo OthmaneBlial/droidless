@@ -1,6 +1,6 @@
 namespace droidless
 
-fn enter(apk: Apk, mut vm: Vm, ty: str, intent: u64) fails { Error } {
+fn enter(apk: Apk, mut vm: Vm, ty: str, intent: u64) needs { Platform } fails { Error } {
     if !apk.classes.contains(ty) || !apk.is_a(ty, "Landroid/app/Activity;") { fail problem("unsupported Activity $ty") }
     if vm.activities.len() >= 64 { fail problem("Activity stack limit") }
     init_class(apk, mut vm, ty)?
@@ -24,7 +24,7 @@ fn enter(apk: Apk, mut vm: Vm, ty: str, intent: u64) fails { Error } {
     phase(apk, mut vm, h, "Resume")?
 }
 
-fn launch(apk: Apk, mut vm: Vm) fails { Error } {
+fn launch(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
     if apk.manifest.main_activity.is_empty() { fail problem("manifest has no enabled MAIN/LAUNCHER Activity") }
     vm.prepare_main()?
     let name = apk.manifest.application
@@ -46,7 +46,7 @@ fn launch(apk: Apk, mut vm: Vm) fails { Error } {
     vm.collect()
 }
 
-fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     let h = reg(args, 0)?
     let b = reg(args, 1) ?? 0
     match sig {
@@ -85,13 +85,14 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
     .Some(ResultWord {})
 }
 
-fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     if owner == "Landroid/app/Application;" {
         if application_call(mut vm, sig, args)? is .Some(v) { return .Some(v) }
     }
     if owner == MANAGER || owner == TRANSACTION || owner == FRAGMENT {
         return fragment_api(apk, mut vm, owner, sig, args)?
     }
+    if owner == PREFS || owner == EDITOR { return pref_api(mut vm, owner, sig, args)? }
     if owner == PARCEL || owner == BUNDLE || owner == URI {
         if parcel_api(apk, mut vm, owner, sig, args)? is .Some(v) { return .Some(v) }
     }
@@ -116,6 +117,16 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     }
     if apk.is_a(owner, "Landroid/content/Context;") {
         match sig {
+            "getSharedPreferences(Ljava/lang/String;I)Landroid/content/SharedPreferences;" => {
+                let name = vm.text(reg(args, 1)?)?
+                return .Some(single(preferences(mut vm, name, reg(args, 2)?)?))
+            }
+            "getPreferences(I)Landroid/content/SharedPreferences;" => {
+                let cls = java_name(vm.get(reg(args, 0)?)?.ty)
+                let prefix = "${apk.manifest.package}."
+                let name = if cls.starts_with(prefix) { cls[prefix.len()..cls.len()].clone() } else { cls.clone() }
+                return .Some(single(preferences(mut vm, name, reg(args, 1)?)?))
+            }
             "getApplicationContext()Landroid/content/Context;" => return .Some(single(vm.application))
             "getPackageName()Ljava/lang/String;" => return vm_reply(mut vm, apk.manifest.package.clone())?
             "getString(I)Ljava/lang/String;" | "getText(I)Ljava/lang/CharSequence;" => return vm_reply(mut vm, apk.resources.string(args[1])?)?

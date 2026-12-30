@@ -20,7 +20,7 @@ fn package_name(ty: str) -> str {
     ""
 }
 
-fn reflection(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+fn reflection(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     let a = reg(args, 0) ?? 0
     if owner == "Ljava/lang/Package;" && sig == "getName()Ljava/lang/String;" {
         let name = vm.get(a)?.text.clone()
@@ -124,7 +124,7 @@ fn known_class(apk: Apk, ty: str) -> bool {
     }
 }
 
-priv fn load_class(apk: Apk, mut vm: Vm, arg: u64, arrays: bool, initialize: bool) -> u64 fails { Error } {
+priv fn load_class(apk: Apk, mut vm: Vm, arg: u64, arrays: bool, initialize: bool) -> u64 needs { Platform } fails { Error } {
     let name = vm.get(arg)?.text.clone()
     let err = thrown("ClassNotFoundException", name.clone())
     if name.contains("/") || name.is_empty() { fail err }
@@ -144,7 +144,7 @@ priv fn load_class(apk: Apk, mut vm: Vm, arg: u64, arrays: bool, initialize: boo
     vm.class_object(ty)?
 }
 
-fn instantiate(apk: Apk, mut vm: Vm, ty: str) -> u64 fails { Error } {
+fn instantiate(apk: Apk, mut vm: Vm, ty: str) -> u64 needs { Platform } fails { Error } {
     let denied = thrown("IllegalAccessException", java_name(ty))
     let absent = thrown("InstantiationException", java_name(ty))
     if ty == "Ljava/lang/Void;" { fail denied }

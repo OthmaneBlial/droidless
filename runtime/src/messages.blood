@@ -46,7 +46,7 @@ fn message_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { 
     .Some(ResultWord {})
 }
 
-fn handle_message(apk: Apk, mut vm: Vm, handler: u64, h: u64) fails { Error } {
+fn handle_message(apk: Apk, mut vm: Vm, handler: u64, h: u64) needs { Platform } fails { Error } {
     let runnable = vm.field(h, "callback")?
     if runnable != 0 {
         let _ = call(apk, mut vm, "", "run()V", [runnable])?
@@ -57,7 +57,7 @@ fn handle_message(apk: Apk, mut vm: Vm, handler: u64, h: u64) fails { Error } {
     let _ = call(apk, mut vm, "", "handleMessage(Landroid/os/Message;)V", [handler, h])?
 }
 
-fn handler_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+fn handler_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     vm.prepare_main()?
     let a = reg(args, 0)?
     let b = reg(args, 1) ?? 0

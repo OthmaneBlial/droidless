@@ -10,12 +10,12 @@ fn modified() -> Error { Error { exception: "Ljava/util/ConcurrentModificationEx
 fn exhausted() -> Error { Error { exception: "Ljava/util/NoSuchElementException;", message: "collection exhausted" } }
 fn immutable() -> Error { thrown("UnsupportedOperationException", "read-only collection") }
 
-fn equal(apk: Apk, mut vm: Vm, a: u64, b: u64) -> bool fails { Error } {
+fn equal(apk: Apk, mut vm: Vm, a: u64, b: u64) -> bool needs { Platform } fails { Error } {
     if a == 0 { return b == 0 }
     call(apk, mut vm, "", "equals(Ljava/lang/Object;)Z", [a, b])?.bits != 0
 }
 
-fn locate(apk: Apk, mut vm: Vm, h: u64, query: u64, step: u64, start: u64, reverse: bool) -> u64 fails { Error } {
+fn locate(apk: Apk, mut vm: Vm, h: u64, query: u64, step: u64, start: u64, reverse: bool) -> u64 needs { Platform } fails { Error } {
     let i = vm.id(h)?
     let version = vm.heap[i].bits
     let snapshot = vm.heap[i].ty == COW
@@ -49,7 +49,7 @@ fn cursor(mut vm: Vm, owner: u64) -> u64 fails { Error } {
     h
 }
 
-fn iterate(apk: Apk, mut vm: Vm, sig: str, h: u64) -> Option<ResultWord> fails { Error } {
+fn iterate(apk: Apk, mut vm: Vm, sig: str, h: u64) -> Option<ResultWord> needs { Platform } fails { Error } {
     let inner = vm.field(h, "inner")?
     if inner != 0 {
         if sig == "remove()V" { fail immutable() }
@@ -87,7 +87,7 @@ fn iterate(apk: Apk, mut vm: Vm, sig: str, h: u64) -> Option<ResultWord> fails {
     }
 }
 
-fn readonly(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+fn readonly(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     if sig.starts_with("remove") || sig.starts_with("add") || sig.starts_with("retain") ||
         sig.starts_with("set(") || sig == "clear()V" { fail immutable() }
     let delegated = Vec.with_capacity<u64>(args.len())
@@ -100,7 +100,7 @@ fn readonly(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> f
     .Some(single(h))
 }
 
-fn map_methods(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+fn map_methods(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     let h = args[0]
     let i = vm.id(h)?
     let key = reg(args, 1) ?? 0
@@ -172,7 +172,7 @@ fn map_methods(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<R
     .Some(ResultWord {})
 }
 
-fn fifo_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+fn fifo_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     let h = args[0]
     let i = vm.id(h)?
     let b = reg(args, 1) ?? 0
@@ -226,7 +226,7 @@ fn fifo_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> f
     .Some(ResultWord {})
 }
 
-fn list_methods(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+fn list_methods(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     let h = args[0]
     let i = vm.id(h)?
     let b = reg(args, 1) ?? 0
@@ -314,7 +314,7 @@ fn list_methods(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<
     .Some(ResultWord {})
 }
 
-fn collections(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+fn collections(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     if args.is_empty() { return .None }
     let h = args[0]
     if ty == CURSOR { return iterate(apk, mut vm, sig, h)? }
