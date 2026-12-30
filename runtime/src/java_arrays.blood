@@ -1,0 +1,114 @@
+namespace droidless
+
+fn array_copy(apk: Apk, mut vm: Vm, args: [u64]) fails { Error } {
+    let source = reg(args, 0)?
+    let dest = reg(args, 2)?
+    let i = vm.id(source)?
+    let j = vm.id(dest)?
+    if !vm.heap[i].ty.starts_with("[") || !vm.heap[j].ty.starts_with("[") {
+        fail thrown("ArrayStoreException", "expected arrays")
+    }
+    let from = component(vm.heap[i].ty)?.to_owned()
+    let to = component(vm.heap[j].ty)?.to_owned()
+    if from != to && (!is_ref(from) || !is_ref(to)) { fail thrown("ArrayStoreException", "incompatible arrays") }
+    let a = primitive(args[1])?
+    let b = primitive(reg(args, 3)?)?
+    let n = primitive(reg(args, 4)?)?
+    if a+n > vm.heap[i].items.len() || b+n > vm.heap[j].items.len() { fail thrown("ArrayIndexOutOfBoundsException", "arraycopy range") }
+    let check = is_ref(to) && !apk.is_a(from, to)
+    for k in 0..n {
+        let index = if i == j && b > a { n - k - 1 } else { k }
+        let v = vm.heap[i].items[a+index]
+        if check { array_set(apk, mut vm, dest, b+index, v)? }
+        else { vm.heap[j].items[b+index] = v }
+    }
+}
+
+fn guest_compare(apk: Apk, mut vm: Vm, comparator: u64, a: u64, b: u64) -> i32 needs { Platform } fails { Error } {
+    if comparator != 0 {
+        return call(apk, mut vm, "", "compare(Ljava/lang/Object;Ljava/lang/Object;)I", [comparator, a, b])?.bits.to_i32()
+    }
+    if !apk.is_a(vm.get(a)?.ty, "Ljava/lang/Comparable;") { fail thrown("ClassCastException", "not Comparable") }
+    call(apk, mut vm, "", "compareTo(Ljava/lang/Object;)I", [a, b])?.bits.to_i32()
+}
+
+// A comparator may run arbitrary guest code. Sort a snapshot and check
+// for reentrant mutation before committing the stable merge.
+fn guest_sort(apk: Apk, mut vm: Vm, h: u64, start: u64, end: u64, cmp: u64) needs { Platform } fails { Error } {
+    let i = vm.id(h)?
+    if start.to_i32() > end.to_i32() { fail thrown("IllegalArgumentException", "reversed range") }
+    if start > vm.heap[i].items.len() || end > vm.heap[i].items.len() { fail thrown("ArrayIndexOutOfBoundsException", "sort range") }
+    let n = end-start
+    if n > 16384 { fail problem("sort exceeds 16384 elements") }
+    let before = Vec.with_capacity<u64>(n)
+    for pos in start..end { before.push(vm.heap[i].items[pos]) }
+    let src = before.clone()
+    let temp = Vec.filled<u64>(n, 0)
+    let step = 1u64
+    while step < n {
+        let low = 0u64
+        while low < n {
+            let mid = std.num.min(low+step, n)
+            let high = std.num.min(mid+step, n)
+            let left = low
+            let right = mid
+            for index in low..high {
+                if right == high || left < mid && guest_compare(apk, mut vm, cmp, src[left], src[right])? <= 0 {
+                    temp[index] = src[left]
+                    left += 1
+                } else {
+                    temp[index] = src[right]
+                    right += 1
+                }
+            }
+            low = high
+        }
+        temp = std.mem.replace(mut src, move temp)
+        step *= 2
+    }
+    if vm.heap[i].items.len() < end { fail modified() }
+    for k in 0..n { if vm.heap[i].items[start+k] != before[k] { fail modified() } }
+    for k in 0..n { vm.heap[i].items[start+k] = src[k] }
+}
+
+fn array_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = vm.list_data(reg(args, 0)?)?
+    let b = reg(args, 1) ?? 0
+    let i = vm.id(h)?
+    let n = vm.heap[i].items.len()
+    match sig {
+        "clone()Ljava/lang/Object;" => {
+            let ty = vm.heap[i].ty.clone()
+            let copy = vm.array(ty, n.to_i32())?
+            let dest = vm.id(copy)?
+            vm.heap[dest].items = vm.heap[i].items.clone()
+            return .Some(single(copy))
+        }
+        "fill([II)V" | "fill([ZZ)V" | "fill([BB)V" | "fill([Ljava/lang/Object;Ljava/lang/Object;)V" => {
+            for j in 0..n { array_set(apk, mut vm, h, j, b)? }
+        }
+        "asList([Ljava/lang/Object;)Ljava/util/List;" => {
+            let list = vm.alloc(FIXED_LIST)?
+            vm.set(list, "array", h)?
+            return .Some(single(list))
+        }
+        "sort([Ljava/lang/Object;)V" | "sort([Ljava/lang/Object;Ljava/util/Comparator;)V" |
+        "sort(Ljava/util/List;)V" | "sort(Ljava/util/List;Ljava/util/Comparator;)V" => guest_sort(apk, mut vm, h, 0, n, b)?
+        "sort([Ljava/lang/Object;II)V" | "sort([Ljava/lang/Object;IILjava/util/Comparator;)V" =>
+            guest_sort(apk, mut vm, h, b, reg(args, 2)?, reg(args, 3) ?? 0)?
+        "binarySearch([Ljava/lang/Object;Ljava/lang/Object;)I" => {
+            let lo = 0u64
+            let hi = n
+            while lo < hi {
+                let mid = (lo + hi) / 2
+                let value = vm.heap[i].items[mid]
+                let order = guest_compare(apk, mut vm, 0, value, b)?
+                if order == 0 { return .Some(single(mid)) }
+                if order < 0 { lo = mid + 1 } else { hi = mid }
+            }
+            return .Some(integer(-1 - lo.to_i32()))
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}

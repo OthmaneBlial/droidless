@@ -1,0 +1,115 @@
+namespace droidless
+
+const TIME_UNIT: str = "Ljava/util/concurrent/TimeUnit;"
+const ENUM: str = "Ljava/lang/Enum;"
+
+fn time_nanos(name: str) -> i64 fails { Error } {
+    match name {
+        "NANOSECONDS" => 1, "MICROSECONDS" => 1000, "MILLISECONDS" => 1000000
+        "SECONDS" => 1000000000, "MINUTES" => 60000000000, "HOURS" => 3600000000000
+        "DAYS" => 86400000000000
+        _ => fail problem("unsupported TimeUnit $name")
+    }
+}
+
+fn enum_member(mut vm: Vm, ty: str, name: str, ordinal: u64) -> u64 fails { Error } {
+    let key = "$ty->$name:$ty"
+    if vm.statics.lookup(key) is .Some(value) { return value }
+    let h = vm.alloc(ty)?
+    vm.set_text(h, name.clone())?
+    vm.set(h, "ordinal", ordinal)?
+    vm.statics.insert(move key, h)
+    h
+}
+
+fn enum_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args, 0)?
+    match sig {
+        "<init>(Ljava/lang/String;I)V" => {
+            let name = vm.text(reg(args, 1)?)?
+            vm.set_text(h, move name)?
+            vm.set(h, "ordinal", reg(args, 2)?)?
+            .Some(ResultWord {})
+        }
+        "name()Ljava/lang/String;" | "toString()Ljava/lang/String;" => {
+            let text = vm.text(h)?
+            .Some(single(vm.intern(text)?))
+        }
+        "ordinal()I" => .Some(single(vm.field(h, "ordinal")?))
+        "valueOf(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Enum;" => {
+            let ty = vm.get(h)?.text.clone()
+            let name = vm.get(reg(args, 1)?)?.text.clone()
+            init_class(apk, mut vm, ty)?
+            if apk.classes.lookup(ty) is .Some(cls) {
+                for index in apk.class_at(cls).statics {
+                    let f = apk.dex[cls.module].fields[index]
+                    if f.ty != ty { continue }
+                    let value = vm.statics.get("$ty->${f.key}") ?? 0
+                    if value != 0 && vm.get(value)?.text == name { return .Some(single(value)) }
+                }
+            }
+            fail thrown("IllegalArgumentException", "no enum constant $ty.$name")
+        }
+        "toNanos(J)J" | "toMillis(J)J" | "toSeconds(J)J" => {
+            let factor = time_nanos(vm.get(h)?.text)?
+            let divisor = if sig == "toSeconds(J)J" { 1000000000i64 } else if sig == "toMillis(J)J" { 1000000i64 } else { 1i64 }
+            let n = pair(args, 1)?.to_i64()
+            let mul = std.num.max(1i64, factor/divisor)
+            let result = if factor < divisor { n / (divisor/factor) }
+                else if n > std.i64.MAX/mul { std.i64.MAX }
+                else if n < std.i64.MIN/mul { std.i64.MIN }
+                else { n * mul }
+            .Some(wide(result.to_u64()))
+        }
+        _ => .None
+    }
+}
+
+@overflow(wrap)
+fn atomic_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args, 0)?
+    let i = vm.id(h)?
+    let old = vm.heap[i].bits
+    match sig {
+        "<init>()V" => {}
+        "<init>(I)V" | "<init>(Z)V" | "set(Z)V" | "set(I)V" => vm.heap[i].bits = primitive(reg(args, 1)?)?
+        "<init>(J)V" | "set(J)V" => vm.heap[i].bits = pair(args, 1)?
+        "get()I" | "get()Z" => return .Some(single(old))
+        "get()J" => return .Some(wide(old))
+        "getAndSet(Z)Z" | "getAndSet(I)I" => {
+            vm.heap[i].bits = primitive(reg(args, 1)?)?
+            return .Some(single(old))
+        }
+        "compareAndSet(II)Z" | "compareAndSet(ZZ)Z" => {
+            let yes = old == reg(args, 1)?
+            if yes { vm.heap[i].bits = primitive(reg(args, 2)?)? }
+            return .Some(truth(yes))
+        }
+        "incrementAndGet()I" | "decrementAndGet()I" | "getAndIncrement()I" | "getAndDecrement()I" => {
+            let n = if sig.contains("ecrement") { old - 1 } else { old + 1 }
+            vm.heap[i].bits = n & NONE
+            return .Some(single(if sig.starts_with("get") { old } else { n & NONE }))
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+fn weak_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let i = vm.id(reg(args, 0)?)?
+    // bits is deliberately outside the GC root walk. Handles are never reused.
+    match sig {
+        "<init>(Ljava/lang/Object;)V" | "<init>(Ljava/lang/Object;Ljava/lang/ref/ReferenceQueue;)V" => {
+            if args.len() > 2 && args[2] != 0 { fail problem("unsupported ReferenceQueue") }
+            vm.heap[i].bits = reference(reg(args, 1)?)?
+        }
+        "clear()V" => vm.heap[i].bits = 0
+        "get()Ljava/lang/Object;" => {
+            let h = vm.heap[i].bits
+            let live = h > REF && h - REF <= vm.slots.len() && vm.slots[h - REF - 1] != NONE
+            return .Some(single(if live { h } else { 0 }))
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}

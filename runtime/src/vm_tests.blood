@@ -79,6 +79,27 @@ test "collections delegate guest methods and keep iterators alive across transac
         launch(apk, mut vm)?
         assert snapshot(vm)?.contains("Collections passed")
         assert call(apk, mut vm, "Lorg/droidless/collections/HashtableContract;", "run()I", [])?.bits == 1
+        let sort = "Lorg/droidless/collections/ArraySortContract;"
+        let weak = "Lorg/droidless/collections/WeakReferenceContract;"
+        try {
+            assert call(apk, mut vm, sort, "contract()I", [])?.bits == 1
+            let _ = call(apk, mut vm, sort, "prepareMutation()Ljava/lang/Object;", [])?
+            let changed = try call(apk, mut vm, sort, "mutate()V", [])
+            assert changed is .Err(_)
+            assert call(apk, mut vm, sort, "mutationKept()I", [])?.bits == 1
+            let _ = call(apk, mut vm, weak, "prepare()Ljava/lang/Object;", [])?
+            vm.collect()
+            assert call(apk, mut vm, weak, "retained()I", [])?.bits == 1
+            let _ = call(apk, mut vm, weak, "release()V", [])?
+            vm.collect()
+            assert call(apk, mut vm, weak, "collected()I", [])?.bits == 1
+            let _ = call(apk, mut vm, weak, "reset()Ljava/lang/Object;", [])?
+            let _ = call(apk, mut vm, weak, "clear()V", [])?
+            assert call(apk, mut vm, weak, "cleared()I", [])?.bits == 1
+        } catch { e => {
+            std.sys.Stdio.eprintln(e.message)
+            fail e
+        } }
         let name = "Lorg/droidless/collections/MainActivity;"
         let _ = call(apk, mut vm, name, "retain()V", [])?
         vm.collect()
@@ -250,5 +271,28 @@ test "Parcel executes guest CREATOR, snapshots mutable lists and enforces byte b
             std.sys.Stdio.eprintln(e.message)
             fail e
         } }
+    }
+}
+
+test "arraycopy overlaps, a fixed list aliases its array and atomic arithmetic wraps" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/collections.apk")?)?
+        let vm = Vm {}
+        let nums = vm.array("[I", 4)?
+        for j in 0..4 { array_set(apk, mut vm, nums, j, j+1)? }
+        array_copy(apk, mut vm, [nums, 0, nums, 1, 3])?
+        assert vm.get(nums)?.items[1] == 1 && vm.get(nums)?.items[3] == 3
+        let strings = vm.array("[Ljava/lang/String;", 1)?
+        let list = call(apk, mut vm, "Ljava/util/Arrays;", "asList([Ljava/lang/Object;)Ljava/util/List;", [strings])?.bits
+        let s = vm.intern("shared")?
+        let _ = call(apk, mut vm, "", "set(ILjava/lang/Object;)Ljava/lang/Object;", [list, 0, s])?
+        assert vm.get(strings)?.items[0] == s
+        let atomic = vm.alloc("Ljava/util/concurrent/atomic/AtomicInteger;")?
+        let _ = call(apk, mut vm, "", "<init>(I)V", [atomic, 0x7fffffff])?
+        assert call(apk, mut vm, "", "incrementAndGet()I", [atomic])?.bits == 0x80000000
+        let seconds = enum_member(mut vm, TIME_UNIT, "SECONDS", 3)?
+        assert call(apk, mut vm, "", "toNanos(J)J", [seconds, 1, 0])?.bits == 1000000000
+        assert call(apk, mut vm, "", "toNanos(J)J", [seconds, 0, 0x80000000])?.bits == 0x8000000000000000
+        assert call(apk, mut vm, "Ljava/lang/Long;", "rotateRight(JI)J", [1, 0, 1])?.bits == 0x8000000000000000
     }
 }

@@ -2,6 +2,13 @@ namespace droidless
 
 // Collection members and alternating map keys/values live in Object.items
 // for ordinary guest tracing. bits counts structural mutations.
+const FIXED_LIST: str = "Ljava/util/Arrays$$ArrayList;"
+
+fn Vm.list_data(vm: Vm, h: u64) -> u64 fails { Error } {
+    if vm.get(h)?.ty == FIXED_LIST { return vm.field(h, "array")? }
+    h
+}
+
 const COW: str = "Ljava/util/concurrent/CopyOnWriteArrayList;"
 const FIFO: str = "Ljava/util/concurrent/LinkedBlockingQueue;"
 const CURSOR: str = "Ljava/util/Iterator;"
@@ -227,11 +234,19 @@ fn fifo_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> n
 }
 
 fn list_methods(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
-    let h = args[0]
+    let h = vm.list_data(args[0])?
     let i = vm.id(h)?
     let b = reg(args, 1) ?? 0
     let c = reg(args, 2) ?? 0
     let n = vm.heap[i].items.len()
+    if ty == FIXED_LIST {
+        if sig.starts_with("remove") || sig.starts_with("add") || sig == "clear()V" { fail immutable() }
+        if sig == "iterator()Ljava/util/Iterator;" {
+            let iter = cursor(mut vm, h)?
+            vm.set(iter, "immutable", 1)?
+            return .Some(single(iter))
+        }
+    }
     let bounds = thrown("IndexOutOfBoundsException", "index ${b.to_i32()}, size $n")
     if ty == FIFO {
         if fifo_api(apk, mut vm, sig, args)? is .Some(r) { return .Some(r) }
@@ -253,7 +268,9 @@ fn list_methods(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<
             if sig.starts_with("remove") {
                 let _ = vm.heap[i].items.remove(b) ?? fail modified()
                 vm.heap[i].bits += 1
-            } else if sig.starts_with("set") { vm.heap[i].items[b] = c }
+            } else if sig.starts_with("set") {
+                if ty == FIXED_LIST { array_set(apk, mut vm, h, b, c)? } else { vm.heap[i].items[b] = c }
+            }
             return .Some(single(old))
         }
         "push(Ljava/lang/Object;)Ljava/lang/Object;" | "add(Ljava/lang/Object;)Z" | "add(ILjava/lang/Object;)V" => {
@@ -278,7 +295,7 @@ fn list_methods(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<
         }
         "addAll(Ljava/util/Collection;)Z" | "<init>(Ljava/util/Collection;)V" => {
             let source = if vm.get(b)?.ty.starts_with("Ldroidless/runtime/Unmodifiable") { vm.field(b, "backing")? } else { b }
-            let list = vm.get(source)?.items.clone()
+            let list = vm.get(vm.list_data(source)?)?.items.clone()
             for item in list { let _ = call(apk, mut vm, "", "add(Ljava/lang/Object;)Z", [h, item])? }
             if sig.starts_with("add") { return .Some(truth(vm.heap[i].items.len() != n)) }
         }

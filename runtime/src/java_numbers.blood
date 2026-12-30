@@ -58,6 +58,38 @@ fn boxed(mut vm: Vm, ty: str, bits: u64) -> u64 fails { Error } {
 fn number_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
     let a = reg(args, 0) ?? 0
     match sig {
+        "bitCount(J)I" | "bitCount(I)I" => {
+            let bits = if args.len() == 2 { pair(args, 0)? } else { a }
+            let count = 0u64
+            while bits != 0 {
+                bits &= bits-1
+                count += 1
+            }
+            return .Some(single(count))
+        }
+        "rotateRight(JI)J" | "rotateLeft(JI)J" => {
+            let bits = pair(args, 0)?
+            let count = primitive(reg(args, 2)?)? & 63
+            let shift = if sig.starts_with("rotateRight") { count } else { (64-count) & 63 }
+            return .Some(wide((bits >> shift) | (bits << ((64-shift)&63))))
+        }
+        "equals(Ljava/lang/Object;)Z" => {
+            let b = reg(args, 1)?
+            return .Some(truth(b != 0 && vm.get(b)?.ty == owner && vm.get(a)?.bits == vm.get(b)?.bits))
+        }
+        "hashCode()I" => {
+            let bits = vm.get(a)?.bits
+            if owner == "Ljava/lang/Boolean;" { return .Some(single(if bits == 0 { 1237 } else { 1231 })) }
+            return .Some(single((bits ^ (bits >> 32)) & NONE))
+        }
+        "compareTo(Ljava/lang/Object;)I" | "compareTo(Ljava/lang/Integer;)I" | "compareTo(Ljava/lang/Long;)I" => {
+            let b = reg(args, 1)?
+            if vm.get(b)?.ty != owner { fail thrown("ClassCastException", "number comparison") }
+            if owner != "Ljava/lang/Integer;" && owner != "Ljava/lang/Long;" { return .None }
+            let x = if owner == "Ljava/lang/Long;" { vm.get(a)?.bits.to_i64() } else { vm.get(a)?.bits.to_i32().to_i64() }
+            let y = if owner == "Ljava/lang/Long;" { vm.get(b)?.bits.to_i64() } else { vm.get(b)?.bits.to_i32().to_i64() }
+            return .Some(integer(if x == y { 0 } else if x < y { -1 } else { 1 }))
+        }
         "parseInt(Ljava/lang/String;)I" => return .Some(integer(int_parse(vm, a, true)?.to_i32()))
         "parseLong(Ljava/lang/String;)J" => return .Some(wide(int_parse(vm, a, false)?.to_u64()))
         "parseDouble(Ljava/lang/String;)D" => return .Some(float64(float_parse(vm, a)?))
