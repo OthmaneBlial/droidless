@@ -1,0 +1,135 @@
+namespace droidless
+
+fn parcel_value(apk: Apk, mut vm: Vm, p: u64, h: u64, depth: u64) fails { Error } {
+    if depth > 32 { fail problem("Parcel nesting limit") }
+    if h == 0 { return vm.write_word(p, NONE)? }
+    let ty = vm.get(h)?.ty.clone()
+    let tag = match ty {
+        "Ljava/lang/String;" => 0u64, "Ljava/lang/Integer;" => 1, "Landroid/os/Bundle;" => 3
+        "Ljava/lang/Long;" => 6, "Ljava/lang/Float;" => 7, "Ljava/lang/Double;" => 8, "Ljava/lang/Boolean;" => 9
+        "Ljava/util/ArrayList;" => 11
+        _ => if apk.is_a(ty, "Landroid/os/Parcelable;") { 4 } else if apk.is_a(ty, "Ljava/io/Serializable;") { 13 }
+            else { fail problem("unsupported Parcel type $ty") }
+    }
+    vm.write_word(p, tag)?
+    match tag {
+        0 => {
+            let text = vm.text(h)?
+            vm.write_string(p, text)?
+        }
+        3 => parcel_bundle(apk, mut vm, p, h, depth + 1)?
+        4 => parcel_object(apk, mut vm, p, h, 0)?
+        11 => {
+            let members = vm.get(h)?.items.clone()
+            if members.len() > 16384 { fail problem("Parcel list limit") }
+            vm.write_word(p, members.len())?
+            for item in members { parcel_value(apk, mut vm, p, item, depth + 1)? }
+        }
+        13 => {
+            // Same-runtime references only. No Java object stream or host deserialization.
+            let refs = vm.child(p, "refs", "Ljava/util/ArrayList;")?
+            let i = vm.id(refs)?
+            let index = vm.heap[i].items.len()
+            if index >= 16384 { fail problem("Parcel reference limit") }
+            vm.heap[i].items.push(h)
+            vm.write_word(p, index)?
+        }
+        _ => {
+            let bits = vm.get(h)?.bits
+            vm.write_word(p, bits)?
+            if tag == 6 || tag == 8 { vm.write_word(p, bits >> 32)? }
+        }
+    }
+}
+
+fn unparcel_value(apk: Apk, mut vm: Vm, p: u64, loader: u64, depth: u64) -> u64 fails { Error } {
+    if depth > 32 { fail problem("Parcel nesting limit") }
+    let tag = vm.read_word(p)?
+    match tag {
+        NONE => 0
+        0 => vm.read_string(p)?
+        1 | 6 | 7 | 8 | 9 => {
+            let kind = match tag { 1 => "I", 6 => "J", 7 => "F", 8 => "D", _ => "Z" }
+            let bits = vm.read_word(p)?
+            if is_wide(kind) { bits |= vm.read_word(p)? << 32 }
+            boxed(mut vm, wrapper_class(kind), bits)?
+        }
+        3 => unparcel_bundle(apk, mut vm, p, loader, depth+1)?
+        4 => unparcel_object(apk, mut vm, p, loader, depth+1)?
+        11 => {
+            let n = vm.read_word(p)?
+            if n > 16384 { fail problem("invalid Parcel list length") }
+            let list = vm.alloc("Ljava/util/ArrayList;")?
+            let i = vm.id(list)?
+            for _ in 0..n {
+                let item = unparcel_value(apk, mut vm, p, loader, depth+1)?
+                vm.heap[i].items.push(item)
+            }
+            list
+        }
+        13 => {
+            let index = vm.read_word(p)?
+            let refs = vm.field(p, "refs")?
+            vm.get(refs)?.items.get(index) ?? fail problem("invalid Parcel reference")
+        }
+        _ => fail problem("unsupported Parcel tag $tag")
+    }
+}
+
+fn parcel_bundle(apk: Apk, mut vm: Vm, p: u64, h: u64, depth: u64) fails { Error } {
+    if depth > 32 { fail problem("Parcel nesting limit") }
+    if h == 0 { return vm.write_word(p, NONE)? }
+    if vm.get(h)?.ty != BUNDLE { fail problem("expected Bundle") }
+    let fields = vm.get(h)?.fields.clone()
+    let offset = vm.get(p)?.bits
+    vm.write_word(p, 0)?
+    if fields.len() == 0 { return }
+    if fields.len() > 16384 { fail problem("Bundle too large") }
+    vm.write_word(p, BUNDLE_MAGIC)?
+    let start = vm.get(p)?.bits
+    vm.write_word(p, fields.len())?
+    for key in fields.keys_view() {
+        if key.is_empty() { vm.write_word(p, NONE)? } else { vm.write_string(p, key[1..key.len()])? }
+        parcel_value(apk, mut vm, p, fields.get(key) ?? 0, depth+1)?
+    }
+    let end = vm.get(p)?.bits
+    if end < start { fail problem("Bundle writer moved before payload") }
+    vm.seek(p, offset)?
+    vm.write_word(p, end-start)?
+    vm.seek(p, end)?
+}
+
+fn unparcel_bundle(apk: Apk, mut vm: Vm, p: u64, loader: u64, depth: u64) -> u64 fails { Error } {
+    if depth > 32 { fail problem("Parcel nesting limit") }
+    let length = vm.read_word(p)?
+    if length == NONE { return 0 }
+    let bundle = vm.alloc(BUNDLE)?
+    if length == 0 { return bundle }
+    if length > PARCEL_LIMIT || length % 4 != 0 || vm.read_word(p)? != BUNDLE_MAGIC { fail problem("invalid Bundle header") }
+    let end = vm.get(p)?.bits + length
+    if end > vm.parcel_size(p)? { fail problem("truncated Bundle payload") }
+    let limit = vm.field(p, "limit")?
+    vm.set(p, "limit", end)?
+    try {
+        let n = vm.read_word(p)?
+        if n > 16384 { fail problem("invalid Bundle count") }
+        for _ in 0..n {
+            let label = vm.read_string(p)?
+            let key = if label == 0 { "" } else { ".${vm.text(label)?}" }
+            let value = unparcel_value(apk, mut vm, p, loader, depth+1)?
+            vm.set(bundle, key, value)?
+        }
+        if vm.get(p)?.bits != end { fail problem("Bundle size mismatch") }
+    } catch { e => {
+        vm.clear_limit(p, limit)?
+        fail e
+    } }
+    vm.clear_limit(p, limit)?
+    bundle
+}
+
+fn Vm.clear_limit(mut vm: Vm, p: u64, previous: u64) fails { Error } {
+    let i = vm.id(p)?
+    if previous == 0 { let _ = vm.heap[i].fields.remove("limit") }
+    else { vm.set(p, "limit", previous)? }
+}

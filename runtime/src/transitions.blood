@@ -45,18 +45,18 @@ fn start_activity(apk: Apk, mut vm: Vm, h: u64, intent: u64, request: u64) fails
         fail Error { exception: "Landroid/content/ActivityNotFoundException;", message: "undeclared Activity $name" }
     }
     if vm.starts.len() >= 64 { fail problem("pending Activity limit") }
-    let snapshot = transfer_intent(mut vm, intent)?
+    let snapshot = transfer_intent(apk, mut vm, intent)?
     vm.set(snapshot, "caller", h)?
     vm.set(snapshot, "request", request)?
     vm.starts.insert(0, snapshot) ?? fail problem("failed to queue Activity")
 }
 
-fn finish_activity(mut vm: Vm, h: u64) fails { Error } {
+fn finish_activity(apk: Apk, mut vm: Vm, h: u64) fails { Error } {
     if vm.field(h, "finishing")? != 0 { return }
     let caller = vm.field(h, "caller")?
     if caller != 0 && vm.activities.contains(caller) && vm.field(caller, "finishing")? == 0 {
         let data = vm.field(h, "result")?
-        let snapshot = transfer_intent(mut vm, data)?
+        let snapshot = transfer_intent(apk, mut vm, data)?
         let code = vm.field(h, "code")?
         let request = vm.field(h, "request")?
         let dest = vm.id(caller)?

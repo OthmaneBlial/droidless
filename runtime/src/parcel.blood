@@ -1,0 +1,176 @@
+namespace droidless
+
+// Little-endian Android Parcel. Our supported values end on 4-byte boundaries.
+// Object.items holds 32-bit words. Public positions and limits are byte offsets.
+const PARCEL: str = "Landroid/os/Parcel;"
+const PARCEL_LIMIT: u64 = 4 * MIB
+const BUNDLE_MAGIC: u64 = 0x4c444e42
+
+fn Vm.parcel_size(vm: Vm, p: u64) -> u64 fails { Error } {
+    let o = vm.get(p)?
+    if o.ty != PARCEL || o.fields.contains("recycled") { fail problem("invalid or recycled Parcel") }
+    std.num.min(o.items.len() * 4, o.fields.get("limit") ?? NONE)
+}
+
+fn Vm.seek(mut vm: Vm, p: u64, pos: u64) fails { Error } {
+    if pos > vm.parcel_size(p)? || pos % 4 != 0 { fail problem("invalid Parcel position $pos") }
+    let i = vm.id(p)?
+    vm.heap[i].bits = pos
+}
+
+fn Vm.write_word(mut vm: Vm, p: u64, value: u64) fails { Error } {
+    let n = vm.parcel_size(p)?
+    let i = vm.id(p)?
+    let pos = vm.heap[i].bits
+    if vm.heap[i].fields.contains("limit") { fail problem("Parcel is being decoded") }
+    if pos > n || pos >= PARCEL_LIMIT { fail problem("Parcel exceeds 4 MiB") }
+    if pos == n { vm.heap[i].items.push(value & NONE) }
+    else { vm.heap[i].items[pos / 4] = value & NONE }
+    vm.heap[i].bits += 4
+}
+
+fn Vm.read_word(mut vm: Vm, p: u64) -> u64 fails { Error } {
+    let n = vm.parcel_size(p)?
+    let i = vm.id(p)?
+    let pos = vm.heap[i].bits
+    if pos + 4 > n { fail problem("truncated Parcel at byte $pos") }
+    vm.heap[i].bits += 4
+    vm.heap[i].items[pos / 4]
+}
+
+fn Vm.write_string(mut vm: Vm, p: u64, text: str) fails { Error } {
+    let chars = std.utf16.utf8_to_utf16(text)
+    if chars.len() > (PARCEL_LIMIT - 8) / 2 { fail problem("Parcel string too large") }
+    vm.write_word(p, chars.len())?
+    for i in 0..(chars.len()/2 + 1) {
+        let lo = chars.get(2*i) ?? 0
+        let hi = chars.get(2*i+1) ?? 0
+        vm.write_word(p, lo.to_u64() | (hi.to_u64() << 16))?
+    }
+}
+
+fn Vm.read_string(mut vm: Vm, p: u64) -> u64 fails { Error } {
+    let n = vm.read_word(p)?
+    if n == NONE { return 0 }
+    if n > (PARCEL_LIMIT - 8) / 2 || vm.get(p)?.bits + (n/2 + 1)*4 > vm.parcel_size(p)? {
+        fail problem("invalid Parcel string length")
+    }
+    let chars = Vec.with_capacity<u16>(n + 2)
+    for _ in 0..(n/2 + 1) {
+        let packed = vm.read_word(p)?
+        chars.push(packed.to_u16())
+        chars.push((packed >> 16).to_u16())
+    }
+    if chars[n] != 0 { fail problem("unterminated Parcel string") }
+    vm.string(utf16(chars[0..n])?)?
+}
+
+fn parcel_object(apk: Apk, mut vm: Vm, p: u64, h: u64, flags: u64) fails { Error } {
+    if h == 0 { return vm.write_word(p, NONE)? }
+    let ty = vm.get(h)?.ty.clone()
+    if !apk.is_a(ty, "Landroid/os/Parcelable;") { fail problem("not Parcelable: $ty") }
+    vm.write_string(p, java_name(ty))?
+    let _ = call(apk, mut vm, "", "writeToParcel(Landroid/os/Parcel;I)V", [h, p, flags])?
+}
+
+fn unparcel_object(apk: Apk, mut vm: Vm, p: u64, loader: u64, depth: u64) -> u64 fails { Error } {
+    let label = vm.read_string(p)?
+    if label == 0 { return 0 }
+    let name = vm.text(label)?
+    if name.is_empty() || name.contains(";") || name.contains("[") || name.contains("/") { fail problem("invalid Parcelable name") }
+    let ty = descriptor(name)
+    if ty == URI {
+        if vm.read_word(p)? != 1 { fail problem("unsupported Uri representation") }
+        let text = vm.read_string(p)?
+        return call(apk, mut vm, URI, "parse(Ljava/lang/String;)Landroid/net/Uri;", [text])?.bits
+    }
+    if ty == BUNDLE { return unparcel_bundle(apk, mut vm, p, loader, depth+1)? }
+    if !apk.is_a(ty, "Landroid/os/Parcelable;") { fail problem("invalid Parcelable class $ty") }
+    let key = "CREATOR:Landroid/os/Parcelable$$Creator;"
+    let loc = apk.resolve_field(ty, key) ?? fail problem("missing Parcelable CREATOR: $ty")
+    let field = apk.field_at(loc)
+    if field.access & 9 != 9 { fail problem("inaccessible Parcelable CREATOR: $ty") }
+    init_class(apk, mut vm, field.owner)?
+    let creator = vm.statics.get("${field.owner}->$key") ?? 0
+    let cls = vm.get(creator)?.ty.clone()
+    if !apk.is_a(cls, "Landroid/os/Parcelable$$Creator;") { fail problem("invalid CREATOR for $ty") }
+    let v = if apk.is_a(cls, "Landroid/os/Parcelable$$ClassLoaderCreator;") {
+        call(apk, mut vm, "", "createFromParcel(Landroid/os/Parcel;Ljava/lang/ClassLoader;)Ljava/lang/Object;", [creator, p, loader])?
+    } else {
+        call(apk, mut vm, "", "createFromParcel(Landroid/os/Parcel;)Ljava/lang/Object;", [creator, p])?
+    }
+    if v.bits != 0 && !apk.is_a(vm.get(v.bits)?.ty, "Landroid/os/Parcelable;") { fail problem("invalid result of $cls.createFromParcel") }
+    v.bits
+}
+
+fn parcel_access(apk: Apk, mut vm: Vm, p: u64, sig: str, args: [u64], depth: u64) -> Option<ResultWord> fails { Error } {
+    let b = reg(args, 1) ?? 0
+    if sig.starts_with("read") && sig.contains("Ljava/lang/ClassLoader;") && b != 0 && vm.get(b)?.ty != "Ljava/lang/ClassLoader;" {
+        fail problem("invalid Parcel class loader")
+    }
+    let size = vm.parcel_size(p)?
+    let i = vm.id(p)?
+    match sig {
+        "recycle()V" => {
+            if depth != 0 { fail problem("recycling active Parcel") }
+            vm.heap[i].items.clear()
+            vm.heap[i].fields = Map.new<str, u64>()
+            vm.set(p, "recycled", 1)?
+        }
+        "dataPosition()I" => return .Some(single(vm.heap[i].bits))
+        "dataSize()I" => return .Some(single(vm.heap[i].items.len() * 4))
+        "dataAvail()I" => return .Some(single(size - vm.heap[i].bits))
+        "setDataPosition(I)V" => vm.seek(p, b)?
+        "writeInt(I)V" | "writeFloat(F)V" => vm.write_word(p, primitive(b)?)?
+        "writeLong(J)V" | "writeDouble(D)V" => {
+            let value = pair(args, 1)?
+            vm.write_word(p, value)?
+            vm.write_word(p, value >> 32)?
+        }
+        "readInt()I" | "readFloat()F" => return .Some(single(vm.read_word(p)?))
+        "readLong()J" | "readDouble()D" => {
+            let lo = vm.read_word(p)?
+            return .Some(wide(lo | (vm.read_word(p)? << 32)))
+        }
+        "writeString(Ljava/lang/String;)V" => {
+            if b == 0 { vm.write_word(p, NONE)? }
+            else {
+                let text = vm.text(b)?
+                vm.write_string(p, text)?
+            }
+        }
+        "readString()Ljava/lang/String;" => return .Some(single(vm.read_string(p)?))
+        "writeParcelable(Landroid/os/Parcelable;I)V" => parcel_object(apk, mut vm, p, b, reg(args, 2)?)?
+        "readParcelable(Ljava/lang/ClassLoader;)Landroid/os/Parcelable;" => return .Some(single(unparcel_object(apk, mut vm, p, b, depth)?))
+        "writeBundle(Landroid/os/Bundle;)V" => parcel_bundle(apk, mut vm, p, b, depth)?
+        "readBundle()Landroid/os/Bundle;" | "readBundle(Ljava/lang/ClassLoader;)Landroid/os/Bundle;" =>
+            return .Some(single(unparcel_bundle(apk, mut vm, p, b, depth)?))
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+fn parcel_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    if owner == PARCEL && sig == "obtain()Landroid/os/Parcel;" { return .Some(single(vm.alloc(PARCEL)?)) }
+    let h = reg(args, 0)?
+    if owner != PARCEL {
+        if sig == "describeContents()I" { return .Some(single(0)) }
+        if sig != "writeToParcel(Landroid/os/Parcel;I)V" { return .None }
+        let p = reg(args, 1)?
+        if owner == URI {
+            let text = vm.text(h)?
+            vm.write_word(p, 1)?
+            vm.write_string(p, text)?
+        } else {
+            if reg(args, 2)? != 0 { fail problem("unsupported Bundle flags") }
+            parcel_bundle(apk, mut vm, p, h, vm.field(p, "depth")?)?
+        }
+        return .Some(ResultWord {})
+    }
+    let depth = vm.field(h, "depth")?
+    if depth >= 32 { fail problem("Parcel nesting limit") }
+    vm.set(h, "depth", depth+1)?
+    let result = try parcel_access(apk, mut vm, h, sig, args, depth)
+    vm.set(h, "depth", depth)?
+    match result { .Ok(v) => v, .Err(e) => fail e }
+}

@@ -37,7 +37,13 @@ fn reflection(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option
     match sig {
         "newInstance()Ljava/lang/Object;" => return .Some(single(instantiate(apk, mut vm, ty)?))
         "desiredAssertionStatus()Z" => return .Some(truth(false))
-        "getClassLoader()Ljava/lang/ClassLoader;" => return .Some(single(shared_object(mut vm, "Ljava/lang/ClassLoader;")?))
+        "getClassLoader()Ljava/lang/ClassLoader;" => {
+            let item = ty
+            let pos = 0u64
+            while pos < item.len() && item.byte(pos) == 91 { pos += 1 }
+            if !apk.classes.contains(item[pos..item.len()]) { return .Some(single(0)) }
+            return .Some(single(shared_object(mut vm, "Ljava/lang/ClassLoader;")?))
+        }
         "isPrimitive()Z" => return .Some(truth(ty.len() == 1))
         "isArray()Z" => return .Some(truth(ty.starts_with("[")))
         "isInterface()Z" => return .Some(truth(interface_type(apk, ty)))

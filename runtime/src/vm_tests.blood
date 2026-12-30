@@ -217,3 +217,38 @@ test "DEX observers, queued headless fragments and interrupted Back retain Andro
         } }
     }
 }
+
+test "Parcel executes guest CREATOR, snapshots mutable lists and enforces byte boundaries" {
+    provide { std.sys.Host } {
+        let data = std.sys.Fs.read("../fixtures/generated/parcels.apk")?
+        let apk = load_apk(data)?
+        let vm = Vm {}
+        let name = descriptor(apk.manifest.main_activity)
+        try {
+            launch(apk, mut vm)?
+            assert call(apk, mut vm, name, "contract()I", [])?.bits == 1
+            let boxed = "Lorg/droidless/parcels/BoxedExtras;"
+            assert call(apk, mut vm, boxed, "contract()I", [])?.bits == 1
+            assert call(apk, mut vm, boxed, "sameRuntimeCustom()I", [])?.bits == 1
+            let failed = call(apk, mut vm, name, "failedWriter()Ljava/lang/Object;", [])?.bits
+            assert call(apk, mut vm, name, "failedCreator()I", [])?.bits == 1
+            vm.collect()
+            assert vm.slots[failed - REF - 1] == NONE && vm.starts.is_empty()
+            event(apk, mut vm, "--click", 0, "Open parcel detail")?
+            assert vm.activities.len() == 2
+            event(apk, mut vm, "--back", 0, "")?
+            assert vm.activities.len() == 1
+            let p = vm.alloc(PARCEL)?
+            for item in [4u64, BUNDLE_MAGIC, 1, 123] { vm.write_word(p, item)? }
+            vm.seek(p, 0)?
+            let result = try unparcel_bundle(apk, mut vm, p, 0, 0)
+            assert result is .Err(_)
+            assert vm.read_word(p)? == 123
+            let eof = try vm.read_word(p)
+            assert eof is .Err(_)
+        } catch { e => {
+            std.sys.Stdio.eprintln(e.message)
+            fail e
+        } }
+    }
+}

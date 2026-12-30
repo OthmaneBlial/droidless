@@ -18,10 +18,21 @@ fn copy_intent(mut vm: Vm, dst: u64, src: u64) fails { Error } {
     vm.set(dst, "extras", extras)?
 }
 
-fn transfer_intent(mut vm: Vm, src: u64) -> u64 fails { Error } {
+fn transfer_intent(apk: Apk, mut vm: Vm, src: u64) -> u64 fails { Error } {
     if src == 0 { return 0 }
     let h = vm.alloc(INTENT)?
     copy_intent(mut vm, h, src)?
+    let payload = vm.field(h, "extras")?
+    if payload != 0 {
+        let p = vm.alloc(PARCEL)?
+        vm.set(p, "depth", 1)?
+        parcel_bundle(apk, mut vm, p, payload, 0)?
+        vm.seek(p, 0)?
+        let loader = shared_object(mut vm, "Ljava/lang/ClassLoader;")?
+        let decoded = unparcel_bundle(apk, mut vm, p, loader, 0)?
+        vm.set(h, "extras", decoded)?
+        vm.set(p, "recycled", 1)?
+    }
     h
 }
 

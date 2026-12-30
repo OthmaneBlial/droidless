@@ -78,7 +78,7 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
         "getTitle()Ljava/lang/CharSequence;" => return .Some(single(vm.field(h, "title")?))
         "getApplication()Landroid/app/Application;" => return .Some(single(vm.application))
         "getWindowManager()Landroid/view/WindowManager;" => return .Some(single(vm.alloc("Landroid/view/WindowManager;")?))
-        "finish()V" | "onBackPressed()V" => finish_activity(mut vm, h)?
+        "finish()V" | "onBackPressed()V" => finish_activity(apk, mut vm, h)?
         "isFinishing()Z" => return .Some(single(vm.field(h, "finishing")?))
         _ => return .None
     }
@@ -91,6 +91,9 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     }
     if owner == MANAGER || owner == TRANSACTION || owner == FRAGMENT {
         return fragment_api(apk, mut vm, owner, sig, args)?
+    }
+    if owner == PARCEL || owner == BUNDLE || owner == URI {
+        if parcel_api(apk, mut vm, owner, sig, args)? is .Some(v) { return .Some(v) }
     }
     if owner == INTENT || owner == BUNDLE || owner == "Landroid/os/BaseBundle;" || owner == URI || owner == COMPONENT {
         return intent_api(apk, mut vm, owner, sig, args)?
