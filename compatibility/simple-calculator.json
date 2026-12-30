@@ -1,0 +1,124 @@
+{
+  "rust_commit": "cef34254bc7458b5d095a3f28528199411c13e8d",
+  "rustc": "1.95.0",
+  "cli_sha256": "5dd847d22b9610989e0aa0b518170e5f01ddeddc0c22d7c744d1d07f559cba71",
+  "apk_sha256": "7c1adc93607c8511a3abd379f74765747d2ae72fb70c4ff5c471f13e94b98921",
+  "size": "192x400",
+  "buttons": {
+    "c": 2131034113,
+    "7": 2131034115,
+    "8": 2131034116,
+    "9": 2131034117,
+    "x": 2131034118,
+    "4": 2131034119,
+    "5": 2131034120,
+    "6": 2131034121,
+    "/": 2131034122,
+    "1": 2131034123,
+    "2": 2131034124,
+    "3": 2131034125,
+    "-": 2131034126,
+    "0": 2131034127,
+    ".": 2131034128,
+    "=": 2131034129,
+    "+": 2131034130
+  },
+  "display_id": 2131034112,
+  "initial": "",
+  "launch_instructions": 136,
+  "scenarios": [
+    {
+      "keys": "7+5=",
+      "displays": [
+        "7",
+        "",
+        "5",
+        "12"
+      ],
+      "instructions": 381,
+      "trace_sha256": "a90a1d2dadd001680f7c97522f6f899394a6f0f2734f333c72ca147324ae06ea"
+    },
+    {
+      "keys": "8x8=",
+      "displays": [
+        "8",
+        "",
+        "8",
+        "64"
+      ],
+      "instructions": 381,
+      "trace_sha256": "451c95b13da3d6eebb57414cc5c7605c78abe49b56c0765b9040894d20fe2ad1"
+    },
+    {
+      "keys": "8/2=",
+      "displays": [
+        "8",
+        "",
+        "2",
+        "4"
+      ],
+      "instructions": 387,
+      "trace_sha256": "d131b7c2420688d5b644948e4c5c6efbfdb6541c0eea2c78ace253e9768d9ed0"
+    },
+    {
+      "keys": "9-5=",
+      "displays": [
+        "9",
+        "",
+        "5",
+        "4"
+      ],
+      "instructions": 381,
+      "trace_sha256": "1103174cb1a56180abf8bee8069095946a41c2c988423743063d27a303da34c7"
+    },
+    {
+      "keys": "1.5+2.25=",
+      "displays": [
+        "1",
+        "1.",
+        "1.5",
+        "",
+        "2",
+        "2.",
+        "2.2",
+        "2.25",
+        "3.75"
+      ],
+      "instructions": 647,
+      "trace_sha256": "411675479e7fd5c2e03bc30c9d277f0588d92f7f3979bf812f9c3b2d597b5500"
+    },
+    {
+      "keys": "12+30=",
+      "displays": [
+        "1",
+        "12",
+        "",
+        "3",
+        "30",
+        "42"
+      ],
+      "instructions": 485,
+      "trace_sha256": "0b347a3d28854d4eef0a0acb6e6b403fa472fb23f9c38be72f8015991e41ce52"
+    },
+    {
+      "keys": "9c",
+      "displays": [
+        "9",
+        ""
+      ],
+      "instructions": 240,
+      "trace_sha256": "219350d361a99f286b58b7bbb2d1fae05e2f4ec8181327735f4c08045442ba49"
+    },
+    {
+      "keys": "9/3=",
+      "displays": [
+        "9",
+        "",
+        "3",
+        "3"
+      ],
+      "instructions": 387,
+      "trace_sha256": "a5a3e98e2b9796dc9ce4267bc70b4fe7e2973d3304a84a1aaf6d87610bc2a6aa"
+    }
+  ]
+}

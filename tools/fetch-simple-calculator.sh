@@ -2,15 +2,20 @@
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p artifacts/apks
-curl -fL 'https://raw.githubusercontent.com/swiftugandan/Simple-Android-Calculator/3ba860b281eba34f144e4e75115f0c0a06bced31/bin/verysimplecalc.apk' -o artifacts/apks/SimpleCalculator.apk
-# Verify the independently published artifact. Never patch/repackage its DEX.
-python3 - <<'PY'
+tmp=$(mktemp artifacts/apks/SimpleCalculator.XXXXXX)
+trap 'rm -f "$tmp"' EXIT
+sha=7c1adc93607c8511a3abd379f74765747d2ae72fb70c4ff5c471f13e94b98921
+# Software Heritage archived bin/verysimplecalc.apk at the same upstream revision.
+curl -fsSL 'https://raw.githubusercontent.com/swiftugandan/Simple-Android-Calculator/3ba860b281eba34f144e4e75115f0c0a06bced31/bin/verysimplecalc.apk' -o "$tmp" ||
+    curl -fsSL -H 'Accept: application/json' "https://archive.softwareheritage.org/api/1/content/sha256:$sha/raw/" -o "$tmp"
+python3 - "$tmp" "$sha" <<'PY'
 from pathlib import Path
 import hashlib
-p=Path('artifacts/apks/SimpleCalculator.apk')
-expected='7c1adc93607c8511a3abd379f74765747d2ae72fb70c4ff5c471f13e94b98921'
-actual=hashlib.sha256(p.read_bytes()).hexdigest()
-if actual != expected:
+import sys
+p = Path(sys.argv[1])
+actual = hashlib.sha256(p.read_bytes()).hexdigest()
+if actual != sys.argv[2]:
     raise SystemExit('Simple Calculator upstream artifact checksum changed; refusing to use it')
+p.replace('artifacts/apks/SimpleCalculator.apk')
 print('Verified unmodified Simple Calculator 1.0:', actual)
 PY
