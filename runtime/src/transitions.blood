@@ -116,6 +116,31 @@ fn phase(apk: Apk, mut vm: Vm, h: u64, stage: str) needs { Platform } fails { Er
     }
 }
 
+// End a host session without uncovering the parent Activity between screens.
+fn shutdown(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
+    if vm.activities.is_empty() { return }
+    vm.budget = 0
+    vm.touch = Touch {}
+    let dialogs = vm.dialogs.clone()
+    for d in dialogs { dismiss_dialog(apk, mut vm, d)? }
+    vm.jobs.clear()
+    let screens = vm.activities.clone()
+    for h in screens { vm.set(h, "finishing", 1)? }
+    let top = vm.foreground()?
+    phase(apk, mut vm, top, "Pause")?
+    phase(apk, mut vm, top, "Stop")?
+    while !vm.activities.is_empty() {
+        let h = vm.foreground()?
+        phase(apk, mut vm, h, "Destroy")?
+        let _ = vm.activities.pop() ?? break
+    }
+    vm.focus = 0
+    vm.picker = 0
+    vm.starts.clear()
+    vm.jobs.clear()
+    vm.collect()
+}
+
 fn uncover(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Error } {
     phase(apk, mut vm, h, "Restart")?
     phase(apk, mut vm, h, "Start")?
@@ -163,4 +188,19 @@ fn advance(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
         phase(apk, mut vm, h, "Destroy")?
     }
     fail problem("activity transition limit")
+}
+test "window shutdown destroys both Activities top down and leaves no pending input" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/intents.apk")?)?
+        let vm = Vm {}
+        launch(apk, mut vm)?
+        event(apk, mut vm, "--click", 0, "Open detail")?
+        shutdown(apk, mut vm)?
+        assert vm.activities.is_empty() && vm.jobs.is_empty() && vm.content()? == 0
+        let name = descriptor(apk.manifest.main_activity)
+        let log = call(apk, mut vm, name, "eventLog()Ljava/lang/String;", [])?.bits
+        assert vm.text(log)?.ends_with("detail:pause;detail:stop;detail:destroy;home:destroy;")
+        assert call(apk, mut vm, name, "finishCount()I", [])?.bits == 2
+        shutdown(apk, mut vm)?
+    }
 }

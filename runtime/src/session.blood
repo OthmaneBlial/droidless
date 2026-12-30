@@ -64,6 +64,8 @@ fn request(mut s: Session, op: str, id: u64, text: str) needs { Platform } fails
         if text == "persistent" { s.vm.root = 1 }
         s.vm.epoch = std.num.min(id, 0x7fffffffffffffff)
         launch(app, mut s.vm)?
+    } else if op == "shutdown" {
+        shutdown(app, mut s.vm)?
     } else {
         event(app, mut s.vm, op, id, text)?
     }

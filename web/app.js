@@ -4,7 +4,7 @@ const main = $('main-window'), dialog = $('dialog'), shade = $('shade');
 const width = 390, height = 620;
 const controls = new Map();
 const images = new Map();
-let engine, apk, started, watchdog, clock;
+let engine, apk, started, watchdog, clock, nextFile;
 let seq = 0, pending = 0, keyTarget = 0;
 const held = new Map();
 
@@ -23,7 +23,7 @@ screen.style.height = height + 'px';
 function stop(message, error = false) {
   clearTimeout(clock);
   engine?.terminate();
-  engine = null;
+  engine = nextFile = null;
   pending = seq = keyTarget = 0;
   held.clear();
   pointer = null;
@@ -49,7 +49,7 @@ function stop(message, error = false) {
 }
 
 function send(op, id, text) {
-  if (!engine) return;
+  if (!engine || (nextFile && op !== 'shutdown')) return;
   if (pending >= 128) return stop('Input queue full. Please reopen the APK.', true);
   engine.postMessage({op, id, text, focused: document.hasFocus()});
   if (!pending++) {
@@ -163,6 +163,14 @@ function draw(node, active, parent = main, inherited = 0, alpha = 1) {
 function show({op, frame, timing, error, images: added, activeImages}) {
   clearTimeout(watchdog);
   if (error) return stop(apk.name + ' · ' + error, true);
+  if (nextFile) {
+    if (op === 'shutdown' || frame.exit !== undefined) {
+      const file = nextFile;
+      stop('');
+      open(file);
+    }
+    return;
+  }
   if (frame.exit !== undefined) return stop(`The app exited with code ${frame.exit}. Reopen the APK to restart.`, frame.exit !== 0);
   if (!frame.tree && !frame.picker) return stop('The app closed. Choose a file to start again.');
   clearTimeout(clock);
@@ -245,6 +253,13 @@ function show({op, frame, timing, error, images: added, activeImages}) {
 
 function open(file) {
   if (!file) return;
+  // Complete onPause/onStop/onDestroy and commit the outgoing app's writes before reopening.
+  if (engine && seq) {
+    const closing = Boolean(nextFile);
+    nextFile = file;
+    if (!closing) send('shutdown');
+    return;
+  }
   stop('Opening ' + file.name + '…');
   started = performance.now();
   apk = file;

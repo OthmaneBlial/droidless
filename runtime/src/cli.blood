@@ -172,10 +172,16 @@ fn cli(args: [str], mut vm: Vm) -> str needs { std.sys.Fs, std.sys.Clock, Screen
         let handle = retain(Session { apk: .Some(move app), vm: std.mem.replace(mut vm, Vm {}), reply: move reply })
         if handle == 0 { fail problem("no native session available") }
         let status = Screen.show(handle, w, h)
-        let _ = std.hot.try_box_drop<Session>(handle)
+        let .Some(session) = std.hot.try_box_take<Session>(handle) else { fail problem("native session lost") }
         if status != 0 { fail problem("window session failed") }
+        if session.apk is .Some(guest) {
+            vm = std.mem.replace(mut session.vm, Vm {})
+            vm.trace = ""
+            shutdown(guest, mut vm)?
+        }
         return ""
     }
+    if vm.picker != 0 { fail problem("APK requested a folder. Use --documents DIR or --cancel-documents") }
     let output = snapshot(vm)?
     if opts.stats {
         for handle in vm.reachable()? {
@@ -186,6 +192,9 @@ fn cli(args: [str], mut vm: Vm) -> str needs { std.sys.Fs, std.sys.Clock, Screen
             for byte in digest { vm.trace.push(hex(byte.to_u64(),2)) }
             vm.trace.push("\n")
         }
+    }
+    shutdown(app, mut vm)?
+    if opts.stats {
         vm.trace.push("instructions: ${vm.instructions}; calls: ${vm.calls}; live objects: ${vm.heap.len()}; collections: ${vm.collections}\n")
     }
     output
