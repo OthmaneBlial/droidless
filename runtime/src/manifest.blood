@@ -1,0 +1,96 @@
+namespace droidless
+
+@derive(std.Json)
+struct Manifest {
+    package: str
+    version_name: str
+    version_code: u64
+    min_sdk: u64 = 0
+    target_sdk: u64 = 0
+    application: str = ""
+    main_activity: str = ""
+    activities: Vec<str> = []
+    permissions: Vec<str> = []
+    services: Vec<str> = []
+    receivers: Vec<str> = []
+    providers: Vec<str> = []
+    label: str = ""
+    label_id: u64 = 0
+    theme: u64 = 0
+    themes: Map<str, u64> = Map.new<str, u64>()
+}
+
+fn qualify(pkg: str, name: str) -> str {
+    if name.is_empty() { return "" }
+    if name.starts_with(".") { return "$pkg$name" }
+    if name.contains(".") { return name.clone() }
+    "$pkg.$name"
+}
+
+fn descriptor(name: str) -> str { "L${name.replace(".", "/")};" }
+
+fn valid_package(pkg: str) -> bool {
+    if pkg.len() > 255 || pkg.is_empty() || pkg.starts_with(".") || pkg.ends_with(".") || pkg.contains("..") { return false }
+    for ch in pkg.chars() {
+        if !(ch >= 65 && ch <= 90 || ch >= 97 && ch <= 122 || ch >= 48 && ch <= 57 || ch == 46 || ch == 95) { return false }
+    }
+    true
+}
+
+fn manifest(data: [u8]) -> Manifest fails { Error } {
+    let doc = xml(data)?
+    let root = doc[0]
+    let pkg = root.text("package")
+    if root.name != "manifest" || !valid_package(pkg) { fail format_error("invalid manifest package") }
+    let m = Manifest { package: pkg.clone(), version_name: root.text("versionName"), version_code: root.attr("versionCode").data }
+    for id in root.children {
+        let n = doc[id]
+        match n.name {
+            "uses-sdk" => {
+                m.min_sdk = n.attr("minSdkVersion").data
+                m.target_sdk = n.attr("targetSdkVersion").data
+            }
+            "uses-permission" => m.permissions.push(n.text("name"))
+            "application" => {
+                m.application = qualify(pkg, n.text("name"))
+                m.label = n.text("label")
+                if n.attr("label").kind == 1 { m.label_id = n.attr("label").data }
+                m.theme = n.attr("theme").data
+                for idx in n.children {
+                    let child = doc[idx]
+                    let name = qualify(pkg, child.text("name"))
+                    if name.is_empty() { continue }
+                    match child.name {
+                        "activity" | "activity-alias" => {
+                            if child.name == "activity" {
+                                m.activities.push(name.clone())
+                                if child.attr("theme").kind == 1 { m.themes.insert(name.clone(), child.attr("theme").data) }
+                            }
+                            let enabled = child.attr("enabled")
+                            if enabled.kind == 18 && enabled.data == 0 { continue }
+                            for f in child.children {
+                                if doc[f].name != "intent-filter" { continue }
+                                let main = false
+                                let launcher = false
+                                for i in doc[f].children {
+                                    if doc[i].name == "action" && doc[i].text("name") == "android.intent.action.MAIN" { main = true }
+                                    if doc[i].name == "category" && doc[i].text("name") == "android.intent.category.LAUNCHER" { launcher = true }
+                                }
+                                if main && launcher && m.main_activity.is_empty() {
+                                    let target = child.text("targetActivity")
+                                    m.main_activity = if target.is_empty() { name.clone() } else { qualify(pkg, target) }
+                                }
+                            }
+                        }
+                        "service" => m.services.push(name.clone())
+                        "receiver" => m.receivers.push(name.clone())
+                        "provider" => m.providers.push(name.clone())
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    m
+}

@@ -1,0 +1,69 @@
+namespace droidless
+
+const MIB: u64 = 1048576
+const MAX_APK: u64 = 256 * MIB
+
+fn archive(data: [u8]) -> Map<str, Vec<u8>> fails { Error } {
+    if data.len() < 22 || data.len() > MAX_APK { fail format_error("APK size outside 22 bytes..256 MiB") }
+    let end = data.len() - 22
+    while le32(data, end)? != 0x06054b50 || end + 22 + le16(data, end + 20)? != data.len() {
+        if end == 0 || data.len() - end >= 65557 { fail format_error("missing ZIP directory") }
+        end -= 1
+    }
+    let count = le16(data, end + 10)?
+    if count > 50000 || le32(data, end + 4)? != 0 || count != le16(data, end + 8)? {
+        fail format_error("split, ZIP64 or oversized ZIP directory")
+    }
+    let start = le32(data, end + 16)?
+    let size = le32(data, end + 12)?
+    if start + size != end { fail format_error("bad ZIP directory bounds") }
+    let dir = span(data, start, size)?
+    let files = Map.new<str, Vec<u8>>()
+    let pos = 0u64
+    let total = 0u64
+    for _ in 0..count {
+        if le32(dir, pos)? != 0x02014b50 { fail format_error("bad ZIP entry") }
+        let method = le16(dir, pos + 10)?
+        let crc = le32(dir, pos + 16)?
+        let packed = le32(dir, pos + 20)?
+        let length = le32(dir, pos + 24)?
+        let n = le16(dir, pos + 28)?
+        let name = utf8(span(dir, pos + 46, n)?)?
+        let local = le32(dir, pos + 42)?
+        let mode = le16(dir, pos + 40)?
+        if mode & 0xf000 == 0xa000 || name.is_empty() || name.starts_with("/") ||
+            name.contains("\\") || name.contains("\0") || name.split("/").contains("..") {
+            fail format_error("unsafe ZIP entry")
+        }
+        if le16(dir, pos + 8)? & 1 != 0 || le32(data, local)? != 0x04034b50 ||
+            le16(data, local + 8)? != method || le16(data, local + 26)? != n ||
+            utf8(span(data, local + 30, n)?)? != name {
+            fail format_error("mismatched or encrypted ZIP entry $name")
+        }
+        pos += 46 + n + le16(dir, pos + 30)? + le16(dir, pos + 32)?
+        if pos > size { fail format_error("truncated ZIP entry") }
+        if name.ends_with("/") { continue }
+        total += length
+        if length > 64 * MIB || total > MAX_APK || files.contains(name) {
+            fail format_error("oversized or duplicate ZIP entry $name")
+        }
+        let offset = local + 30 + n + le16(data, local + 28)?
+        let input = span(data[0..start], offset, packed)?
+        let bytes = match method {
+            0 => {
+                if length != packed { fail format_error("invalid stored ZIP length") }
+                input.to_vec()
+            }
+            8 => try {
+                std.compress.deflate.inflate_raw(input, length)?
+            } catch { err => fail format_error("invalid deflate stream $name $err") }
+            _ => fail format_error("unsupported ZIP method $method")
+        }
+        if bytes.len() != length || std.hash.crc32(bytes).to_u64() != crc {
+            fail format_error("bad ZIP length or CRC for $name")
+        }
+        files.insert(move name, move bytes)
+    }
+    if pos != size { fail format_error("ZIP entry count mismatch") }
+    files
+}

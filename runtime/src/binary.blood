@@ -1,0 +1,56 @@
+namespace droidless
+
+// Format, execution and guest faults carry different diagnostics.
+@derive(Show)
+pub struct Error {
+    message: str
+    guest: u64 = 0
+}
+
+fn problem(move message: str) -> Error { Error { message } }
+fn format_error(message: str) -> Error { problem("format: $message") }
+
+fn span(data: [u8], at: u64, size: u64) -> [u8] fails { Error } {
+    if at > data.len() || size > data.len() - at {
+        fail format_error("truncated input at $at (+$size, size ${data.len()})")
+    }
+    data[at..at + size]
+}
+
+fn byte(b: [u8], at: u64) -> u64 fails { Error } {
+    if at >= b.len() { fail format_error("missing byte at $at") }
+    b[at].to_u64()
+}
+
+fn le16(b: [u8], at: u64) -> u64 fails { Error } {
+    std.bytes.load_u16_le(span(b, at, 2)?, 0).to_u64()
+}
+
+fn le32(b: [u8], at: u64) -> u64 fails { Error } {
+    std.bytes.load_u32_le(span(b, at, 4)?, 0).to_u64()
+}
+
+fn utf8(data: [u8]) -> str fails { Error } {
+    try { std.text.from_utf8_slice(data)? } catch { _ => fail format_error("invalid UTF-8") }
+}
+
+fn utf16(data: [u16]) -> str fails { Error } {
+    try { std.utf16.utf16_to_utf8_strict(data)? } catch { _ => fail format_error("invalid UTF-16") }
+}
+
+fn units(text: str) -> u64 {
+    let n = 0u64
+    for ch in text.chars() { n += if ch > 65535 { 2 } else { 1 } }
+    n
+}
+
+fn hex(value: u64, width: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_hex(value, width, .Lower)
+    out.to_str() ?? ""
+}
+
+fn at_string(strings: [str], index: u64) -> view str fails { Error } {
+    if index >= strings.len() { fail format_error("invalid string index $index") }
+    strings[index]
+}

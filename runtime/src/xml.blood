@@ -1,0 +1,177 @@
+namespace droidless
+
+const NONE: u64 = 0xffffffff
+
+// All offsets in an Android resource chunk are relative to its own header.
+@derive(Copy)
+struct Chunk { kind: u64, header: u64, data: [u8] }
+
+fn chunk(b: [u8], at: u64) -> Chunk fails { Error } {
+    let kind = le16(b, at)?
+    let header = le16(b, at + 2)?
+    let size = le32(b, at + 4)?
+    if header < 8 || header > size { fail format_error("invalid Android chunk header") }
+    Chunk { kind, header, data: span(b, at, size)? }
+}
+
+fn len8(b: [u8], mut at: u64) -> u64 fails { Error } {
+    let first = byte(b, at)?
+    at += 1
+    if first < 128 { return first }
+    at += 1
+    ((first & 127) << 8) | byte(b, at - 1)?
+}
+
+fn pool_string(b: [u8], from: u64, narrow: bool) -> str fails { Error } {
+    let pos = from
+    if narrow {
+        let n = len8(b, mut pos)?
+        let len = len8(b, mut pos)?
+        let text = utf8(span(b, pos, len)?)?
+        if byte(b, pos + len)? != 0 || units(text) != n { fail format_error("invalid pool UTF-8 length") }
+        return text
+    }
+    let n = le16(b, pos)?
+    pos += 2
+    if n & 0x8000 != 0 {
+        n = ((n & 0x7fff) << 16) | le16(b, pos)?
+        pos += 2
+    }
+    if n > MIB || le16(b, pos + n * 2)? != 0 { fail format_error("invalid pool UTF-16 length") }
+    let chars = Vec.with_capacity<u16>(n)
+    for i in 0..n { chars.push(le16(b, pos + i * 2)?.to_u16()) }
+    utf16(chars)?
+}
+
+fn pool(c: Chunk) -> Vec<str> fails { Error } {
+    if c.kind != 1 || c.header < 28 { fail format_error("missing Android string pool") }
+    let n = le32(c.data, 8)?
+    let narrow = le32(c.data, 16)? & 256 != 0
+    let start = le32(c.data, 20)?
+    if n > 1000000 || start < c.header + n * 4 || start > c.data.len() { fail format_error("invalid string pool bounds") }
+    let strings = Vec.with_capacity<str>(n)
+    let total = 0u64
+    for i in 0..n {
+        let offset = le32(c.data, c.header + i * 4)?
+        let value = pool_string(c.data, start + offset, narrow)?
+        total += value.len()
+        if total > 64 * MIB { fail format_error("expanded string pool exceeds 64 MiB") }
+        strings.push(move value)
+    }
+    strings
+}
+
+struct Value { kind: u64 = 0, data: u64 = 0, text: str = "" }
+struct Attribute { name: str, uri: str, id: u64, value: Value }
+struct Element {
+    name: str
+    attrs: Vec<Attribute> = []
+    children: Vec<u64> = []
+    line: u64 = 0
+}
+
+fn Element.attr(e: Element, name: str) -> Value {
+    for a in e.attrs { if a.name == name { return a.value.clone() } }
+    Value {}
+}
+
+fn Element.text(e: Element, name: str) -> str {
+    for a in e.attrs { if a.name == name { return a.value.text.clone() } }
+    ""
+}
+
+fn typed(b: [u8], offset: u64, strings: [str]) -> Value fails { Error } {
+    if le16(b, offset)? != 8 { fail format_error("invalid typed resource value") }
+    let kind = byte(b, offset + 3)?
+    let data = le32(b, offset + 4)?
+    let text = if kind == 3 { at_string(strings, data)?.to_owned() } else { "" }
+    Value { kind, data, text }
+}
+
+fn xml(input: [u8]) -> Vec<Element> fails { Error } {
+    let root = chunk(input, 0)?
+    if root.kind != 3 || root.data.len() != input.len() { fail format_error("expected binary Android XML") }
+    let strings: Vec<str> = []
+    let ids: Vec<u64> = []
+    let nodes: Vec<Element> = []
+    let stack: Vec<u64> = []
+    let namespaces: Vec<(u64, u64)> = []
+    let pos = root.header
+    let total = 0u64
+    while pos < input.len() {
+        let c = chunk(input, pos)?
+        let b = c.data
+        pos += b.len()
+        match c.kind {
+            1 => {
+                if !strings.is_empty() { fail format_error("duplicate XML pool") }
+                strings = pool(c)?
+            }
+            0x180 => {
+                if !ids.is_empty() || c.header != 8 || b.len() % 4 != 0 || (b.len() - 8) / 4 > strings.len() {
+                    fail format_error("invalid XML resource IDs")
+                }
+                for i in 2..b.len() / 4 { ids.push(le32(b, i * 4)?) }
+            }
+            0x100 | 0x101 => {
+                let prefix = le32(b, 16)?
+                let uri = le32(b, 20)?
+                if uri >= strings.len() || (prefix != NONE && prefix >= strings.len()) {
+                    fail format_error("invalid XML namespace")
+                }
+                if c.kind == 0x100 {
+                    if namespaces.len() >= 64 { fail format_error("XML namespace depth") }
+                    namespaces.push((prefix, uri))
+                } else {
+                    if (namespaces.pop() ?? (NONE, NONE)) != (prefix, uri) { fail format_error("unbalanced XML namespace") }
+                }
+            }
+            0x102 => {
+                let start = 16 + le16(b, 24)?
+                let step = le16(b, 26)?
+                let count = le16(b, 28)?
+                if c.header != 16 || start < 36 || step < 20 || count > 1024 || start + step * count > b.len() ||
+                    stack.len() >= 256 || nodes.len() >= 50000 || (stack.is_empty() && !nodes.is_empty()) {
+                    fail format_error("invalid XML root, depth or attributes")
+                }
+                let name = at_string(strings, le32(b, 20)?)?.to_owned()
+                total += name.len()
+                let node = Element { name, line: le32(b, 8)? }
+                for i in 0..count {
+                    let p = start + step * i
+                    let ns = le32(b, p)?
+                    let index = le32(b, p + 4)?
+                    let raw = le32(b, p + 8)?
+                    let uri = if ns == NONE { "" } else { at_string(strings, ns)?.to_owned() }
+                    let key = at_string(strings, index)?.to_owned()
+                    let value = typed(b, p + 12, strings)?
+                    if raw != NONE { value.text = at_string(strings, raw)?.to_owned() }
+                    let id = if index < ids.len() { ids[index] } else { 0u64 }
+                    total += uri.len() + key.len() + value.text.len() + 96
+                    if total > 64 * MIB { fail format_error("expanded XML size limit") }
+                    for a in node.attrs {
+                        if a.name == key && a.uri == uri { fail format_error("duplicate XML attribute") }
+                    }
+                    node.attrs.push(Attribute { name: key, uri, id, value })
+                }
+                let index = nodes.len()
+                if !stack.is_empty() {
+                    let parent = stack[stack.len() - 1]
+                    nodes[parent].children.push(index)
+                }
+                nodes.push(move node)
+                stack.push(index)
+            }
+            0x103 => {
+                let index = stack.pop() ?? NONE
+                if index >= nodes.len() || nodes[index].name != at_string(strings, le32(b, 20)?)? {
+                    fail format_error("unbalanced XML element")
+                }
+            }
+            0x104 => { let _ = at_string(strings, le32(b, 16)?)? }
+            _ => fail format_error("unknown XML chunk ${c.kind}")
+        }
+    }
+    if nodes.is_empty() || !stack.is_empty() || !namespaces.is_empty() { fail format_error("incomplete XML") }
+    nodes
+}

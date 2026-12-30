@@ -1,0 +1,37 @@
+namespace droidless
+
+fn inspect(data: [u8]) -> str fails { Error } {
+    let files = archive(data)?
+    let .Some(doc) = files.get_view("AndroidManifest.xml") else { fail format_error("APK missing AndroidManifest.xml") }
+    let m = manifest(doc.view_of())?
+    if files.get_view("resources.arsc") is .Some(bytes) {
+        let r = resources(bytes.view_of())?
+        if m.label_id != 0 { m.label = r.string(m.label_id)? }
+    }
+    std.json.encode(m)
+}
+
+pub fn main() {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 2 || args[0] != "manifest" {
+            std.sys.Stdio.eprintln("Usage: droidless manifest APK")
+            provide { std.os.Libc } { std.os.exit(2) }
+            return
+        }
+        try {
+            let data = std.sys.Fs.read_regular_bounded(args[1], MAX_APK)?
+            let output = inspect(data)?
+            std.sys.Stdio.write_out("$output\n")?
+        } catch {
+            Error { message, .. } => {
+                std.sys.Stdio.eprintln("DROIDLESS: ${args[1]}: $message")
+                provide { std.os.Libc } { std.os.exit(1) }
+            }
+            _ => {
+                std.sys.Stdio.eprintln("DROIDLESS: I/O failed for ${args[1]}")
+                provide { std.os.Libc } { std.os.exit(1) }
+            }
+        }
+    }
+}

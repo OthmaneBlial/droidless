@@ -1,0 +1,45 @@
+namespace droidless
+
+test "short buffers and oversized byte spans fail before slicing" {
+    let b: [u8; 4] = [1, 2, 3, 4]
+    assert le16(b, 1)? == 0x302
+    assert le32(b, 0)? == 0x4030201
+    assert (try span(b, 1, std.u64.MAX)).is_err()
+    assert (try archive(b)).is_err()
+    assert units("A🙂") == 3 && hex(15, 4) == "000f"
+}
+
+test "stored and compressed APK data is read without extraction" {
+    provide { std.sys.Host } {
+        let data = std.sys.Fs.read("../fixtures/generated/counter.apk")?
+        let files = archive(data)?
+        assert files.contains("classes.dex") && files.contains("AndroidManifest.xml")
+        data[8] = 77
+        assert (try archive(data)).is_err()
+    }
+}
+
+test "manifest launch filter and compiled application label" {
+    provide { std.sys.Host } {
+        let data = std.sys.Fs.read("../fixtures/generated/counter.apk")?
+        let text = inspect(data)?
+        assert text.contains("org.droidless.counter.MainActivity")
+        assert text.contains("DROIDLESS Counter fixture")
+        let files = archive(data)?
+        let doc = files.get("AndroidManifest.xml")?
+        doc[4] = 0
+        assert (try manifest(doc)).is_err()
+        let table = files.get("resources.arsc")?
+        table[2] = 0
+        assert (try resources(table)).is_err()
+    }
+    assert !valid_package("../other") && !valid_package("com..app")
+    assert !valid_package("") && valid_package("org.example_a.s4")
+    assert qualify("org.app", ".A") == "org.app.A"
+}
+
+test "resource reference cycles are bounded" {
+    let r = Resources {}
+    r.entries.insert(1, Resource { name: "string/a", value: Value { kind: 1, data: 1 } })
+    assert (try r.resolve(1)).is_err()
+}

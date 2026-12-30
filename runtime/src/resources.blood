@@ -1,0 +1,123 @@
+namespace droidless
+
+struct Resource {
+    name: str
+    value: Value = Value {}
+    parent: u64 = 0
+    bag: Map<u64, Value> = Map.new<u64, Value>()
+}
+
+struct Resources {
+    entries: Map<u64, Resource> = Map.new<u64, Resource>()
+    names: Map<str, u64> = Map.new<str, u64>()
+}
+
+fn read_package(mut r: Resources, c: Chunk, strings: [str], mut budget: u64) fails { Error } {
+    let p = c.data
+    let pkg = le32(p, 8)?
+    if c.header < 284 || pkg > 255 { fail format_error("invalid resource package") }
+    let types = pool(chunk(p, le32(p, 268)?)?)?
+    let keys = pool(chunk(p, le32(p, 276)?)?)?
+    let adjust = if c.header >= 288 { le32(p, 284)? } else { 0u64 }
+    let pos = c.header
+    while pos < p.len() {
+        let block = chunk(p, pos)?
+        let b = block.data
+        pos += b.len()
+        if block.kind != 0x201 { continue }
+        let tid = byte(b, 8)?
+        let flags = byte(b, 9)?
+        let count = le32(b, 12)?
+        let start = le32(b, 16)?
+        let cfg = le32(b, 20)?
+        let stride = if flags == 2 { 2u64 } else { 4u64 }
+        if tid == 0 || tid + adjust > 255 || flags > 2 || count > 65536 || cfg < 4 ||
+            20 + cfg > block.header || block.header + count * stride > start || start > b.len() {
+            fail format_error("invalid resource configuration or offsets")
+        }
+        let base = true
+        for i in 24..20 + cfg { if b[i] != 0 { base = false } }
+        let group = at_string(types, tid - 1)?
+        for i in 0..count {
+            let at = block.header + i * stride
+            let index = if flags == 1 { le16(b, at)? } else { i }
+            let off = match flags {
+                1 => le16(b, at + 2)? * 4
+                2 => {
+                    let v = le16(b, at)?
+                    if v == 65535 { continue }
+                    v * 4
+                }
+                _ => le32(b, at)?
+            }
+            if off == NONE { continue }
+            let where = start + off
+            let size = le16(b, where)?
+            let tag = le16(b, where + 2)?
+            let key = le32(b, where + 4)?
+            let id = (pkg << 24) | ((tid + adjust) << 16) | index
+            let compact = tag & 8 != 0
+            let name = at_string(keys, if compact { size } else { key })?
+            if !compact && (size < 8 || where + size > b.len()) { fail format_error("bad resource entry") }
+            // shortcut: default configuration wins until the host exposes qualifiers.
+            if !base && r.entries.contains(id) { continue }
+            let entry = Resource { name: "$group/$name" }
+            budget += entry.name.len() + 128
+            if compact {
+                let kind = tag >> 8
+                let text = if kind == 3 { at_string(strings, key)?.to_owned() } else { "" }
+                entry.value = Value { kind, data: key, text }
+            } else if tag & 1 == 0 {
+                entry.value = typed(b, where + size, strings)?
+            } else {
+                if size < 16 { fail format_error("short bag") }
+                entry.parent = le32(b, where + 8)?
+                let n = le32(b, where + 12)?
+                if n > 65536 || where + size + n * 12 > b.len() { fail format_error("oversized resource bag") }
+                for j in 0..n {
+                    let v = where + size + j * 12
+                    let data = typed(b, v + 4, strings)?
+                    budget += 64 + data.text.len()
+                    if budget > MAX_APK { fail format_error("resource size limit") }
+                    entry.bag.insert(le32(b, v)?, move data)
+                }
+            }
+            budget += entry.value.text.len()
+            if budget > MAX_APK { fail format_error("resource size limit") }
+            r.names.insert(entry.name.clone(), id)
+            r.entries.insert(id, move entry)
+        }
+    }
+}
+
+fn resources(input: [u8]) -> Resources fails { Error } {
+    let r = Resources {}
+    let root = chunk(input, 0)?
+    if root.kind != 2 || root.header < 12 || root.data.len() != input.len() { fail format_error("invalid resources.arsc") }
+    let strings: Vec<str> = []
+    let pos = root.header
+    let budget = 0u64
+    while pos < input.len() {
+        let c = chunk(input, pos)?
+        if c.kind == 1 { strings = pool(c)? }
+        if c.kind == 0x200 { read_package(mut r, c, strings, mut budget)? }
+        pos += c.data.len()
+    }
+    r
+}
+
+fn Resources.resolve(r: Resources, id: u64) -> Value fails { Error } {
+    let key = id
+    for _ in 0..32 {
+        let .Some(e) = r.entries.get_view(key) else { fail problem("resource @0x${hex(key, 8)} missing") }
+        if e.value.kind != 1 { return e.value.clone() }
+        key = e.value.data
+    }
+    fail problem("resource cycle @0x${hex(id, 8)}")
+}
+
+fn Resources.string(r: Resources, id: u64) -> str fails { Error } {
+    let v = r.resolve(id)?
+    if v.kind != 3 { fail problem("expected string @0x${hex(id, 8)}") }
+    v.text
+}
