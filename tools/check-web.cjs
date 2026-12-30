@@ -162,8 +162,27 @@ async function notepad(page) {
   await choose(page, app);
   await label('Café').waitFor();
   await label('Body').waitFor();
-  await page.uncheck('#persist');
   console.log('PASS Notepad create, Back, reload, open, folder dialogs, backup, edit, restore, exit and restart');
+  await label('Café').click();
+  await fields.nth(1).waitFor();
+  await page.locator('#options summary').click();
+  await page.locator('#choices').getByRole('button', {name: 'Delete'}).click();
+  await label('Deleted Note Café').waitFor();
+  // The Snackbar slides in from below the viewport before it can receive touch events.
+  await page.waitForFunction(() => {
+    const button = document.querySelector('#screen button[data-key="UNDO"]');
+    return button && button.getBoundingClientRect().bottom <= document.querySelector('#screen').getBoundingClientRect().bottom + 1;
+  });
+  await label('UNDO').click();
+  await label('Café').waitFor();
+  await page.reload();
+  await page.check('#persist');
+  await choose(page, app);
+  await label('Café').click();
+  await fields.nth(1).waitFor();
+  assert.equal(await fields.nth(1).inputValue(), 'Body');
+  await page.uncheck('#persist');
+  console.log('PASS Notepad options menu, Delete, Undo and saved body after reload');
 }
 
 async function check(browser) {
@@ -223,7 +242,7 @@ async function check(browser) {
       await page.locator('#screen[data-frame="5"]').waitFor();
       assert.equal(await page.locator('output').textContent(), '12');
       await page.setViewportSize({width: 320, height: 700});
-      await page.locator('summary').click();
+      await page.getByText('Last DEX trace', { exact: true }).click();
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.locator('[data-key="c"]').click();
       await page.locator('#screen[data-frame="6"]').waitFor();

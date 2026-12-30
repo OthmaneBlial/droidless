@@ -85,7 +85,7 @@ async function receive(data) {
     bitmaps = current;
     result.activeImages = [...current];
     await store?.flush();
-    postMessage(result);
+    postMessage({...result, op});
   } catch (e) {
     postMessage({error: e.message});
   }

@@ -21,7 +21,13 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
     id action = steps[i];
     NSString *click = action[@"click"];
     NSNumber *input = action[@"focus"];
-    if (click || input || action[@"image"]) {
+    if (action[@"menu"]) {
+        NSMenu *options = [NSApp.mainMenu itemWithTitle:@"Options"].submenu;
+        [options.delegate menuNeedsUpdate:options];
+        NSMenuItem *item = [options itemWithTitle:action[@"menu"]];
+        verify(item && item.enabled && [NSApp sendAction:item.action to:item.target from:item],
+               @"Missing or disabled option %@", action);
+    } else if (click || input || action[@"image"]) {
         NSView *found = nil;
         NSInteger index = input.integerValue;
         for (NSView *v in surface.subviews) {

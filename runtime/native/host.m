@@ -49,7 +49,7 @@ static void drawNode(Surface *s, NSDictionary *node, size_t parentTarget, double
     for (NSDictionary *child in node[@"children"]) drawNode(s, child, view.click_target, view.alpha);
 }
 
-static int refresh(Surface *s) {
+static int refresh(Surface *s, bool options) {
     uint32_t size = droidless_read(s->session, NULL, 0);
     NSMutableData *data = [NSMutableData dataWithLength:size];
     NSDictionary *frame = size && droidless_read(s->session, data.mutableBytes, size) == size ?
@@ -70,6 +70,14 @@ static int refresh(Surface *s) {
     s->wake = [frame[@"wake"] longLongValue] < 0 ? 0 :
         s->origin + ([frame[@"now"] doubleValue] + [frame[@"wake"] doubleValue]) / 1000;
     NSString *title = [frame[@"label"] stringByAppendingString:@" — DROIDLESS"];
+    if (options) {
+        dl_menu_clear(s->window);
+        for (NSDictionary *item in frame[@"menu"]) {
+            dl_menu_item(s->window, [item[@"handle"] unsignedLongLongValue], [item[@"title"] UTF8String],
+                         [item[@"enabled"] boolValue], [item[@"checked"] boolValue]);
+        }
+        if (![frame[@"menu"] count]) dl_menu_item(s->window, 0, "No options", 0, 0);
+    }
     NSDictionary *dialog = frame[@"dialog"];
     BOOL touch = [frame[@"touch"] boolValue], tracking = [frame[@"tracking"] boolValue];
     dl_dialog_begin_frame(s->window);
@@ -115,7 +123,7 @@ static int receive(void *context, uint32_t kind, size_t handle, const char *text
                 const char *action = token ? "--documents" : "--cancel-documents";
                 droidless_event(s->session, (const uint8_t *)action, strlen(action), token, NULL, 0);
                 droidless_release_root(token);
-                return refresh(s) ? 2 : 0;
+                return refresh(s, kind == 8) ? 2 : 0;
             }
             if (!s->wake || NSProcessInfo.processInfo.systemUptime < s->wake) return 1;
             op = "tick"; break;
@@ -126,13 +134,14 @@ static int receive(void *context, uint32_t kind, size_t handle, const char *text
             snprintf(point, sizeof(point), "%.6f,%.6f", motion->x, motion->y);
             text = point;
             break;
-        case 8: return 1;
+        case 8: op = "menu"; break;
+        case 9: op = "select"; break;
         default: return 1;
     }
     uint64_t elapsed = (uint64_t)(1000 * MAX(0, NSProcessInfo.processInfo.systemUptime - s->origin));
     if (!droidless_time(s->session, elapsed, dl_has_window_focus(s->window))) { s->status = 1; return 0; }
     droidless_event(s->session, (const uint8_t *)op, strlen(op), handle, (const uint8_t *)text, text ? strlen(text) : 0);
-    return refresh(s) ? 2 : 0;
+    return refresh(s, kind == 8) ? 2 : 0;
 }
 
 int32_t droidless_window(uint64_t session, uint32_t width, uint32_t height) {
@@ -141,7 +150,7 @@ int32_t droidless_window(uint64_t session, uint32_t width, uint32_t height) {
         s.window = dl_open("Droidless", width, height, &s, receive, 0);
         DroidlessHost *host = (__bridge DroidlessHost *)s.window;
         host.window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
-        if (refresh(&s)) dl_run(s.window);
+        if (refresh(&s, false)) dl_run(s.window);
         dl_destroy(s.window);
         return s.status;
     }

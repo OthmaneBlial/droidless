@@ -27,6 +27,7 @@ function stop(message, error = false) {
   pointer = null;
   screen.classList.remove('touch');
   clearTimeout(watchdog);
+  $('options').open = false;
   main.replaceChildren();
   main.inert = false;
   dialog.replaceChildren();
@@ -136,7 +137,7 @@ function draw(node, active, parent = main, inherited = 0, alpha = 1) {
   for (const child of node.children) draw(child, active, parent, target, alpha * v.alpha);
 }
 
-function show({frame, timing, error, images: added, activeImages}) {
+function show({op, frame, timing, error, images: added, activeImages}) {
   clearTimeout(watchdog);
   if (error) return stop(apk.name + ' · ' + error, true);
   if (frame.exit !== undefined) return stop(`The app exited with code ${frame.exit}. Reopen the APK to restart.`, frame.exit !== 0);
@@ -160,6 +161,22 @@ function show({frame, timing, error, images: added, activeImages}) {
     if (!ids.has(id)) { URL.revokeObjectURL(url); images.delete(id); }
   }
   for (const [id, blob] of added) images.set(id, URL.createObjectURL(blob));
+  $('options').hidden = !frame.options;
+  if (!frame.options || op === 'select') $('options').open = false;
+  if (op === 'menu' && $('options').open) {
+    $('choices').replaceChildren();
+    for (const item of frame.menu) {
+      const button = document.createElement('button');
+      button.disabled = !item.enabled;
+      button.textContent = (item.checked ? '✓ ' : '') + item.title;
+      button.onclick = () => {
+        $('options').open = false;
+        send('select', item.handle);
+      };
+      $('choices').append(button);
+    }
+    if (!frame.menu.length) $('choices').textContent = 'No options';
+  }
   screen.classList.toggle('touch', frame.touch);
   $('picker').hidden = !frame.picker;
   $('viewport').hidden = frame.picker;
@@ -238,6 +255,14 @@ for (const [type, action] of [['pointerdown', 0], ['pointerup', 1], ['pointermov
 }
 screen.ondragstart = () => false;
 
+$('options').ontoggle = () => {
+  if (!$('options').open) return;
+  $('choices').textContent = 'Loading…';
+  send('menu');
+};
+document.addEventListener('pointerdown', e => {
+  if (!e.target.closest('#options')) $('options').open = false;
+});
 $('open').onclick = () => $('apk').click();
 $('apk').onchange = e => { open(e.target.files[0]); e.target.value = ''; };
 $('sample').onclick = async () => {
@@ -265,6 +290,10 @@ document.ondrop = event => {
 };
 document.onkeydown = event => {
   if (!engine || !seq || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+  if ($('options').open) {
+    if (event.key === 'Escape') { event.preventDefault(); $('options').open = false; }
+    return;
+  }
   if (event.key === 'Escape') { event.preventDefault(); return $('back').click(); }
   if (!$('picker').hidden) return;
   if (event.target.matches('input, textarea, summary') || event.target.closest('button:not(#screen button)')) return;

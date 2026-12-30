@@ -91,7 +91,10 @@ with tempfile.TemporaryDirectory() as tmp:
                setup=["--click", "Café", "--input-at", "1", "Temporary", "--back"])
         replay(notepad, [{"expect": "Restore Data"}, {"click": "Restore"}], data=tmp,
                setup=[*drawer, "Restore data", "--click", "notepad_backup.nbu", "--advance-ms", "1000"])
-        replay(notepad, [{"expect": "Body"}], data=tmp)
+        replay(notepad, [{"expect": "Body"}, {"click": "Café"}, {"menu": "Delete", "wait_ms": 400},
+                         {"expect": "Deleted Note Café"}, {"click": "UNDO", "wait_ms": 500},
+                         {"expect": "Café"}], data=tmp)
+        replay(notepad, [{"click": "Café"}, {"expect": "Body"}], data=tmp)
         replay(apk("swpieview-1.3.2.apk", "org.voidptr.swpieview"),
                [{"images": 3}, {"image": True}, {"images": 1}, {"back": True}, {"images": 3}],
                setup=["--documents", assets])
