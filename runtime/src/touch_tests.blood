@@ -1,0 +1,106 @@
+namespace droidless
+
+const TOUCH_TEST: str = "Lorg/droidless/touch/MainActivity;"
+
+fn touch_counts(apk: Apk, mut vm: Vm) -> str needs { Platform } fails { Error } {
+    let h = call(apk, mut vm, TOUCH_TEST, "metrics()Ljava/lang/String;", [])?.bits
+    vm.text(h)?
+}
+
+fn guest_tap(apk: Apk, mut vm: Vm, at: str) needs { Platform } fails { Error } {
+    event(apk, mut vm, "touch", 0, at)?
+    event(apk, mut vm, "--advance-ms", 0, "20")?
+    event(apk, mut vm, "touch", 1, at)?
+}
+
+test "MotionEvent coordinates, copies and recycling, velocity windows and wide timestamps" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/touch.apk")?)?
+        let vm = Vm {}
+        try {
+            for method in ["motionContract()I", "velocityContract()I"] {
+                assert call(apk, mut vm, TOUCH_TEST, method, [])?.bits == 1
+            }
+            for method in ["recycledVelocity()V", "invalidVelocity()V"] {
+                let err = try call(apk, mut vm, TOUCH_TEST, method, [])
+                assert err is .Err(_) && vm.frames.is_empty()
+                vm.collect()
+            }
+            assert vm.motions.is_empty() && vm.velocities.is_empty()
+        } catch { failure => { std.sys.Stdio.eprintln(describe(failure)); fail failure } }
+    }
+}
+
+test "touch hits the translated child, releases on exit and respects consumption and disabled controls" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/touch.apk")?)?
+        let vm = Vm {}
+        try {
+            launch(apk, mut vm)?
+            assert has_touch(apk, vm)?
+            assert call(apk, mut vm, TOUCH_TEST, "measureContract()I", [])?.bits == 1
+            guest_tap(apk, mut vm, "40,120")?
+            assert touch_counts(apk, mut vm)? == "0:0:0:0:0:0:0:0:0:1:2"
+            assert call(apk, mut vm, TOUCH_TEST, "localX()F", [])?.bits == float32(30.0).bits
+            assert call(apk, mut vm, TOUCH_TEST, "rawX()F", [])?.bits == float32(40.0).bits
+            for n in 1..3 {
+                let _ = call(apk, mut vm, TOUCH_TEST, "mode(I)V", [n])?
+                guest_tap(apk, mut vm, "40,120")?
+                assert touch_counts(apk, mut vm)? == "0:0:0:0:0:0:0:0:0:1:4"
+            }
+            let _ = call(apk, mut vm, TOUCH_TEST, "mode(I)V", [0])?
+            event(apk, mut vm, "touch", 0, "40,120")?
+            event(apk, mut vm, "touch", 2, "350,300")?
+            event(apk, mut vm, "touch", 1, "350,300")?
+            assert call(apk, mut vm, TOUCH_TEST, "pressed()Z", [])?.bits == 0
+            let _ = call(apk, mut vm, TOUCH_TEST, "mode(I)V", [4])?
+            guest_tap(apk, mut vm, "40,135")?
+            assert call(apk, mut vm, TOUCH_TEST, "localX()F", [])?.bits == float32(10.0).bits
+            assert touch_counts(apk, mut vm)? == "0:0:0:0:0:0:0:0:0:2:9"
+        } catch { failure => { std.sys.Stdio.eprintln(describe(failure)); fail failure } }
+    }
+}
+
+test "gesture callbacks, timer boundaries, cancellation and error unwind through guest DEX" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/touch.apk")?)?
+        let vm = Vm {}
+        let point = "250,350"
+        try {
+            launch(apk, mut vm)?
+            guest_tap(apk, mut vm, point)?
+            assert next_wake(vm) == 280
+            event(apk, mut vm, "--advance-ms", 0, "279")?
+            assert touch_counts(apk, mut vm)? == "1:0:0:1:0:0:0:0:0:0:0"
+            event(apk, mut vm, "--advance-ms", 0, "1")?
+            assert touch_counts(apk, mut vm)? == "1:0:0:1:1:0:0:0:0:0:0"
+            event(apk, mut vm, "touch", 0, point)?
+            event(apk, mut vm, "--advance-ms", 0, "100")?
+            assert touch_counts(apk, mut vm)? == "2:1:0:1:1:0:0:0:0:0:0"
+            event(apk, mut vm, "--advance-ms", 0, "500")?
+            event(apk, mut vm, "touch", 1, point)?
+            assert touch_counts(apk, mut vm)? == "2:1:1:1:1:0:0:0:0:0:0"
+            guest_tap(apk, mut vm, point)?
+            event(apk, mut vm, "--advance-ms", 0, "40")?
+            guest_tap(apk, mut vm, point)?
+            event(apk, mut vm, "--advance-ms", 0, "300")?
+            assert touch_counts(apk, mut vm)? == "4:1:1:2:1:1:2:0:0:0:0"
+            event(apk, mut vm, "touch", 0, "340,350")?
+            event(apk, mut vm, "--advance-ms", 0, "20")?
+            event(apk, mut vm, "touch", 2, "260,350")?
+            event(apk, mut vm, "--advance-ms", 0, "20")?
+            event(apk, mut vm, "touch", 1, "180,350")?
+            assert touch_counts(apk, mut vm)? == "5:1:1:2:1:1:2:1:1:0:0"
+            assert call(apk, mut vm, TOUCH_TEST, "distance()F", [])?.bits == float32(80.0).bits
+            assert call(apk, mut vm, TOUCH_TEST, "velocity()F", [])?.bits == float32(-4000.0).bits
+            event(apk, mut vm, "touch", 0, point)?
+            event(apk, mut vm, "touch", 3, point)?
+            assert next_wake(vm) == -1
+            let _ = call(apk, mut vm, TOUCH_TEST, "mode(I)V", [3])?
+            let rejected = try event(apk, mut vm, "touch", 0, point)
+            assert rejected is .Err(_) && next_wake(vm) == -1 && vm.frames.is_empty() && vm.touch.owner == 0
+            let missing = try event(apk, mut vm, "touch", 2, point)
+            assert missing is .Err(_)
+        } catch { failure => { std.sys.Stdio.eprintln(describe(failure)); fail failure } }
+    }
+}

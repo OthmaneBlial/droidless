@@ -1,0 +1,182 @@
+namespace droidless
+
+const GESTURE_TIMER: str = "Ldroidless/runtime/GestureTimer;"
+const DETECT: str = "onTouchEvent(Landroid/view/MotionEvent;)Z"
+const GESTURE_LISTENER: str = "Landroid/view/GestureDetector$$OnGestureListener;"
+
+fn gesture_timer(apk: Apk, mut vm: Vm, h: u64, key: str, due: u64) needs { Platform } fails { Error } {
+    let handler = vm.field(h, "handler")?
+    let task = vm.child(h, key, GESTURE_TIMER)?
+    vm.set(task, "detector", h)?
+    let _ = handler_api(apk, mut vm, "removeCallbacks(Ljava/lang/Runnable;)V", [handler,task])?
+    if due != 0 {
+        let _ = handler_api(apk, mut vm, "postAtTime(Ljava/lang/Runnable;J)Z", [handler,task,due & NONE,due >> 32])?
+    }
+}
+
+fn stop_gesture(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Error } {
+    for name in ["show", "long", "confirm"] { gesture_timer(apk, mut vm, h, name, 0)? }
+    for key in ["down","up","held","deferred","double","longPress","tap","pending"] { vm.set(h, key, 0)? }
+}
+
+fn gesture_timeout(apk: Apk, mut vm: Vm, task: u64) needs { Platform } fails { Error } {
+    let h = vm.field(task, "detector")?
+    let listener = vm.field(h, "listener")?
+    let down = vm.field(h, "down")?
+    if down == 0 { return }
+    let held = vm.field(h, "held")? != 0
+    if task == vm.field(h, "confirm")? {
+        vm.set(h, "pending", 0)?
+        let cb = vm.field(h, "doubleListener")?
+        if held { vm.set(h, "deferred", 1)? }
+        else if cb != 0 { let _ = call(apk, mut vm, "", "onSingleTapConfirmed(Landroid/view/MotionEvent;)Z", [cb,down])? }
+    } else if held && vm.field(h, "tap")? != 0 {
+        if task == vm.field(h, "show")? {
+            let _ = call(apk, mut vm, "", "onShowPress(Landroid/view/MotionEvent;)V", [listener,down])?
+        } else {
+            gesture_timer(apk, mut vm, h, "confirm", 0)?
+            vm.set(h, "longPress", 1)?
+            vm.set(h, "pending", 0)?
+            vm.set(h, "deferred", 0)?
+            let _ = call(apk, mut vm, "", "onLongPress(Landroid/view/MotionEvent;)V", [listener,down])?
+        }
+    }
+}
+
+fn distance2(a: Motion, b: Motion) -> f32 { (a.x-b.x)*(a.x-b.x) + (a.y-b.y)*(a.y-b.y) }
+
+fn gesture_event(apk: Apk, mut vm: Vm, h: u64, event: u64) -> bool needs { Platform } fails { Error } {
+    let m = vm.motion_at(event)?
+    let listener = vm.field(h, "listener")?
+    let cb = vm.field(h, "doubleListener")?
+    let down = vm.field(h, "down")?
+    let tracker = vm.child(h, "velocity", VELOCITY)?
+    if m.action == 3 {
+        stop_gesture(apk, mut vm, h)?
+        return false
+    }
+    let v = vm.velocities.remove(tracker) ?? Velocity {}
+    v.add_sample(m)?
+    let dx = 0.0f32
+    let dy = 0.0f32
+    if m.action == 1 {
+        v.compute(1000, 8000.0)?
+        dx = v.x
+        dy = v.y
+    }
+    vm.velocities.insert(tracker, move v)
+    if m.action == 0 {
+        let handled = false
+        let up = vm.field(h, "up")?
+        let double = false
+        if cb != 0 && down != 0 && up != 0 && vm.field(h, "pending")? != 0 {
+            let last = vm.motion_at(up)?.time
+            double = m.time >= last+40 && m.time <= last+300 && distance2(vm.motion_at(down)?, m) < 10000.0
+        }
+        stop_gesture(apk, mut vm, h)?
+        if double {
+            vm.set(h, "double", 1)?
+            handled = call(apk, mut vm, "", "onDoubleTap(Landroid/view/MotionEvent;)Z", [cb,down])?.bits != 0
+            handled = call(apk, mut vm, "", "onDoubleTapEvent(Landroid/view/MotionEvent;)Z", [cb,event])?.bits != 0 || handled
+        } else if cb != 0 {
+            let when = delay(vm.now, 300)
+            gesture_timer(apk, mut vm, h, "confirm", when)?
+            vm.set(h, "pending", 1)?
+        }
+        let copy = vm.motion_object(m)?
+        vm.set(h, "down", copy)?
+        vm.set(h, "held", 1)?
+        vm.set(h, "tap", 1)?
+        vm.set(h, "x", float32(m.x).bits)?
+        vm.set(h, "y", float32(m.y).bits)?
+        gesture_timer(apk, mut vm, h, "show", delay(m.down, 100))?
+        if vm.field(h, "longEnabled")? != 0 { gesture_timer(apk, mut vm, h, "long", delay(m.down, 600))? }
+        return call(apk, mut vm, "", "onDown(Landroid/view/MotionEvent;)Z", [listener,event])?.bits != 0 || handled
+    }
+    if down == 0 || vm.field(h, "held")? == 0 || vm.motion_at(down)?.down != m.down { fail problem("GestureDetector event without matching DOWN") }
+    let tap = vm.field(h, "tap")? != 0
+    let double = vm.field(h, "double")? != 0 && cb != 0
+    let long = vm.field(h, "longPress")? != 0
+    if m.action == 2 {
+        if long { return false }
+        if double { return call(apk, mut vm, "", "onDoubleTapEvent(Landroid/view/MotionEvent;)Z", [cb,event])?.bits != 0 }
+        dx = fp(vm.field(h, "x")?) - m.x
+        dy = fp(vm.field(h, "y")?) - m.y
+        if tap {
+            if distance2(vm.motion_at(down)?, m) <= 64.0 { return false }
+            for key in ["show","long","confirm"] { gesture_timer(apk, mut vm, h, key, 0)? }
+            vm.set(h, "pending", 0)?
+            vm.set(h, "tap", 0)?
+        } else if dx*dx < 1.0 && dy*dy < 1.0 { return false }
+        vm.set(h, "x", float32(m.x).bits)?
+        vm.set(h, "y", float32(m.y).bits)?
+        return call(apk, mut vm, "", "onScroll(Landroid/view/MotionEvent;Landroid/view/MotionEvent;FF)Z",
+            [listener,down,event,float32(dx).bits,float32(dy).bits])?.bits != 0
+    }
+    let up = vm.motion_object(m)?
+    vm.set(h, "up", up)?
+    vm.set(h, "held", 0)?
+    gesture_timer(apk, mut vm, h, "show", 0)?
+    gesture_timer(apk, mut vm, h, "long", 0)?
+    if double { return call(apk, mut vm, "", "onDoubleTapEvent(Landroid/view/MotionEvent;)Z", [cb,event])?.bits != 0 }
+    if long { return false }
+    if tap {
+        let handled = call(apk, mut vm, "", "onSingleTapUp(Landroid/view/MotionEvent;)Z", [listener,event])?.bits != 0
+        if cb != 0 && vm.field(h, "deferred")? != 0 {
+            let _ = call(apk, mut vm, "", "onSingleTapConfirmed(Landroid/view/MotionEvent;)Z", [cb,event])?
+        }
+        return handled
+    }
+    if dx*dx <= 2500.0 && dy*dy <= 2500.0 { return false }
+    call(apk, mut vm, "", "onFling(Landroid/view/MotionEvent;Landroid/view/MotionEvent;FF)Z",
+        [listener,down,event,float32(dx).bits,float32(dy).bits])?.bits != 0
+}
+
+fn gesture_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let a = reg(args,0)?
+    if owner == SIMPLE_GESTURE {
+        match sig {
+            "<init>()V" | "onLongPress(Landroid/view/MotionEvent;)V" | "onShowPress(Landroid/view/MotionEvent;)V" => return .Some(ResultWord {})
+            "onDown(Landroid/view/MotionEvent;)Z" | "onSingleTapUp(Landroid/view/MotionEvent;)Z" |
+            "onSingleTapConfirmed(Landroid/view/MotionEvent;)Z" | "onDoubleTap(Landroid/view/MotionEvent;)Z" |
+            "onScroll(Landroid/view/MotionEvent;Landroid/view/MotionEvent;FF)Z" |
+            "onFling(Landroid/view/MotionEvent;Landroid/view/MotionEvent;FF)Z" |
+            "onDoubleTapEvent(Landroid/view/MotionEvent;)Z" => return .Some(single(0))
+            _ => return .None
+        }
+    }
+    let b = reg(args,1) ?? 0
+    match sig {
+        "<init>(Landroid/content/Context;Landroid/view/GestureDetector$$OnGestureListener;)V" |
+        "<init>(Landroid/content/Context;Landroid/view/GestureDetector$$OnGestureListener;Landroid/os/Handler;)V" => {
+            let listener = reg(args,2)?
+            let ty = vm.get(listener)?.ty.clone()
+            if !apk.is_a(ty, GESTURE_LISTENER) { fail problem("expected OnGestureListener") }
+            let handler = reg(args,3) ?? 0
+            if handler == 0 {
+                handler = vm.alloc(HANDLER)?
+                let _ = handler_api(apk, mut vm, "<init>()V", [handler])?
+            }
+            if !apk.is_a(vm.get(handler)?.ty,HANDLER) { fail problem("expected Handler") }
+            vm.set(a, "listener", listener)?
+            vm.set(a, "handler", handler)?
+            if apk.is_a(ty, DOUBLE_TAP) { vm.set(a, "doubleListener", listener)? }
+            vm.set(a, "longEnabled", 1)?
+        }
+        "setOnDoubleTapListener(Landroid/view/GestureDetector$$OnDoubleTapListener;)V" => vm.set(a, "doubleListener", b)?
+        "setIsLongpressEnabled(Z)V" => vm.set(a, "longEnabled", b)?
+        "isLongpressEnabled()Z" => return .Some(single(vm.field(a,"longEnabled")?))
+        "onTouchEvent(Landroid/view/MotionEvent;)Z" => {
+            if vm.field(a, "busy")? != 0 { fail problem("reentrant GestureDetector input") }
+            vm.set(a, "busy", 1)?
+            let result = try gesture_event(apk, mut vm, a, b)
+            vm.set(a, "busy", 0)?
+            match result {
+                .Ok(value) => return .Some(truth(value))
+                .Err(err) => { stop_gesture(apk, mut vm, a)?; fail err }
+            }
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}

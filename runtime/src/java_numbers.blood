@@ -146,6 +146,15 @@ fn number_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWor
     .None
 }
 
+fn extremum(x: f64, y: f64, min: bool) -> f64 {
+    if x.is_nan() { return x }
+    if y.is_nan() { return y }
+    if x == 0.0 && y == 0.0 {
+        return std.f64.from_bits(if min { x.to_bits() | y.to_bits() } else { x.to_bits() & y.to_bits() })
+    }
+    if (x < y) == min { x } else { y }
+}
+
 fn math_api(sig: str, args: [u64]) -> ResultWord fails { Error } {
     if sig == "max(II)I" { return integer(std.num.max(int_at(args, 0)?, int_at(args, 1)?)) }
     if sig == "min(II)I" { return integer(std.num.min(int_at(args, 0)?, int_at(args, 1)?)) }
@@ -153,7 +162,11 @@ fn math_api(sig: str, args: [u64]) -> ResultWord fails { Error } {
         let v = int_at(args, 0)?
         return integer(if v < 0 { int_op(1, 0, v)? } else { v })
     }
-    if sig == "round(F)I" { return integer((std.f32.from_bits(args[0].to_u32()) + 0.5).floor().to_i32()) }
+    if sig == "abs(F)F" { return single(reg(args, 0)? & 0x7fffffff) }
+    if sig == "round(F)I" { return integer((fp(reg(args, 0)?).to_f64() + 0.5).floor().to_i32()) }
+    if sig == "min(FF)F" || sig == "max(FF)F" {
+        return float32(extremum(fp(reg(args,0)?).to_f64(), fp(reg(args,1)?).to_f64(), sig == "min(FF)F").to_f32())
+    }
     let x = if args.len() >= 2 { std.f64.from_bits(pair(args, 0)?) } else { 0.0f64 }
     let y = if args.len() >= 4 { std.f64.from_bits(pair(args, 2)?) } else { 0.0f64 }
     float64(match sig {
@@ -171,8 +184,8 @@ fn math_api(sig: str, args: [u64]) -> ResultWord fails { Error } {
         "ceil(D)D" => x.ceil()
         "toRadians(D)D" => x * 0.017453292519943295
         "toDegrees(D)D" => x * 57.29577951308232
-        "max(DD)D" => if x > y { x } else { y }
-        "min(DD)D" => if x < y { x } else { y }
+        "max(DD)D" => extremum(x,y,false)
+        "min(DD)D" => extremum(x,y,true)
         _ => fail problem("unsupported API Ljava/lang/Math;->$sig")
     })
 }

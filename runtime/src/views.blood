@@ -25,6 +25,7 @@ struct View {
     background: u64 = 0
     alpha: f64 = 1.0
     gravity: u64 = 0
+    layout_gravity: u64 = 0
     image_scale: u64 = 3
     image: u64 = 0
     columns: u64 = 1
@@ -151,6 +152,7 @@ fn apply_attr(mut v: View, key: str, a: Value) {
         "onClick" => v.xml_click = a.text.clone()
         "orientation" => v.orientation = d.to_i32()
         "gravity" => v.gravity = d
+        "layout_gravity" => v.layout_gravity = d
         "enabled" => v.enabled = d != 0
         "checked" => v.checked = d != 0
         "scaleType" => v.image_scale = d

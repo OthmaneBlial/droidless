@@ -34,7 +34,8 @@ fn observer_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
         return .Some(ResultWord {})
     }
     if owner == DATA_OBSERVER && (sig == "onChanged()V" || sig == "onInvalidated()V") { return .Some(ResultWord {}) }
-    let target = if owner == ADAPTER { vm.child(a, "observable", DATA_OBSERVABLE)? } else { a }
+    let observable = if owner == ADAPTER { vm.child(a, "observable", DATA_OBSERVABLE)? } else { a }
+    let target = vm.child(observable, "mObservers", "Ljava/util/ArrayList;")?
     match sig {
         "<init>()V" => {}
         "registerDataSetObserver(Landroid/database/DataSetObserver;)V" | "registerObserver(Ljava/lang/Object;)V" =>

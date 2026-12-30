@@ -16,9 +16,9 @@ fn sparse_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { E
     match sig {
         "<init>()V" | "<init>(I)V" | "clear()V" => vm.heap[i].items.truncate(0)
         "size()I" => return .Some(single(n))
-        "get(I)Ljava/lang/Object;" | "get(ILjava/lang/Object;)Ljava/lang/Object;" | "get(I)I" | "get(II)I" =>
+        "get(I)Ljava/lang/Object;" | "get(ILjava/lang/Object;)Ljava/lang/Object;" | "get(I)I" | "get(II)I" | "get(I)Z" | "get(IZ)Z" =>
             return .Some(single(if found { vm.heap[i].items[low*2 + 1] } else { c }))
-        "put(ILjava/lang/Object;)V" | "append(ILjava/lang/Object;)V" | "put(II)V" | "append(II)V" => {
+        "put(ILjava/lang/Object;)V" | "append(ILjava/lang/Object;)V" | "put(II)V" | "append(II)V" | "put(IZ)V" | "append(IZ)V" => {
             if found { vm.heap[i].items[low*2 + 1] = c }
             else {
                 if n >= 100000 { fail problem("SparseArray size limit") }
@@ -26,7 +26,7 @@ fn sparse_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { E
                 vm.heap[i].items.insert(low*2 + 1, c) ?? fail problem("invalid SparseArray value position")
             }
         }
-        "keyAt(I)I" | "valueAt(I)Ljava/lang/Object;" | "valueAt(I)I" => {
+        "keyAt(I)I" | "valueAt(I)Ljava/lang/Object;" | "valueAt(I)I" | "valueAt(I)Z" => {
             if b >= n { fail thrown("IndexOutOfBoundsException", "sparse index $b") }
             return .Some(single(vm.heap[i].items[b*2 + if sig.starts_with("key") { 0 } else { 1 }]))
         }

@@ -1,0 +1,133 @@
+namespace droidless
+
+const DISPATCH_TOUCH: str = "dispatchTouchEvent(Landroid/view/MotionEvent;)Z"
+const INTERCEPT: str = "onInterceptTouchEvent(Landroid/view/MotionEvent;)Z"
+
+@derive(Copy)
+struct Touch {
+    owner: u64 = 0
+    root: u64 = 0
+    down: u64 = 0
+}
+
+fn has_touch(apk: Apk, vm: Vm) -> bool fails { Error } {
+    if vm.activities.is_empty() { return false }
+    let ty = vm.get(vm.foreground()?)?.ty
+    if apk.resolve(ty, DETECT).is_some() || apk.resolve(ty, DISPATCH_TOUCH).is_some() { return true }
+    for h in vm.reachable()? {
+        if vm.field(h, "onTouchListener")? != 0 { return true }
+        let view = vm.get(h)?.ty
+        if apk.classes.contains(view) && (apk.resolve(view, DETECT).is_some() ||
+            apk.resolve(view, DISPATCH_TOUCH).is_some() || apk.resolve(view, INTERCEPT).is_some()) { return true }
+    }
+    false
+}
+
+fn Vm.set_bounds(mut vm: Vm, h: u64, box: Rect) fails { Error } {
+    vm.set(h, "dispatchW", float32(box.width.to_f32()).bits)?
+    vm.set(h, "dispatchH", float32(box.height.to_f32()).bits)?
+}
+
+fn Vm.touch_bounds(vm: Vm, h: u64) -> Rect fails { Error } {
+    Rect { width: fp(vm.field(h, "dispatchW")?).to_f64(), height: fp(vm.field(h, "dispatchH")?).to_f64() }
+}
+
+fn inside(m: Motion, box: Rect, slop: f64 = 0.0) -> bool {
+    let x = m.x.to_f64() - box.x
+    let y = m.y.to_f64() - box.y
+    x >= -slop && y >= -slop && x < box.width+slop && y < box.height+slop
+}
+
+fn view_touch(apk: Apk, mut vm: Vm, h: u64, id: u64) -> bool needs { Platform } fails { Error } {
+    let m = vm.motion_at(id)?
+    let i = vm.view_id(h)?
+    let clickable = vm.field(h, "clickable")? != 0 || vm.field(h, "cell")? != 0 || !vm.views[i].xml_click.is_empty()
+    let enabled = vm.views[i].enabled
+    let pressed = vm.field(h, "pressed")? != 0
+    if m.action == 1 || m.action == 3 || (m.action == 2 && !inside(m, vm.touch_bounds(h)?, 8.0)) {
+        if pressed { let _ = call(apk, mut vm, "", "setPressed(Z)V", [h,0])? }
+    }
+    if !clickable || !enabled { return clickable }
+    if m.action == 0 { let _ = call(apk, mut vm, "", "setPressed(Z)V", [h,1])? }
+    if m.action == 1 && pressed {
+        if vm.field(h, "focusable")? != 0 && vm.field(h, "focusableInTouchMode")? != 0 && vm.focus != h {
+            change_focus(apk, mut vm, h)?
+        } else { let _ = call(apk, mut vm, "", "performClick()Z", [h])? }
+    }
+    true
+}
+
+fn dispatch_view_touch(apk: Apk, mut vm: Vm, h: u64, id: u64) -> bool needs { Platform } fails { Error } {
+    let m = vm.motion_at(id)?
+    let target = vm.field(h, "touchChild")?
+    if m.action != 2 { vm.set(h, "touchChild", 0)? }
+    if m.action == 0 || target != 0 {
+        let intercept = apk.resolve(vm.get(h)?.ty, INTERCEPT).is_some() &&
+            call(apk, mut vm, "", INTERCEPT, [h,id])?.bits != 0
+        let children = vm.get(h)?.items.clone()
+        let rows = placement(vm, h, vm.touch_bounds(h)?)?
+        for n in 0..children.len() {
+            let at = children.len()-1-n
+            let child = children[at]
+            let box = rows[at]
+            if m.action == 0 {
+                if intercept || vm.view(child)?.visible != 0 || !inside(m, box) { continue }
+            } else if target != child { continue }
+            let local = m
+            local.x -= box.x.to_f32()
+            local.y -= box.y.to_f32()
+            if intercept { local.action = 3 }
+            vm.set_bounds(child, box)?
+            let copy = vm.motion_object(local)?
+            let handled = call(apk, mut vm, "", DISPATCH_TOUCH, [child,copy])?.bits != 0
+            let _ = vm.motions.remove(copy)
+            if intercept { vm.set(h,"touchChild",0)?; break }
+            if handled {
+                if m.action == 0 { vm.set(h, "touchChild", child)? }
+                return true
+            }
+        }
+    }
+    let listener = vm.field(h, "onTouchListener")?
+    if listener != 0 && vm.view(h)?.enabled && call(apk, mut vm, "", "onTouch(Landroid/view/View;Landroid/view/MotionEvent;)Z", [listener,h,id])?.bits != 0 { return true }
+    call(apk, mut vm, "", DETECT, [h,id])?.bits != 0
+}
+
+fn dispatch_activity_touch(apk: Apk, mut vm: Vm, h: u64, id: u64) -> bool needs { Platform } fails { Error } {
+    let root = vm.field(h, "content")?
+    if root != 0 {
+        let box = Rect { width: vm.width.to_f64(), height: vm.height.to_f64() }
+        vm.set_bounds(root, box)?
+        if call(apk, mut vm, "", DISPATCH_TOUCH, [root,id])?.bits != 0 { return true }
+    }
+    call(apk, mut vm, "", DETECT, [h,id])?.bits != 0
+}
+
+fn touch(apk: Apk, mut vm: Vm, action: u64, x: f32, y: f32) needs { Platform } fails { Error } {
+    let owner = vm.foreground()?
+    let root = vm.content()?
+    if action != 0 && (vm.touch.owner != owner || vm.touch.root != root) {
+        if action == 3 { return }
+        fail problem("touch event without matching DOWN")
+    }
+    if action == 0 && vm.touch.owner == owner && vm.touch.root == root {
+        touch(apk, mut vm, 3, x, y)?
+    }
+    let down = if action == 0 { vm.now } else { vm.touch.down }
+    let m = motion(down, vm.now, action, x, y)?
+    let id = vm.motion_object(m)?
+    vm.touch = Touch { owner, root, down }
+    let result = try call(apk, mut vm, "", DISPATCH_TOUCH, [owner,id])
+    let _ = vm.motions.remove(id)
+    if action == 1 || action == 3 || result is .Err(_) { vm.touch = Touch {} }
+    if result is .Err(err) { fail err }
+}
+
+fn touch_input(apk: Apk, mut vm: Vm, action: u64, point: str) needs { Platform } fails { Error } {
+    let coords = point.split(",")
+    if coords.len() != 2 { fail problem("expected X,Y") }
+    let x = std.num.parse_f64(coords[0]) ?? fail problem("invalid X")
+    let y = std.num.parse_f64(coords[1]) ?? fail problem("invalid Y")
+    pump(apk, mut vm)?
+    touch(apk, mut vm, action, x.to_f32(), y.to_f32())?
+}

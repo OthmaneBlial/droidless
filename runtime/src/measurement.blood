@@ -1,0 +1,104 @@
+namespace droidless
+
+const EXACTLY: u64 = 0x40000000
+const AT_MOST: u64 = 0x80000000
+const MODE_MASK: u64 = 0xc0000000
+const SIZE_MASK: u64 = 0x3fffffff
+
+fn measure_spec(sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let v = reg(args,0)?
+    match sig {
+        "makeMeasureSpec(II)I" => .Some(single((v & SIZE_MASK) | (reg(args,1)? & MODE_MASK)))
+        "getMode(I)I" => .Some(single(v & MODE_MASK))
+        "getSize(I)I" => .Some(single(v & SIZE_MASK))
+        _ => .None
+    }
+}
+
+fn resolve_size(size: u64, spec: u64, state: u64 = 0) -> u64 {
+    let available = spec & SIZE_MASK
+    let mode = spec & MODE_MASK
+    let measured = if mode == EXACTLY { available }
+        else if mode == AT_MOST && size.to_i32() > available.to_i32() { available | 0x01000000 }
+        else { size }
+    measured | (state & 0xff000000)
+}
+
+fn child_spec(spec: u64, used: i64, param: i32) -> u64 {
+    let available = std.num.clamp((spec & SIZE_MASK).to_i64() - used, 0i64, SIZE_MASK.to_i64()).to_u64()
+    let mode = spec & MODE_MASK
+    if mode == MODE_MASK { return 0 }
+    if param >= 0 { return (param.to_u64() & SIZE_MASK) | EXACTLY }
+    if mode == EXACTLY && param == -1 { return available | EXACTLY }
+    if (mode == AT_MOST || mode == EXACTLY) && (param == -1 || param == -2) { return available | AT_MOST }
+    0
+}
+
+fn measure_child(apk: Apk, mut vm: Vm, h: u64, child: u64, w: u64, used_w: i32, height: u64, used_h: i32, margins: bool) needs { Platform } fails { Error } {
+    let p = vm.view(h)?
+    let v = vm.view(child)?
+    let dx = p.padding[0]+p.padding[2]+if margins { v.margins[0]+v.margins[2] } else { 0.0 }
+    let dy = p.padding[1]+p.padding[3]+if margins { v.margins[1]+v.margins[3] } else { 0.0 }
+    let width_spec = child_spec(w, dx.to_i32().to_i64()+used_w.to_i64(), v.width.to_i32())
+    let height_spec = child_spec(height, dy.to_i32().to_i64()+used_h.to_i64(), v.height.to_i32())
+    let _ = call(apk, mut vm, "", "measure(II)V", [child,width_spec,height_spec])?
+}
+
+fn on_measure(apk: Apk, mut vm: Vm, h: u64, w: u64, height: u64) needs { Platform } fails { Error } {
+    let i = vm.view_id(h)?
+    let children = vm.get(h)?.items.clone()
+    let width = 0.0f64
+    let size = 0.0f64
+    if children.is_empty() {
+        let v = vm.view(h)?
+        let intrinsic = desired(vm, h, 0)?
+        width = intrinsic.width-v.margins[0]-v.margins[2]
+        size = intrinsic.height-v.margins[1]-v.margins[3]
+        if v.kind.ends_with("TextView") || v.kind == "Button" || v.kind == "EditText" { size = std.num.max(size,44.0) }
+    } else {
+        for child in children {
+            if vm.view(child)?.visible == 8 { continue }
+            measure_child(apk, mut vm, h, child, w, 0, height, 0, true)?
+            let v = vm.view(child)?
+            let cw = (vm.field(child, "measuredWidth")? & 0xffffff).to_f64()+v.margins[0]+v.margins[2]
+            let ch = (vm.field(child, "measuredHeight")? & 0xffffff).to_f64()+v.margins[1]+v.margins[3]
+            if linear(vm.views[i]) && vm.views[i].orientation == 0 { width += cw } else { width = std.num.max(width,cw) }
+            if linear(vm.views[i]) && vm.views[i].orientation == 1 { size += ch } else { size = std.num.max(size,ch) }
+        }
+        width += vm.views[i].padding[0]+vm.views[i].padding[2]
+        size += vm.views[i].padding[1]+vm.views[i].padding[3]
+    }
+    let x = resolve_size(std.num.max(positive(width).to_u64(), vm.field(h,"minWidth")?),w)
+    let y = resolve_size(std.num.max(positive(size).to_u64(), vm.field(h,"minHeight")?),height)
+    vm.set(h, "measuredWidth", x)?
+    vm.set(h, "measuredHeight", y)?
+}
+
+fn measurement(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let a = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    let c = reg(args,2) ?? 0
+    match sig {
+        "getChildMeasureSpec(III)I" => return .Some(single(child_spec(a, b.to_i32().to_i64(), c.to_i32())))
+        "combineMeasuredStates(II)I" => return .Some(single(a | b))
+        "resolveSizeAndState(III)I" => return .Some(single(resolve_size(a,b,c)))
+        "resolveSize(II)I" => return .Some(single(resolve_size(a,b) & 0xffffff))
+        "getDefaultSize(II)I" => return .Some(single(if b & MODE_MASK == 0 { a } else { b & SIZE_MASK }))
+        "measure(II)V" => {
+            if vm.field(a, "measuring")? != 0 { fail problem("recursive measure") }
+            vm.set(a, "measuring", 1)?
+            let result = try call(apk, mut vm, "", "onMeasure(II)V", [a,b,c])
+            vm.set(a, "measuring", 0)?
+            if result is .Err(err) { fail err }
+            vm.set(a, "requested", 0)?
+            vm.set(a, "needsLayout", 1)?
+        }
+        "onMeasure(II)V" => on_measure(apk, mut vm, a,b,c)?
+        "measureChildWithMargins(Landroid/view/View;IIII)V" =>
+            measure_child(apk, mut vm, a,b,c,int_at(args,3)?,reg(args,4)?,int_at(args,5)?,true)?
+        "measureChild(Landroid/view/View;II)V" => measure_child(apk, mut vm, a,b,c,0,reg(args,3)?,0,false)?
+        "onStartNestedScroll(Landroid/view/View;Landroid/view/View;I)Z" => return .Some(single(0))
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}

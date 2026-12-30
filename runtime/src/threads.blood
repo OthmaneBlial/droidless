@@ -137,3 +137,45 @@ fn looper_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { E
     }
     .Some(ResultWord {})
 }
+
+fn monitor_call(mut vm: Vm, sig: str, args: [u64]) fails { Error } {
+    let h = reg(args,0)?
+    let i = vm.id(h)?
+    let current = vm.thread
+    if vm.field(current, "waitingFor")? == h {
+        if vm.heap[i].monitor != 0 { fail block(mut vm, "monitor", h, 0) }
+        vm.heap[i].locker = current
+        vm.heap[i].monitor = vm.field(current, "savedDepth")?
+        vm.set(current, "waitingFor", 0)?
+        vm.set(current, "notified", 0)?
+        interrupt_check(mut vm)?
+        return
+    }
+    if vm.heap[i].monitor == 0 || vm.heap[i].locker != current {
+        fail thrown("IllegalMonitorStateException", "monitor not owned")
+    }
+    if sig.starts_with("notify") {
+        for n in 0..vm.jobs.len() {
+            if vm.jobs[n].wait.reason != "wait" || vm.jobs[n].wait.object != h { continue }
+            let thread = vm.jobs[n].thread
+            if vm.field(thread, "notified")? != 0 { continue }
+            vm.set(thread, "notified", 1)?
+            if sig == "notify()V" { break }
+        }
+        return
+    }
+    let ms = if args.len() > 1 { pair(args,1)? } else { 0u64 }
+    let nanos = reg(args,3) ?? 0
+    if ms.to_i64() < 0 || nanos > 999999 { fail thrown("IllegalArgumentException", "invalid wait timeout") }
+    interrupt_check(mut vm)?
+    let deadline = if ms == 0 && nanos == 0 { 0u64 } else { delay(vm.now, ms + if nanos > 0 && ms < 0x7fffffffffffffff { 1 } else { 0 }) }
+    let reason = block(mut vm, "wait", h, deadline)
+    if vm.waiting.reason == "wait" {
+        let depth = vm.heap[i].monitor
+        vm.set(current, "waitingFor", h)?
+        vm.set(current, "savedDepth", depth)?
+        vm.heap[i].monitor = 0
+        vm.heap[i].locker = 0
+    }
+    fail reason
+}

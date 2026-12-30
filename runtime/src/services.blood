@@ -25,9 +25,58 @@ fn service_object(mut vm: Vm, ctx: u64, name: str) -> u64 fails { Error } {
 fn app_service(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
     let h = reg(args, 0) ?? 0
     let b = reg(args, 1) ?? 0
+    if owner == "Landroid/view/KeyCharacterMap;" {
+        match sig {
+            "load(I)Landroid/view/KeyCharacterMap;" => {
+                let map = vm.alloc(owner)?
+                vm.set(map, "device", h)?
+                return .Some(single(map))
+            }
+            "getKeyboardType()I" => return .Some(single(4))
+            _ => return .None
+        }
+    }
+    if owner == "Landroid/os/Process;" {
+        vm.prepare_main()?
+        let thread = vm.thread
+        match sig {
+            "myTid()I" => return .Some(integer(thread.to_i32()))
+            "myPid()I" => return .Some(single(1))
+            "myUid()I" => return .Some(single(10000))
+            "setThreadPriority(I)V" => {
+                if h.to_i32() < -20 || h.to_i32() > 19 { fail thrown("IllegalArgumentException", "priority range") }
+                vm.set(thread, "nice", h)?
+                return .Some(ResultWord {})
+            }
+            "getThreadPriority(I)I" => {
+                let target = if h == 0 { thread } else { h + REF }
+                if !apk.is_a(vm.get(target)?.ty, THREAD) { fail thrown("IllegalArgumentException", "unknown thread") }
+                return .Some(single(vm.field(target,"nice")?))
+            }
+            _ => return .None
+        }
+    }
+    if owner == "Landroid/net/LocalServerSocket;" {
+        match sig {
+            "<init>(Ljava/lang/String;)V" => {
+                let _ = vm.get(b)?
+                vm.set(h, "name", b)?
+            }
+            "accept()Landroid/net/LocalSocket;" => {
+                if vm.field(h, "closed")? != 0 { fail Error { exception: "Ljava/net/SocketException;", message: "LocalServerSocket closed" } }
+                // The runtime has no host network bridge. Only a guest close or interrupt can wake this listener.
+                interrupt_check(mut vm)?
+                fail block(mut vm, "accept", h, 0)
+            }
+            "close()V" => vm.set(h, "closed", 1)?
+            _ => return .None
+        }
+        return .Some(ResultWord {})
+    }
     if owner == "Landroid/view/ViewConfiguration;" {
         match sig {
             "get(Landroid/content/Context;)Landroid/view/ViewConfiguration;" => return .Some(single(shared_object(mut vm, owner)?))
+            "getScaledDoubleTapSlop()I" => return .Some(integer(100))
             "getScaledTouchSlop()I" => return .Some(integer(8))
             "getScaledMaximumFlingVelocity()I" => return .Some(integer(8000))
             "getScaledMinimumFlingVelocity()I" => return .Some(integer(50))

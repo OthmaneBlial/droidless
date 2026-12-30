@@ -23,6 +23,8 @@ function stop(message, error = false) {
   engine?.terminate();
   engine = null;
   pending = seq = 0;
+  pointer = null;
+  screen.classList.remove('touch');
   clearTimeout(watchdog);
   screen.replaceChildren();
   controls.clear();
@@ -42,7 +44,10 @@ function send(op, id, text) {
   if (!engine) return;
   if (pending >= 128) return stop('Input queue full. Please reopen the APK.', true);
   engine.postMessage({op, id, text});
-  if (!pending++) arm();
+  if (!pending++) {
+    $('stage').setAttribute('aria-busy', 'true');
+    arm();
+  }
 }
 
 function arm() {
@@ -97,7 +102,7 @@ function draw(node, active, inherited = 0) {
     }
     else if (el.textContent !== v.text) el.textContent = v.text;
     if (tag === 'button') {
-      el.disabled = !v.enabled || !target;
+      el.disabled = !v.enabled || (!target && !screen.classList.contains('touch'));
       el.dataset.key = v.text;
       el.style.backgroundImage = images.has(v.image) ? 'url(' + images.get(v.image) + ')' : '';
       el.style.backgroundSize = 'contain';
@@ -117,7 +122,9 @@ function draw(node, active, inherited = 0) {
       el.removeAttribute('tabindex');
       el.onkeydown = null;
     }
-    el.onclick = target && v.enabled ? () => send('click', target) : null;
+    el.onclick = target && v.enabled ? event => {
+      if (!event.detail || !screen.classList.contains('touch')) send('click', target);
+    } : null;
   }
   for (const child of node.children) draw(child, active, target);
 }
@@ -145,6 +152,7 @@ function show({frame, timing, error, images: added, activeImages}) {
     if (!ids.has(id)) { URL.revokeObjectURL(url); images.delete(id); }
   }
   for (const [id, blob] of added) images.set(id, URL.createObjectURL(blob));
+  screen.classList.toggle('touch', frame.touch);
   $('picker').hidden = !frame.picker;
   $('viewport').hidden = frame.picker;
   if (frame.picker) {
@@ -160,7 +168,7 @@ function show({frame, timing, error, images: added, activeImages}) {
   $('trace').textContent = frame.trace || 'Tracing is off. Enable tracing and restart the APK.';
   $('count').textContent = frame.instructions;
   screen.dataset.frame = ++seq;
-  $('stage').setAttribute('aria-busy', 'false');
+  if (!pending) $('stage').setAttribute('aria-busy', 'false');
   if (timing) {
     const current = engine;
     requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -184,6 +192,26 @@ function open(file) {
   arm();
   current.postMessage({op: 'open', file, width, height, trace: $('tracing').checked, persist: $('persist').checked});
 }
+
+let pointer = null;
+for (const [type, action] of [['pointerdown', 0], ['pointerup', 1], ['pointermove', 2], ['pointercancel', 3]]) {
+  screen.addEventListener(type, event => {
+    if (!screen.classList.contains('touch') || !event.isPrimary) return;
+    if (action === 0) {
+      if (event.button !== 0 || event.target.matches('input, textarea')) return;
+      pointer = event.pointerId;
+      screen.setPointerCapture(pointer);
+    }
+    if (pointer !== event.pointerId) return;
+    event.preventDefault();
+    const box = screen.getBoundingClientRect();
+    const x = (event.clientX - box.left) * width / box.width;
+    const y = (event.clientY - box.top) * height / box.height;
+    send('touch', action, x + ',' + y);
+    if (action === 1 || action === 3) pointer = null;
+  });
+}
+screen.ondragstart = () => false;
 
 $('open').onclick = () => $('apk').click();
 $('apk').onchange = e => { open(e.target.files[0]); e.target.value = ''; };

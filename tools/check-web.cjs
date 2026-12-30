@@ -23,6 +23,66 @@ async function selectFolder(page) {
   await (await chooser).setFiles(resolve(__dirname, '../examples/images/assets'));
 }
 
+async function gallery(page) {
+  const app = resolve(__dirname, '../artifacts/apks/swpieview-1.3.2.apk');
+  assert.equal(sha(readFileSync(app)), require('../compatibility/catalog.json').apps.find(
+    a => a.package === 'org.voidptr.swpieview').sha256);
+  // Capture the exact Blobs behind the displayed images without changing the player's CSP.
+  await page.evaluate(() => {
+    const create = URL.createObjectURL;
+    window.pictureHashes = new Map();
+    URL.createObjectURL = blob => {
+      const url = create.call(URL, blob);
+      pictureHashes.set(url, blob.arrayBuffer().then(data => crypto.subtle.digest('SHA-256', data))
+        .then(bytes => new Uint8Array(bytes).toHex()));
+      return url;
+    };
+  });
+  const pictures = page.locator('#screen img');
+  const bytes = ['jpg', 'png', 'webp'].map(ext => sha(readFileSync(
+    resolve(__dirname, '../examples/images/assets/sample.' + ext))));
+  async function expectImages(expected) {
+    await page.waitForFunction(async hashes => {
+      if (document.querySelector('#stage').ariaBusy === 'true') return false;
+      const images = [...document.querySelectorAll('#screen img')];
+      if (images.length !== hashes.length) return false;
+      for (const [i, img] of images.entries()) {
+        await img.decode();
+        if (await pictureHashes.get(img.src) !== hashes[i]) return false;
+      }
+      return true;
+    }, expected);
+  }
+  await choose(page, app);
+  await selectFolder(page);
+  await expectImages(bytes);
+  await pictures.first().click();
+  await expectImages([bytes[0]]);
+  await page.getByText('Start Slideshow', {exact: true}).waitFor();
+  const box = await page.locator('#screen').boundingBox();
+  const drag = async (side, expected) => {
+    const y = box.y + box.height * .6;
+    await page.mouse.move(box.x + box.width * side, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * (1-side), y, {steps: 4});
+    await page.mouse.up();
+    await expectImages([bytes[expected]]);
+  };
+  await drag(.85, 1);
+  await drag(.85, 2);
+  await drag(.15, 1);
+  await drag(.15, 0);
+  const tap = () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  const controls = page.getByText('Start Slideshow', {exact: true});
+  await tap();
+  await controls.waitFor({state: 'hidden'});
+  await tap();
+  await controls.waitFor();
+  await page.keyboard.press('Escape');
+  await expectImages(bytes);
+  console.log('PASS SwpieView folder, 3 original bitmaps, full-screen swipes, taps and Back');
+}
+
 async function check(browser) {
   const errors = [];
   const times = [];
@@ -95,6 +155,7 @@ async function check(browser) {
       await page.getByText('Copy input', {exact: true}).click();
       await page.locator('output').filter({hasText: 'Café'}).waitFor();
       assert.match(await page.locator('#trace').textContent(), /->onClick/);
+      await page.uncheck('#tracing');
       await page.keyboard.press('Escape');
       await page.locator('#status').filter({hasText: 'closed'}).waitFor();
       await choose(page, resolve(__dirname, '../fixtures/generated/images.apk'));
@@ -124,6 +185,7 @@ async function check(browser) {
         return list.map(el => el.alt);
       }), ['sample.jpg', 'sample.png', 'sample.webp']);
       console.log('PASS folder denial, local selection, document query and image streams');
+      await gallery(page);
       await choose(page, resolve(__dirname, '../fixtures/generated/results.apk'));
       await page.getByText('Open child', {exact: true}).click();
       await page.getByText('Return result', {exact: true}).click();

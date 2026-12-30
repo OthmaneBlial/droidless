@@ -76,7 +76,14 @@ fn inflate_element(apk: Apk, mut vm: Vm, inflater: u64, parent: u64, tree: [Elem
         let i = vm.view_id(h)?
         vm.views[i].visible = 8
     }
-    if parent != 0 { let _ = vm.params_for(h, parent)? }
+    if parent != 0 {
+        let generate = "generateLayoutParams(Landroid/util/AttributeSet;)Landroid/view/ViewGroup$$LayoutParams;"
+        if apk.resolve(vm.get(parent)?.ty, generate).is_some() {
+            let params = call(apk, mut vm, "", generate, [parent,attrs])?.bits
+            if !apk.is_a(vm.get(params)?.ty, LAYOUT_PARAMS) { fail problem("invalid generated layout parameters") }
+            vm.set_params(h, params)?
+        } else { let _ = vm.params_for(h, parent)? }
+    }
     for n in e.children {
         if tree[n].name == "requestFocus" {
             vm.focus = h

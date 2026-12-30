@@ -106,3 +106,37 @@ fn Vm.translate_rect(mut vm: Vm, parent: u64, child: u64, rect: u64, reverse: bo
     }
     fail problem("coordinate parent depth limit")
 }
+
+fn absolute_gravity(value: u64, direction: u64) -> u64 {
+    let g = value & 0xff7fffff
+    if value & 0x800000 == 0 || direction != 1 { return g }
+    if g & 7 == 3 || g & 7 == 5 { g = g ^ 6 }
+    g
+}
+
+fn gravity_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let value = reg(args,0)?
+    if sig == "getAbsoluteGravity(II)I" { return .Some(single(absolute_gravity(value,reg(args,1)?))) }
+    if sig != "apply(IIILandroid/graphics/Rect;Landroid/graphics/Rect;)V" && sig != "apply(IIILandroid/graphics/Rect;Landroid/graphics/Rect;I)V" { return .None }
+    let g = absolute_gravity(value,reg(args,5) ?? 0)
+    let container = reg(args,3)?
+    let out = reg(args,4)?
+    let edges: [u64;4] = [0,0,0,0]
+    for axis in 0..2 {
+        let mask = g >> (axis*4)
+        let l = vm.field(container,edge(axis))?.to_i32().to_i64()
+        let r = vm.field(container,edge(axis+2))?.to_i32().to_i64()
+        let size = int_at(args,axis+1)?.to_i64()
+        let start = match mask & 6 {
+            0 => l + (r-l-size)/2
+            4 => r-size
+            _ => l
+        }
+        let end = if mask & 6 == 6 { r } else { start+size }
+        if mask & 8 != 0 { start = std.num.max(start,l); end = std.num.min(end,r) }
+        edges[axis] = integer(start.to_i32()).bits
+        edges[axis+2] = integer(end.to_i32()).bits
+    }
+    vm.edges(out, edges)?
+    .Some(ResultWord {})
+}

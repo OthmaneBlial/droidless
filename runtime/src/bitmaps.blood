@@ -229,3 +229,13 @@ fn set_image(apk: Apk, mut vm: Vm, h: u64, source: u64, kind: str) needs { Platf
         if apk.is_a(vm.get(image)?.ty, COLOR_DRAWABLE) { vm.views[i].background = vm.get(image)?.bits }
     }
 }
+
+fn resolve_image(apk: Apk, mut vm: Vm, h: u64, uri: u64) -> u64 needs { Platform } fails { Error } {
+    if uri == 0 { return 0 }
+    let ctx = vm.field(h, "context")?
+    let resolver = call(apk, mut vm, "", "getContentResolver()Landroid/content/ContentResolver;", [ctx])?.bits
+    let stream = call(apk, mut vm, "", "openInputStream(Landroid/net/Uri;)Ljava/io/InputStream;", [resolver, uri])?.bits
+    let result = try call(apk, mut vm, "Landroid/graphics/BitmapFactory;", "decodeStream(Ljava/io/InputStream;)Landroid/graphics/Bitmap;", [stream])
+    let _ = call(apk, mut vm, "", "close()V", [stream])?
+    match result { .Ok(word) => word.bits, .Err(e) => fail e }
+}

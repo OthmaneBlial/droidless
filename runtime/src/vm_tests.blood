@@ -342,7 +342,10 @@ test "Android statements preserve parameter types, rollback and cursor lifetime"
             let .Some(inserted) = statement_api(mut vm, "executeInsert()J", [s.bits])? else { fail problem("missing insert") }
             assert inserted.bits == 1
             transaction_begin(mut vm, db)?
+            transaction_begin(mut vm, db)?
             let _ = run_sql(mut vm, db, "DELETE FROM t", [], false)?
+            transaction_end(mut vm, db)?
+            let _ = database_api(mut vm, "setTransactionSuccessful()V", [db])?
             transaction_end(mut vm, db)?
             let result = run_sql(mut vm, db, "SELECT id, title FROM t", [], true)?
             let h = vm.sql_cursor(result)?
@@ -535,4 +538,41 @@ test "a document URI is not a directory grant and stale IDs cannot cross selecti
     }
     vm.grant = 2
     assert (document_target(vm, path) ?? NONE) == NONE
+}
+
+test "Java float extrema and rounding preserve NaN, signed zeros and half-unit boundaries" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm {}
+        assert call(apk, mut vm, "Lorg/droidless/counter/MathContract;", "run()I", [])?.bits == 1
+    }
+}
+
+test "wait releases the full monitor and notification waits for its owner to exit" {
+    let vm = Vm {}
+    vm.prepare_main()?
+    let lock = vm.alloc("Ljava/lang/Object;")?
+    let worker = vm.alloc(THREAD)?
+    let i = vm.id(lock)?
+    vm.frames.push(Frame { method: Location { module: 0, index: 0 }, regs: [], locks: [lock,lock] })
+    vm.thread = worker
+    vm.heap[i].locker = worker
+    vm.heap[i].monitor = 2
+    let blocked = try monitor_call(mut vm, "wait()V", [lock])
+    assert blocked is .Err(_) && vm.heap[i].monitor == 0
+    let wait = std.mem.replace(mut vm.waiting, Wait {})
+    vm.jobs.push(Job { thread: worker, wait: move wait })
+    assert !ready(vm, vm.jobs[0])?
+    vm.thread = vm.main_thread
+    let denied = try monitor_call(mut vm, "notifyAll()V", [lock])
+    assert denied is .Err(_)
+    vm.heap[i].locker = vm.main_thread
+    vm.heap[i].monitor = 1
+    monitor_call(mut vm, "notifyAll()V", [lock])?
+    assert !ready(vm, vm.jobs[0])?
+    vm.heap[i].monitor = 0
+    assert ready(vm, vm.jobs[0])?
+    vm.thread = worker
+    monitor_call(mut vm, "wait()V", [lock])?
+    assert vm.heap[i].locker == worker && vm.heap[i].monitor == 2
 }

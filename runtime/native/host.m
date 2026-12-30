@@ -66,14 +66,14 @@ static int refresh(Surface *s) {
     s->wake = [frame[@"wake"] longLongValue] < 0 ? 0 :
         s->origin + ([frame[@"now"] doubleValue] + [frame[@"wake"] doubleValue]) / 1000;
     NSString *title = [frame[@"label"] stringByAppendingString:@" — DROIDLESS"];
-    dl_begin(s->window, title.UTF8String, 0, 0);
+    dl_begin(s->window, title.UTF8String, [frame[@"touch"] boolValue], [frame[@"tracking"] boolValue]);
     if (frame[@"tree"] != NSNull.null) drawNode(s, frame[@"tree"], 0);
     dl_end(s->window);
     return 1;
 }
 
 static int receive(void *context, uint32_t kind, size_t handle, const char *text, const NativeMotion *motion) {
-    (void)motion;
+    char point[80];
     Surface *s = context;
     const char *op;
     switch (kind) {
@@ -100,6 +100,13 @@ static int receive(void *context, uint32_t kind, size_t handle, const char *text
             }
             if (!s->wake || NSProcessInfo.processInfo.systemUptime < s->wake) return 1;
             op = "tick"; break;
+        case 7:
+            if (!motion) return 0;
+            op = "touch";
+            handle = motion->action;
+            snprintf(point, sizeof(point), "%.6f,%.6f", motion->x, motion->y);
+            text = point;
+            break;
         case 8: return 1;
         default: return 1;
     }

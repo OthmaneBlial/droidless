@@ -30,6 +30,7 @@ fn Vm.set_params(mut vm: Vm, h: u64, p: u64) fails { Error } {
     vm.set(h, "params", p)?
     vm.views[i].width = (vm.heap[o].fields.get("width") ?? 0xfffffffe).to_i32().to_f64()
     vm.views[i].height = (vm.heap[o].fields.get("height") ?? 0xfffffffe).to_i32().to_f64()
+    vm.views[i].layout_gravity = vm.field(p, "gravity")?
     vm.views[i].weight = std.f32.from_bits(vm.field(p, "weight")?.to_u32()).to_f64()
     for n in 0..4 {
         vm.views[i].margins[n] = vm.field(p, param_key(n))?.to_i32().to_f64()
@@ -58,6 +59,8 @@ fn Vm.params_for(mut vm: Vm, h: u64, parent: u64) -> u64 fails { Error } {
     vm.set(fresh, "width", w)?
     vm.set(fresh, "height", height)?
     vm.set(fresh, "weight", weight)?
+    let gravity = vm.views[i].layout_gravity
+    vm.set(fresh, "gravity", gravity)?
     for n in 0..4 {
         let value = vm.views[i].margins[n].to_i32().to_u32().to_u64()
         vm.set(fresh, param_key(n), value)?
@@ -65,10 +68,19 @@ fn Vm.params_for(mut vm: Vm, h: u64, parent: u64) -> u64 fails { Error } {
     fresh
 }
 
-fn layout_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+fn layout_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
     let h = reg(args, 0)?
     let b = reg(args, 1) ?? 0
     match sig {
+        "<init>(Landroid/content/Context;Landroid/util/AttributeSet;)V" => {
+            let layout = new_view("View")
+            apply_xml(apk, mut layout, vm.attributes(reg(args,2)?)?)?
+            vm.set(h, "width", integer(layout.width.to_i32()).bits)?
+            vm.set(h, "height", integer(layout.height.to_i32()).bits)?
+            vm.set(h, "weight", float32(layout.weight.to_f32()).bits)?
+            vm.set(h, "gravity", layout.layout_gravity)?
+            for n in 0..4 { vm.set(h, param_key(n), integer(layout.margins[n].to_i32()).bits)? }
+        }
         "<init>(II)V" | "<init>(IIF)V" | "<init>(III)V" => {
             vm.set(h, "width", b)?
             vm.set(h, "height", reg(args, 2)?)?

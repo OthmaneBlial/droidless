@@ -122,8 +122,17 @@ fn placement(vm: Vm, h: u64, rect: Rect) -> Vec<Rect> fails { Error } {
                 if v.kind == "TableRow" || item.height == -1.0 { ch = height }
             }
             offset += space
+        } else {
+            let g = absolute_gravity(item.layout_gravity, vm.field(h, "direction")?)
+            if g & 7 == 1 { dx += (w-cw)/2.0 }
+            if g & 7 == 5 { dx += w-cw }
+            if g & 112 == 16 { dy += (height-ch)/2.0 }
+            if g & 112 == 80 { dy += height-ch }
         }
-        rows[i] = Rect { x: dx + pad[0], y: dy + pad[1], width: positive(cw - pad[0] - pad[2]),
+        let tx = fp(vm.field(children[i], "translationX")?)
+        let ty = fp(vm.field(children[i], "translationY")?)
+        if !valid_point(tx) || !valid_point(ty) { fail problem("invalid view translation") }
+        rows[i] = Rect { x: dx + pad[0] + tx.to_f64(), y: dy + pad[1] + ty.to_f64(), width: positive(cw - pad[0] - pad[2]),
             height: positive(ch - pad[1] - pad[3]) }
     }
     rows

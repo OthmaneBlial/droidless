@@ -70,6 +70,9 @@ with tempfile.TemporaryDirectory() as tmp:
             {"click": "Start timer", "wait_ms": 1800}, {"expect": "Tick 1"},
             {"click": "Cancel timer"}, {"expect": "Timer cancelled"}])
     if not args.fixtures_only:
+        replay(apk("swpieview-1.3.2.apk", "org.voidptr.swpieview"),
+               [{"images": 3}, {"image": True}, {"images": 1}, {"back": True}, {"images": 3}],
+               setup=["--documents", assets])
         reference = json.loads((root / "compatibility/simple-calculator.json").read_text())
         calc = apk("SimpleCalculator.apk", "uk.ac.nott.cs.itxpm")
         for case in reference["scenarios"]:

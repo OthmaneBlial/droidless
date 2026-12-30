@@ -1,0 +1,64 @@
+namespace droidless
+
+const TIMER: str = "Ljava/util/Timer;"
+const TIMER_TASK: str = "Ljava/util/TimerTask;"
+
+fn cancel_timer(mut vm: Vm, h: u64, whole: bool) -> bool fails { Error } {
+    let count = 0u64
+    let i = vm.jobs.len()
+    while i != 0 {
+        i -= 1
+        let task = vm.jobs[i].task
+        if task == 0 || !vm.jobs[i].frames.is_empty() { continue }
+        if (whole && vm.field(task, "timer")? == h) || (!whole && task == h) {
+            let _ = vm.jobs.remove(i) ?? fail problem("missing timer task")
+            count += 1
+        }
+    }
+    vm.set(h, "cancelled", 1)?
+    count != 0
+}
+
+fn timer_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args,0)?
+    if owner == TIMER_TASK {
+        match sig {
+            "<init>()V" => return .Some(ResultWord {})
+            "cancel()Z" => return .Some(truth(cancel_timer(mut vm,h,false)?))
+            "scheduledExecutionTime()J" => return .Some(wide(vm.field(h,"scheduled")?))
+            _ => return .None
+        }
+    }
+    let b = reg(args,1) ?? 0
+    match sig {
+        "<init>()V" | "<init>(Z)V" | "<init>(Ljava/lang/String;)V" | "<init>(Ljava/lang/String;Z)V" => {
+            let thread = vm.child(h, "thread", THREAD)?
+            let name = if sig.contains("String;") { b } else { vm.string("Timer-${h.to_u32()}")? }
+            if name == 0 { fail null_error() }
+            vm.set(thread, "name", name)?
+            vm.set(thread, "daemon", if sig.ends_with("Z)V") { args[args.len()-1] } else { 0u64 })?
+            vm.set(thread, "alive", 1)?
+            vm.set(thread, "started", 1)?
+        }
+        "schedule(Ljava/util/TimerTask;J)V" => {
+            let wait = pair(args,2)?
+            if wait.to_i64() < 0 { fail thrown("IllegalArgumentException", "negative delay") }
+            if vm.field(h,"cancelled")? != 0 || vm.field(b,"timer")? != 0 || vm.field(b,"cancelled")? != 0 {
+                fail thrown("IllegalStateException", "timer cancelled or task already scheduled")
+            }
+            let thread = vm.field(h, "thread")?
+            let due = delay(vm.now, wait)
+            enqueue(mut vm, Job { thread, due, task: b })?
+            vm.set(b, "timer", h)?
+            let at = vm.epoch + due
+            vm.set(b, "scheduled", at)?
+        }
+        "cancel()V" => {
+            let _ = cancel_timer(mut vm,h,true)?
+            let thread = vm.field(h, "thread")?
+            vm.set(thread, "alive", 0)?
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}

@@ -1,6 +1,12 @@
 namespace droidless
 
 fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> ResultWord fails { Error } {
+    if owner == OBSERVABLE && f.key == "mObservers:Ljava/util/ArrayList;" && s.op == 0x54 {
+        return single(vm.child(s.obj, "mObservers", "Ljava/util/ArrayList;")?)
+    }
+    if owner == "Ljava/util/Collections;" && s.op == 0x62 && f.key == "EMPTY_LIST:Ljava/util/List;" {
+        return single(empty_list(mut vm)?)
+    }
     if s.op >= 0x52 && s.op < 0x60 && apk.is_a(owner, LAYOUT_PARAMS) {
         match f.key {
             "width:I" | "height:I" | "weight:F" | "gravity:I" | "leftMargin:I" | "topMargin:I" | "rightMargin:I" | "bottomMargin:I" => {
@@ -163,6 +169,13 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     if owner == "Ljava/lang/Class;" || owner == "Ljava/lang/Package;" || owner == "Ljava/lang/ClassLoader;" {
         if reflection(apk, mut vm, owner, sig, args)? is .Some(v) { return v }
     }
+    if owner == TIMER || owner == TIMER_TASK {
+        if timer_api(mut vm, owner, sig, args)? is .Some(v) { return v }
+    }
+    if owner == GESTURE_TIMER && sig == "run()V" {
+        gesture_timeout(apk, mut vm, a)?
+        return ResultWord {}
+    }
     if owner.starts_with("Ljava/util/") || owner.starts_with("Ldroidless/runtime/") {
         if collections(apk, mut vm, owner, sig, args)? is .Some(v) { return v }
     }
@@ -190,6 +203,12 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     }
     if owner == "Landroid/util/Log;" {
         match sig {
+            "println(ILjava/lang/String;Ljava/lang/String;)I" => {
+                let tag = vm.text(reg(args,1)?)?
+                let message = vm.text(reg(args,2)?)?
+                if vm.trace_framework { vm.trace.push("log $tag: $message\n") }
+                return integer(message.len().to_i32())
+            }
             "d(Ljava/lang/String;Ljava/lang/String;)I" | "e(Ljava/lang/String;Ljava/lang/String;)I" |
             "v(Ljava/lang/String;Ljava/lang/String;)I" | "w(Ljava/lang/String;Ljava/lang/String;)I" |
             "i(Ljava/lang/String;Ljava/lang/String;)I" | "e(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I" |
@@ -213,6 +232,10 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     if owner == "Ljava/lang/Integer;" || owner == "Ljava/lang/Boolean;" || owner == "Ljava/lang/Long;" ||
         owner == "Ljava/lang/Double;" || owner == "Ljava/lang/Float;" || owner == "Ljava/lang/Number;" {
         if number_api(mut vm, owner, sig, args)? is .Some(v) { return v }
+    }
+    if sig == "wait()V" || sig == "wait(J)V" || sig == "wait(JI)V" || sig == "notify()V" || sig == "notifyAll()V" {
+        monitor_call(mut vm, sig, args)?
+        return ResultWord {}
     }
     if owner == "Ljava/lang/Object;" && sig == "<init>()V" { return ResultWord {} }
     if owner == "Ljava/lang/System;" && sig == "gc()V" { return ResultWord {} }

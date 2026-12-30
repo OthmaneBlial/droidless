@@ -24,6 +24,10 @@ struct Frame {
 }
 
 struct Vm {
+    watch_views: Set<u64> = Set.new<u64>()
+    touch: Touch = Touch {}
+    motions: Map<u64, Motion> = Map.new<u64, Motion>()
+    velocities: Map<u64, Velocity> = Map.new<u64, Velocity>()
     picker: u64 = 0
     grant: u64 = 0
     documents: Vec<Document> = []
@@ -169,6 +173,7 @@ fn Vm.collect(mut vm: Vm) {
     for job in vm.jobs {
         vm.mark(mut marked, mut work, job.thread)
         vm.mark(mut marked, mut work, job.message)
+        vm.mark(mut marked, mut work, job.task)
         vm.mark(mut marked, mut work, job.wait.object)
         vm.mark_frames(mut marked, mut work, job.frames.view_of())
     }
@@ -182,6 +187,8 @@ fn Vm.collect(mut vm: Vm) {
     while i != 0 {
         i -= 1
         if !marked[i] {
+            if vm.heap[i].ty == MOTION { let _ = vm.motions.remove(vm.heap[i].handle) }
+            if vm.heap[i].ty == VELOCITY { let _ = vm.velocities.remove(vm.heap[i].handle) }
             if vm.heap[i].ty == BITMAP { vm.image_bytes -= vm.heap[i].bytes.len() }
             if vm.heap[i].ty == TYPED_ARRAY { let _ = vm.typed.remove(vm.heap[i].handle) }
             if vm.heap[i].ty == XML_PARSER || vm.heap[i].ty == ATTR_SET { let _ = vm.parsers.remove(vm.heap[i].handle) }

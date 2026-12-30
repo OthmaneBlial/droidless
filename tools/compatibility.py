@@ -12,13 +12,14 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 p = argparse.ArgumentParser()
 p.add_argument("--binary", type=Path, default=root / "target/release/droidless")
+p.add_argument("--gallery", action="store_true", help="stop after the image and gallery checks")
 p.add_argument("--calculators", action="store_true", help="only run calculator cases, without writing the full replay receipt")
 args = p.parse_args()
 runtime_sha = hashlib.sha256(args.binary.read_bytes()).hexdigest()
 runtime_report = root / "artifacts/public-replay-runtime.json"
 runtime_report.parent.mkdir(parents=True, exist_ok=True)
 runtime_evidence = {"binary": str(args.binary), "cli_sha256": runtime_sha, "verified": False}
-if not args.calculators:
+if not args.calculators and not args.gallery:
     runtime_report.write_text(json.dumps(runtime_evidence, indent=2) + "\n")
 apk = root / "artifacts/apks/KasCalc.apk"
 expected = "6010d2f142cd8d0114ab627a44b50b5dc223b4d94ae5a235f836afbae211f505"
@@ -149,54 +150,56 @@ if not swpie.exists():
     raise SystemExit(f"Missing {swpie}; run tools/fetch-swpieview.sh first")
 if hashlib.sha256(swpie.read_bytes()).hexdigest() != "7c7a17ddf254e6f7adb53786ab3928937a4de499785475278df2fe5a034f50f3":
     raise SystemExit("SwpieView 1.3.2 checksum mismatch")
-document_replay = args.binary.parent / "examples/document-replay"
-for app, expected_label in [
-    (root / "fixtures/generated/documents.apk", "3 images · document streams"),
-    (swpie, None),
-]:
-    process = subprocess.run([
-        str(document_replay), str(app), str(root / "examples/images/assets"),
-    ], text=True, capture_output=True, check=True, timeout=120)
-    nodes = list(flatten(json.loads(process.stdout)))
+assets = root / "examples/images/assets"
+image_hashes = [hashlib.sha256((assets / f"sample.{ext}").read_bytes()).hexdigest() for ext in ["jpg", "png", "webp"]]
+
+
+def gallery(actions, expected, app=swpie, error=None):
+    cmd = [args.binary, "run", "--headless", "--ephemeral", "--stats", "--size", "390x844", app]
+    if app != swpie:
+        cmd.extend(["--click", "Pick image folder"])
+    process = subprocess.run([*cmd, "--documents", assets, *actions], text=True, capture_output=True, timeout=120)
+    if error:
+        assert process.returncode == 1 and error in process.stderr, process.stderr
+        return
+    assert not process.returncode, process.stderr
+    actual = [line.removeprefix("image sha256: ") for line in process.stderr.splitlines() if line.startswith("image sha256: ")]
+    assert sorted(actual) == sorted(expected), (actions, actual, expected)
+    nodes = [node for node, alpha in visible_nodes(json.loads(process.stdout)) if alpha > 0]
     images = [node for node in nodes if node["view"]["kind"] == "ImageView"]
-    if len(images) != 3 or "Decoded image views: 3" not in process.stderr:
-        raise SystemExit("Document replay did not decode all three selected-folder images")
-    if expected_label and expected_label not in [node["view"]["text"] for node in nodes]:
-        raise SystemExit("Document fixture did not complete its guest query/decode callback")
-    if not expected_label and any(image["view"]["image_scale"] != 6 for image in images):
-        raise SystemExit("SwpieView did not request CENTER_CROP for its thumbnails")
-print("PASS Documents and public SwpieView: selected-folder query, guest sort, three decoded thumbnails and clean close")
-for back in [False, True]:
-    process = subprocess.run([
-        str(document_replay), str(swpie), str(root / "examples/images/assets"),
-        "--click-first-image", *(["--back"] if back else []),
-    ], text=True, capture_output=True, check=True, timeout=120)
-    nodes = list(flatten(json.loads(process.stdout)))
-    images = [node for node in nodes if node["view"]["kind"] == "ImageView"]
-    expected = 3 if back else 1
-    if len(images) != expected or f"Decoded image views: {expected}" not in process.stderr:
-        raise SystemExit("SwpieView full-screen image/Back replay failed")
-    if not back and (images[0]["rect"]["width"] < 400 or images[0]["rect"]["height"] < 600):
-        raise SystemExit("SwpieView image did not fill its viewer")
-print("PASS Public SwpieView: Parcelable image stack → full-screen decoded image → Back to thumbnails")
-process = subprocess.run([
-    str(document_replay), str(swpie), str(root / "examples/images/assets"),
-    "--click-first-image", "--gestures",
-], text=True, capture_output=True, check=True, timeout=120)
-assert "confirmed taps hide and restore controls" in process.stderr
-assert "Decoded image views: 1" in process.stderr
-print("PASS Public SwpieView: bounded next/previous swipes and confirmed taps hide/restore controls")
-for option, expected in [
-    ("--slideshow", "UP cancels it; no task or image change"),
-    ("--slideshow-hold", "UI access rejected with clean frames"),
-]:
-    process = subprocess.run([
-        str(document_replay), str(swpie), str(root / "examples/images/assets"),
-        "--click-first-image", option,
-    ], text=True, capture_output=True, check=True, timeout=120)
-    assert expected in process.stderr
-    assert "Decoded image views: 1" in process.stderr
-print("PASS Public SwpieView slideshow diagnosis: tap starts/cancels; held task rejects worker UI access")
+    assert len(images) == len(expected) and all(img["view"]["image"] for img in images)
+    if len(images) == 1:
+        assert images[0]["rect"]["width"] == 390 and images[0]["rect"]["height"] == 844
+    elif app == swpie:
+        assert all(img["view"]["image_scale"] == 6 for img in images)
+    return [node["view"]["text"] for node in nodes]
+
+
+assert "3 images · document streams" in gallery([], image_hashes, root / "fixtures/generated/documents.apk")
+gallery([], image_hashes)
+print("PASS Documents and SwpieView selected-folder query, three original image digests and CENTER_CROP")
+viewer = ["--click-first-image"]
+first = image_hashes[:1]
+assert "Start Slideshow" in gallery(viewer, first)
+gallery([*viewer, "--back"], image_hashes)
+print("PASS SwpieView full-screen image and Back to thumbnails")
+sequence = viewer.copy()
+for side, index in [(1, 1), (1, 2), (1, 2), (-1, 1), (-1, 0), (-1, 0)]:
+    for action, dx in [("down", 145), ("move", 65), ("move", -15), ("up", -105)]:
+        sequence.extend(["--touch", action, str(195 + side * dx), "350", "--advance-ms", "20"])
+    gallery(sequence, [image_hashes[index]])
+tap = ["--tap", "200", "330", "--advance-ms", "300", "--advance-ms", "300"]
+assert "Start Slideshow" not in gallery([*sequence, *tap], first)
+assert "Start Slideshow" in gallery([*sequence, *tap, *tap], first)
+print("PASS SwpieView bounded next/previous swipes and confirmed taps hide/restore controls")
+pressed = [*viewer, "--touch", "down", "320", "822"]
+# These counterintuitive labels are set by the APK in its own touch listener.
+assert "Start Slideshow" in gallery(pressed, first)
+assert "Stop Slideshow" in gallery([*pressed, "--advance-ms", "20", "--touch", "up", "320", "822", "--advance-ms", "20000"], first)
+gallery([*pressed, "--advance-ms", "20000"], first, error="UI access from worker")
+print("PASS SwpieView slideshow diagnosis, tap starts/cancels and held task rejects worker UI access")
+if args.gallery:
+    raise SystemExit(0)
 
 notepad = root / "artifacts/apks/notepad-v1.0.0.apk"
 notepad_digest = "2c35d3dc1d41d2c761b52785c591973886fb671a2cc2e7ab047ede89599db47f"

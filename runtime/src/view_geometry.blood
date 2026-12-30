@@ -44,6 +44,12 @@ fn view_geometry(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
             vm.set(h, "scrollY", c)?
         }
         "getMatrix()Landroid/graphics/Matrix;" => return .Some(single(vm.child(h, "matrix", MATRIX)?))
+        "getAlpha()F" => return .Some(float32(vm.views[i].alpha.to_f32()))
+        "setAlpha(F)V" => {
+            let alpha = fp(b)
+            if !alpha.is_finite() { fail problem("invalid view alpha") }
+            vm.views[i].alpha = std.num.clamp(alpha.to_f64(), 0.0, 1.0)
+        }
         "getTranslationX()F" => return .Some(single(vm.field(h, "translationX")?))
         "getTranslationY()F" => return .Some(single(vm.field(h, "translationY")?))
         "setTranslationX(F)V" | "setTranslationY(F)V" => {

@@ -331,7 +331,14 @@ fn list_methods(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<
     .Some(ResultWord {})
 }
 
+fn empty_list(mut vm: Vm) -> u64 fails { Error } {
+    let list = shared_object(mut vm, "Ldroidless/runtime/UnmodifiableRandomAccessList;")?
+    let _ = vm.child(list, "backing", "Ljava/util/ArrayList;")?
+    list
+}
+
 fn collections(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    if ty == "Ljava/util/Collections;" && sig == "emptyList()Ljava/util/List;" { return .Some(single(empty_list(mut vm)?)) }
     if args.is_empty() { return .None }
     let h = args[0]
     if ty == CURSOR { return iterate(apk, mut vm, sig, h)? }

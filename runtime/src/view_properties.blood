@@ -4,6 +4,13 @@ fn view_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
     let h = reg(args, 0)?
     let b = reg(args, 1) ?? 0
     match sig {
+        "setSystemUiVisibility(I)V" => vm.set(h, "systemUi", b)?
+        "getSystemUiVisibility()I" => return .Some(single(vm.field(h, "systemUi")?))
+        "getWindowSystemUiVisibility()I" => {
+            let flags = 0u64
+            for view in vm.reachable()? { flags = flags | vm.field(view, "systemUi")? }
+            return .Some(single(flags))
+        }
         "setWillNotDraw(Z)V" => vm.set(h, "willNotDraw", b)?
         "willNotDraw()Z" => return .Some(single(vm.field(h, "willNotDraw")?))
         "setTag(Ljava/lang/Object;)V" => vm.set(h, "tag", b)?
@@ -39,6 +46,7 @@ fn view_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
         "setOnFocusChangeListener(Landroid/view/View$$OnFocusChangeListener;)V" => vm.set(h, "onFocusChangeListener", b)?
         "getOnFocusChangeListener()Landroid/view/View$$OnFocusChangeListener;" => return .Some(single(vm.field(h, "onFocusChangeListener")?))
         "setOnApplyWindowInsetsListener(Landroid/view/View$$OnApplyWindowInsetsListener;)V" => vm.set(h, "onApplyWindowInsetsListener", b)?
+        "setOnHoverListener(Landroid/view/View$$OnHoverListener;)V" => vm.set(h, "onHoverListener", b)?
         "setOnTouchListener(Landroid/view/View$$OnTouchListener;)V" => vm.set(h, "onTouchListener", b)?
         "setOnLongClickListener(Landroid/view/View$$OnLongClickListener;)V" => vm.set(h, "onLongClickListener", b)?
         "setOnHierarchyChangeListener(Landroid/view/ViewGroup$$OnHierarchyChangeListener;)V" => vm.set(h, "onHierarchyChangeListener", b)?
@@ -69,7 +77,20 @@ fn view_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
         "isChildrenDrawingOrderEnabled()Z" => return .Some(single(vm.field(h, "childrenDrawingOrderEnabled")?))
         "setTag(ILjava/lang/Object;)V" => vm.set(h, "tag:$b", reg(args, 2)?)?
         "getTag(I)Ljava/lang/Object;" => return .Some(single(vm.field(h, "tag:$b")?))
-        "getViewTreeObserver()Landroid/view/ViewTreeObserver;" => return .Some(single(vm.child(h, "observer", "Landroid/view/ViewTreeObserver;")?))
+        "getViewTreeObserver()Landroid/view/ViewTreeObserver;" => {
+            vm.watch_views.insert(h)
+            return .Some(single(vm.child(h, "observer", TREE_OBSERVER)?))
+        }
+        "addOnAttachStateChangeListener(Landroid/view/View$$OnAttachStateChangeListener;)V" |
+        "removeOnAttachStateChangeListener(Landroid/view/View$$OnAttachStateChangeListener;)V" => {
+            let list = vm.child(h, "attachListeners", "Ljava/util/ArrayList;")?
+            if !vm.watch_views.contains(h) {
+                let current = vm.window_token(h)?
+                vm.set(h, "attachToken", current)?
+                vm.watch_views.insert(h)
+            }
+            vm.listen(list, b, sig.starts_with("add"))?
+        }
         "isInEditMode()Z" => return .Some(truth(false))
         "isLayoutRequested()Z" => return .Some(single(vm.default_field(h, "requested", 1)?))
         "hasOnClickListeners()Z" => return .Some(truth(vm.view(h)?.listener != 0))
@@ -110,6 +131,10 @@ fn view_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
         "getBackground()Landroid/graphics/drawable/Drawable;" => return .Some(single(vm.field(h, "background")?))
         "setBackground(Landroid/graphics/drawable/Drawable;)V" => {
             let _ = call(apk, mut vm, "", "setBackgroundDrawable(Landroid/graphics/drawable/Drawable;)V", [h, b])?
+        }
+        "setImageURI(Landroid/net/Uri;)V" => {
+            let bitmap = resolve_image(apk, mut vm, h, b)?
+            set_image(apk, mut vm, h, bitmap, "bitmap")?
         }
         "setImageResource(I)V" => set_image(apk, mut vm, h, b, "resource")?
         "setImageBitmap(Landroid/graphics/Bitmap;)V" => set_image(apk, mut vm, h, b, "bitmap")?

@@ -131,6 +131,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; overflow: auto;
 #picker #cancel { background: transparent; margin-left: 6px }
 #viewport { overflow: hidden; border-radius: 4px 4px 12px 12px }
 #screen { position: relative; transform-origin: 0 0; background: #f7f8fa; color: var(--ink); overflow: hidden; font-family: system-ui, sans-serif }
+#screen.touch { touch-action: none; user-select: none }
 #screen > * { position: absolute; overflow: hidden; display: flex; align-items: center; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; line-height: 1.15 }
 #screen button, #screen input, #screen [role=button] { pointer-events: auto; font-family: inherit }
 #screen [role=button] { cursor: pointer }

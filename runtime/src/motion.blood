@@ -1,0 +1,152 @@
+namespace droidless
+
+const MOTION: str = "Landroid/view/MotionEvent;"
+const VELOCITY: str = "Landroid/view/VelocityTracker;"
+const DETECTOR: str = "Landroid/view/GestureDetector;"
+const SIMPLE_GESTURE: str = "Landroid/view/GestureDetector$$SimpleOnGestureListener;"
+const DOUBLE_TAP: str = "Landroid/view/GestureDetector$$OnDoubleTapListener;"
+
+@derive(Copy)
+struct Motion {
+    down: u64
+    time: u64
+    action: u64
+    x: f32
+    y: f32
+    raw_x: f32
+    raw_y: f32
+    meta: u64 = 0
+}
+
+fn valid_point(v: f32) -> bool { v.is_finite() && v >= -1000000.0 && v <= 1000000.0 }
+fn motion(down: u64, time: u64, action: u64, x: f32, y: f32, meta: u64 = 0) -> Motion fails { Error } {
+    if action > 3 { fail problem("only single-pointer DOWN/UP/MOVE/CANCEL supported") }
+    if down > time || time > 0x7fffffffffffffff { fail problem("invalid MotionEvent times") }
+    if !valid_point(x) || !valid_point(y) { fail problem("invalid MotionEvent coordinates") }
+    Motion { down, time, action, x, y, raw_x: x, raw_y: y, meta }
+}
+
+fn Vm.motion_object(mut vm: Vm, m: Motion) -> u64 fails { Error } {
+    let h = vm.alloc(MOTION)?
+    vm.motions.insert(h, m)
+    h
+}
+
+fn Vm.motion_at(vm: Vm, h: u64) -> Motion fails { Error } {
+    vm.motions.get(h) ?? fail problem("invalid or recycled MotionEvent")
+}
+
+fn motion_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args, 0)?
+    if sig == "obtain(JJIFFI)Landroid/view/MotionEvent;" {
+        let m = motion(pair(args, 0)?, pair(args, 2)?, reg(args, 4)?, fp(reg(args, 5)?), fp(reg(args, 6)?), reg(args, 7)?)?
+        return .Some(single(vm.motion_object(m)?))
+    }
+    let b = reg(args, 1) ?? 0
+    let m = vm.motion_at(h)?
+    match sig {
+        "obtain(Landroid/view/MotionEvent;)Landroid/view/MotionEvent;" |
+        "obtainNoHistory(Landroid/view/MotionEvent;)Landroid/view/MotionEvent;" => return .Some(single(vm.motion_object(m)?))
+        "getX()F" | "getY()F" | "getX(I)F" | "getY(I)F" | "getPointerId(I)I" => {
+            if b != 0 { fail thrown("IllegalArgumentException", "pointer index") }
+            if sig.starts_with("getPointerId") { return .Some(single(0)) }
+            return .Some(float32(if sig.starts_with("getX") { m.x } else { m.y }))
+        }
+        "getRawX()F" => return .Some(float32(m.raw_x))
+        "getRawY()F" => return .Some(float32(m.raw_y))
+        "getPointerCount()I" => return .Some(single(1))
+        "getAction()I" | "getActionMasked()I" => return .Some(single(m.action))
+        "getActionIndex()I" | "getHistorySize()I" | "getEdgeFlags()I" | "getFlags()I" => return .Some(single(0))
+        "getMetaState()I" => return .Some(single(m.meta))
+        "findPointerIndex(I)I" => return .Some(integer(if b == 0 { 0 } else { -1 }))
+        "getDownTime()J" => return .Some(wide(m.down))
+        "getEventTime()J" => return .Some(wide(m.time))
+        "getSource()I" => return .Some(single(0x1002))
+        "setAction(I)V" => {
+            if b > 3 { fail problem("unsupported pointer action") }
+            m.action = b
+            vm.motions.insert(h, m)
+        }
+        "setLocation(FF)V" | "offsetLocation(FF)V" => {
+            let offset = sig.starts_with("offset")
+            m.x = fp(b) + (if offset { m.x } else { 0.0f32 })
+            m.y = fp(reg(args,2)?) + (if offset { m.y } else { 0.0f32 })
+            if !valid_point(m.x) || !valid_point(m.y) { fail problem("invalid MotionEvent coordinates") }
+            vm.motions.insert(h, m)
+        }
+        "recycle()V" => { let _ = vm.motions.remove(h) }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+struct Velocity {
+    samples: Vec<Motion> = []
+    x: f32 = 0.0
+    y: f32 = 0.0
+}
+
+fn Velocity.add_sample(mut v: Velocity, m: Motion) fails { Error } {
+    if m.action == 0 { v.samples.clear() }
+    let n = v.samples.len()
+    if n > 0 {
+        let last = v.samples[n-1].time
+        if m.time < last { fail problem("out-of-order MotionEvent") }
+        if m.time == last { v.samples.truncate(n-1) }
+    }
+    let first = 0u64
+    while first < v.samples.len() && (m.time - v.samples[first].time > 100 || v.samples.len() - first >= 20) { first += 1 }
+    if first != 0 { v.samples = v.samples[first..v.samples.len()].to_vec() }
+    v.samples.push(m)
+}
+
+// shortcut: fit a line over the most recent 100 ms. Use a polynomial
+// estimator if curved gestures need Android LSQ2 fidelity.
+fn Velocity.compute(mut v: Velocity, units: i32, limit: f32) fails { Error } {
+    if units <= 0 || !limit.is_finite() || limit <= 0.0 { fail problem("invalid velocity units or maximum") }
+    v.x = 0.0
+    v.y = 0.0
+    if v.samples.len() < 2 { return }
+    let start = v.samples[0].time
+    let total = 0.0f64
+    for m in v.samples { total += (m.time - start).to_f64() }
+    let mean = total/v.samples.len().to_f64()
+    let x = 0.0f64
+    let y = 0.0f64
+    let divisor = 0.0f64
+    for m in v.samples {
+        let t = (m.time - start).to_f64() - mean
+        x += t * m.x.to_f64()
+        y += t * m.y.to_f64()
+        divisor += t*t
+    }
+    if divisor == 0.0 { return }
+    v.x = std.num.clamp((x * units.to_f64()/divisor).to_f32(), -limit, limit)
+    v.y = std.num.clamp((y * units.to_f64()/divisor).to_f32(), -limit, limit)
+}
+
+fn velocity_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    if sig == "obtain()Landroid/view/VelocityTracker;" {
+        let h = vm.alloc(VELOCITY)?
+        vm.velocities.insert(h, Velocity {})
+        return .Some(single(h))
+    }
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    let v = vm.velocities.remove(h) ?? fail problem("recycled VelocityTracker")
+    match sig {
+        "clear()V" => v = Velocity {}
+        "recycle()V" => return .Some(ResultWord {})
+        "addMovement(Landroid/view/MotionEvent;)V" => v.add_sample(vm.motion_at(b)?)?
+        "computeCurrentVelocity(I)V" | "computeCurrentVelocity(IF)V" =>
+            v.compute(b.to_i32(), if args.len() == 3 { fp(args[2]) } else { 3.4028234e38f32 })?
+        "getXVelocity()F" | "getXVelocity(I)F" | "getYVelocity()F" | "getYVelocity(I)F" => {
+            let speed = if b != 0 { 0.0f32 } else if sig.starts_with("getX") { v.x } else { v.y }
+            vm.velocities.insert(h, move v)
+            return .Some(float32(speed))
+        }
+        _ => { vm.velocities.insert(h, move v); return .None }
+    }
+    vm.velocities.insert(h, move v)
+    .Some(ResultWord {})
+}

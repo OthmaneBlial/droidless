@@ -18,6 +18,7 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
     if apk.is_a(owner, ADAPTER_VIEW) {
         if grid_api(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }
     }
+    if measurement(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }
     let i = vm.view_id(a)?
     match sig {
         "getTransformationMethod()Landroid/text/method/TransformationMethod;" => return .Some(single(vm.field(a, "transformation")?))
@@ -44,6 +45,9 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
             vm.views[i].key_listener = b
             vm.set(a, "key", b)?
         }
+        "dispatchTouchEvent(Landroid/view/MotionEvent;)Z" => return .Some(truth(dispatch_view_touch(apk, mut vm, a, b)?))
+        "onInterceptTouchEvent(Landroid/view/MotionEvent;)Z" => return .Some(single(0))
+        "onTouchEvent(Landroid/view/MotionEvent;)Z" => return .Some(truth(view_touch(apk, mut vm, a, b)?))
         "performClick()Z" => return .Some(truth(perform_click(apk, mut vm, a)?))
         "getContext()Landroid/content/Context;" => return .Some(single(vm.field(a, "context")?))
         "setText(Ljava/lang/CharSequence;)V" => vm.views[i].text = vm.text(b)?
@@ -95,6 +99,13 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
         "getWindowToken()Landroid/os/IBinder;" => return .Some(single(vm.window_token(a)?))
         "isAttachedToWindow()Z" => return .Some(truth(vm.window_token(a)? != 0))
         "setLayoutParams(Landroid/view/ViewGroup$$LayoutParams;)V" => vm.set_params(a, b)?
+        "generateLayoutParams(Landroid/util/AttributeSet;)Landroid/view/ViewGroup$$LayoutParams;" => {
+            let params = vm.alloc(LAYOUT_PARAMS)?
+            let context = vm.field(a, "context")?
+            let _ = layout_api(apk, mut vm, "<init>(Landroid/content/Context;Landroid/util/AttributeSet;)V", [params,context,b])?
+            return .Some(single(params))
+        }
+        "checkLayoutParams(Landroid/view/ViewGroup$$LayoutParams;)Z" => return .Some(truth(b != 0 && apk.is_a(vm.get(b)?.ty, LAYOUT_PARAMS)))
         "getLayoutParams()Landroid/view/ViewGroup$$LayoutParams;" => return .Some(single(vm.params(a)?))
         "getParent()Landroid/view/ViewParent;" => return .Some(single(vm.field(a, "parent")?))
         "addView(Landroid/view/View;)V" => vm.attach(a, b, -1)?
@@ -127,7 +138,7 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
             let listener = vm.field(a, "onFocusChangeListener")?
             if listener != 0 { let _ = call(apk, mut vm, "", "onFocusChange(Landroid/view/View;Z)V", [listener, a, b])? }
         }
-        "requestLayout()V" => vm.set(a, "requested", 1)?
+        "requestApplyInsets()V" | "requestFitSystemWindows()V" | "requestLayout()V" => vm.set(a, "requested", 1)?
         "onFinishInflate()V" | "invalidate()V" | "computeScroll()V" => {}
         _ => {
             if apk.is_a(owner, "Landroid/widget/TextView;") {

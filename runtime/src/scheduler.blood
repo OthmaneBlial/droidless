@@ -11,6 +11,7 @@ struct Wait {
 struct Job {
     thread: u64
     message: u64 = 0
+    task: u64 = 0
     due: u64 = 0
     wait: Wait = Wait {}
     frames: Vec<Frame> = []
@@ -51,9 +52,14 @@ fn block(mut vm: Vm, reason: str, object: u64, until: u64) -> Error {
 fn ready(vm: Vm, j: Job) -> bool fails { Error } {
     if j.due > vm.now { return false }
     let wait = j.wait
+    if wait.reason == "wait" {
+        return vm.get(wait.object)?.monitor == 0 && (vm.field(j.thread, "interrupted")? != 0 ||
+            vm.field(j.thread, "notified")? != 0 || (wait.until != 0 && wait.until <= vm.now))
+    }
     if wait.reason.is_empty() || vm.field(j.thread, "interrupted")? != 0 || (wait.until != 0 && wait.until <= vm.now) { return true }
     let h = wait.object
     match wait.reason {
+        "accept" => vm.field(h,"closed")? != 0
         "take" => !vm.get(h)?.items.is_empty()
         "put" => vm.get(h)?.items.len() < vm.field(h, "limit")?
         "join" => vm.field(h, "alive")? == 0
@@ -67,6 +73,7 @@ fn next_wake(vm: Vm) -> i64 {
     let next = 0x7fffffffffffffffu64
     for j in vm.jobs {
         let when = if j.wait.reason.is_empty() { j.due } else { j.wait.until }
+        if j.wait.reason == "wait" && when <= vm.now && !(ready(vm, j) ?? false) { continue }
         if when > 0 { next = std.num.min(next, when) }
     }
     if next == 0x7fffffffffffffff { return -1 }
@@ -82,6 +89,8 @@ fn run_job(apk: Apk, mut vm: Vm, mut job: Job) needs { Platform } fails { Error 
             vm.set(thread, "woke", 1)?
         }
         let _ = execute(apk, mut vm, 0)?
+    } else if job.task != 0 {
+        let _ = call(apk, mut vm, "", "run()V", [job.task])?
     } else if job.message != 0 {
         let target = vm.field(job.message, "target")?
         let _ = call(apk, mut vm, "", "dispatchMessage(Landroid/os/Message;)V", [target, job.message])?
@@ -89,7 +98,7 @@ fn run_job(apk: Apk, mut vm: Vm, mut job: Job) needs { Platform } fails { Error 
         let _ = call(apk, mut vm, "", "run()V", [thread])?
     }
     if job.message != 0 { vm.set(job.message, "queued", 0)? }
-    else { vm.set(thread, "alive", 0)? }
+    else if job.task == 0 { vm.set(thread, "alive", 0)? }
 }
 
 fn pump(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {

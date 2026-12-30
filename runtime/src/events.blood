@@ -4,6 +4,7 @@ fn event(apk: Apk, mut vm: Vm, action: str, id: u64, text: str) needs { Platform
     vm.budget = 0
     match action {
         "tick" => {}
+        "touch" => touch_input(apk, mut vm, id, text)?
         "--advance-ms" => {
             let delta = std.num.parse_u64(text) ?? fail problem("expected milliseconds")
             if delta > 86400000 || vm.now > 0x7fffffffffffffff - delta { fail problem("clock interval out of bounds") }
@@ -43,5 +44,9 @@ fn event(apk: Apk, mut vm: Vm, action: str, id: u64, text: str) needs { Platform
     }
     pump(apk, mut vm)?
     advance(apk, mut vm)?
+    view_notifications(apk, mut vm)?
+    if vm.touch.owner != 0 && (vm.activities.is_empty() || vm.foreground()? != vm.touch.owner || vm.content()? != vm.touch.root) {
+        vm.touch = Touch {}
+    }
     vm.collect()
 }
