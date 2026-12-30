@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 export DROIDLESS_BACKGROUND=1
 (
     cd runtime
+    blood pkg fetch
     blood check --frozen
     blood lint --frozen
     blood test --frozen --release --timeout 90

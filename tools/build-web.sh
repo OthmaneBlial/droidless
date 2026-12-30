@@ -7,6 +7,7 @@ mkdir -p target/web
     [ -x "$DROIDLESS_WASM_LD" ] || { echo "Set BLOOD_WASM_LD to the absolute path of wasm-ld" >&2; exit 1; }
     export DROIDLESS_WASM_LD BLOOD_WASM_LD="$PWD/tools/wasm-link.sh"
     cd runtime
+    blood pkg fetch
     blood build --frozen --release --target wasm32-unknown-unknown --emit cdylib -o ../target/droidless.wasm
 )
 cp target/droidless.wasm web/*.html web/*.css web/app.js web/*.mjs fixtures/generated/counter.apk \

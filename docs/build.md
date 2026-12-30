@@ -1,6 +1,6 @@
 # Build Droidless on Apple Silicon
 
-Use an arm64 macOS terminal with Xcode Command Line Tools. Install [Blood 0.0.27](https://github.com/anomalyco/blood/releases/tag/v0.0.27) and add `blood` to your PATH. The [manifest](../runtime/package.blood) pins the toolchain. The [lockfile](../runtime/package.lock) fixes the source revision and content digest of the Blood XML, regex and SQLite packages. Allow network access for the first dependency fetch.
+Use an arm64 macOS terminal with Xcode Command Line Tools. Install [Blood 0.0.27](https://github.com/anomalyco/blood/releases/tag/v0.0.27) and add `blood` to your PATH. The [manifest](../runtime/package.blood) pins the toolchain. The [lockfile](../runtime/package.lock) fixes the source revision and content digest of the Blood XML, regex and SQLite packages. The scripts run `blood pkg fetch` before frozen builds. Allow network access for the first fetch. From `runtime/`, run that command once before invoking the compiler directly with `--frozen`.
 
 ```sh
 blood --version

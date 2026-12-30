@@ -7,4 +7,5 @@ if [ "$(uname -s)/$(uname -m)" != Darwin/arm64 ]; then
 fi
 mkdir -p target/blood
 cd runtime
+blood pkg fetch
 blood build --frozen --release droidless.main -o ../target/blood/droidless
