@@ -46,6 +46,9 @@ Drop that same file into the [browser player](https://othmaneblial.github.io/dro
 |:--|:--|:--:|:--:|
 | [Simple Calculator](tools/fetch-simple-calculator.sh) | Arithmetic, decimals and clear | ✓ | ✓ |
 | [KasCalc](tools/fetch-kascalc.sh) | Square root of 9 | ✓ | ✓ |
+| [Notepad](tools/fetch-notepad.sh) | Write, reopen, back up and restore a note | ✓ | ✓ |
+| [SwpieView](tools/fetch-swpieview.sh) | Choose a folder, open an image and go back | ✓ | ✓ |
+| [Holo Counter, Bad Pixel Detector and Simple Chess Clock](compatibility/README.md) | Reset a count, swipe through colors, switch and pause clocks | ✓ | ✓ |
 | [Counter](examples/counter/) · fixture | Increment and copy an edited string | ✓ | ✓ |
 
 Compatibility is per interaction. Use trusted APKs. Droidless implements a small subset of Android and does not provide an Android security sandbox. [Check the version, evidence and first blocker for each app →](compatibility/README.md)

@@ -185,7 +185,72 @@ async function notepad(page) {
   console.log('PASS Notepad options menu, Delete, Undo and saved body after reload');
 }
 
+async function corpus(browser) {
+  const page = await browser.newPage({viewport: {width: 1280, height: 840}});
+  page.setDefaultTimeout(7500);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('request', r => {
+    if ((!r.url().startsWith(url) && !r.url().startsWith('blob:' + new URL(url).origin + '/')) || r.method() !== 'GET') errors.push(r.method() + ' ' + r.url());
+  });
+  const screen = page.locator('#screen');
+  for (const app of require('../compatibility/catalog.json').apps.filter(a => a.actions)) {
+    const file = resolve(__dirname, '../artifacts/apks', app.file);
+    assert.equal(sha(readFileSync(file)), app.sha256);
+    await page.goto(url);
+    await page.check('#tracing');
+    // Keep only the entry markers. A new frame replaces the on-screen trace.
+    await page.evaluate(callbacks => {
+      const trace = document.querySelector('#trace');
+      window.missing = new Set(callbacks);
+      new MutationObserver(() => {
+        for (const method of window.missing) {
+          if (trace.textContent.includes(method + ' 0000:')) window.missing.delete(method);
+        }
+      }).observe(trace, {childList: true});
+    }, app.callbacks);
+    await choose(page, file);
+    await page.locator('#time').filter({hasText: 'ms'}).waitFor();
+    assert.equal(await page.locator('#package').textContent(), app.package);
+    const box = await screen.boundingBox();
+    const point = (x, y) => [box.x + x * box.width / 390, box.y + y * box.height / 620];
+    for (const step of app.actions) {
+      if ('expect' in step) {
+        await page.waitForFunction(({expect, count = 1}) =>
+          Array.from(document.querySelectorAll('#screen output, #screen input, #screen textarea, #screen button'))
+            .filter(el => (el.value || el.textContent) === expect).length === count, step);
+      } else if (step.background) {
+        const color = parseInt(step.background, 16);
+        const rgb = 'rgb(' + [16,8,0].map(n => color >> n & 255).join(', ') + ')';
+        await page.waitForFunction(expected =>
+          getComputedStyle(document.querySelector('#main-window > :first-child')).backgroundColor === expected, rgb);
+      } else if (step.tap) {
+        await page.mouse.click(...point(...step.tap));
+      } else if (step.swipe) {
+        const [x,y,a,b] = step.swipe;
+        await page.mouse.move(...point(x,y));
+        await page.mouse.down();
+        await page.mouse.move(...point(a,b), {steps: 4});
+        await page.mouse.up();
+      } else if (step.menu) {
+        await page.locator('#options summary').click();
+        await page.locator('#choices').getByRole('button', {name: step.menu, exact: true}).click();
+      } else if (step.click) {
+        await screen.getByText(step.click, {exact: true}).click();
+      } else throw Error('Unsupported step ' + JSON.stringify(step));
+      if (step.wait_ms) await page.waitForTimeout(step.wait_ms);
+      await page.locator('#stage[aria-busy=false]').waitFor();
+      assert.equal(await page.locator('#status.error').count(), 0, await page.locator('#status').textContent());
+    }
+    assert.deepEqual(await page.evaluate(() => Array.from(window.missing)), [], app.file + ' callbacks');
+    console.log('PASS Chrome', app.file, app.actions.filter(s => 'expect' in s || s.background));
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
 async function check(browser) {
+  if (process.argv.includes('--corpus')) return corpus(browser);
   const errors = [];
   const times = [];
   const sizes = {};

@@ -27,11 +27,35 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
         NSMenuItem *item = [options itemWithTitle:action[@"menu"]];
         verify(item && item.enabled && [NSApp sendAction:item.action to:item.target from:item],
                @"Missing or disabled option %@", action);
-    } else if (click || input || action[@"image"]) {
+    } else if (action[@"background"]) {
+        NSView *base = surface.subviews.firstObject;
+        verify(base.layer.backgroundColor, @"Missing background %@", action);
+        NSColor *c = [[NSColor colorWithCGColor:base.layer.backgroundColor] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+        NSString *argb = [NSString stringWithFormat:@"%02x%02x%02x%02x", (int)lround(c.alphaComponent*255),
+            (int)lround(c.redComponent*255), (int)lround(c.greenComponent*255), (int)lround(c.blueComponent*255)];
+        verify([argb isEqualToString:action[@"background"]], @"Expected %@, saw %@", action, argb);
+        printf("PASS %s\n", argb.UTF8String);
+    } else if (action[@"swipe"]) {
+        NSArray *p = action[@"swipe"];
+        for (int k = 0; k < 4; ++k) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, k * 25 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+                double t = k / 3.0;
+                NSPoint point = NSMakePoint([p[0] doubleValue]*(1-t) + [p[2] doubleValue]*t,
+                                            [p[1] doubleValue]*(1-t) + [p[3] doubleValue]*t);
+                NSEventType event = k == 0 ? NSEventTypeLeftMouseDown : k == 3 ? NSEventTypeLeftMouseUp : NSEventTypeLeftMouseDragged;
+                [NSApp postEvent:[NSEvent mouseEventWithType:event location:[surface convertPoint:point toView:nil]
+                    modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window.windowNumber
+                    context:nil eventNumber:i clickCount:1 pressure:k == 3 ? 0 : 1] atStart:NO];
+            });
+        }
+    } else if (click || input || action[@"image"] || action[@"tap"]) {
         NSView *found = nil;
         NSInteger index = input.integerValue;
+        NSArray *tap = action[@"tap"];
+        NSPoint point = NSMakePoint([tap[0] doubleValue],[tap[1] doubleValue]);
         for (NSView *v in surface.subviews) {
             if (v.hidden || NSIsEmptyRect(v.frame)) continue;
+            if (tap && [v isKindOfClass:NSButton.class] && NSPointInRect(point,v.frame)) found = v;
             if ((click && [v.accessibilityLabel isEqualToString:click]) ||
                 (input && [v isKindOfClass:NSTextField.class] && ((NSTextField *)v).editable && index-- == 0) ||
                 (action[@"image"] && [v isKindOfClass:NSImageView.class] && ((NSImageView *)v).image)) {
@@ -54,7 +78,8 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
                 verify(tap && tap.enabled && [NSApp sendAction:tap.action to:tap.target from:tap], @"Missing target %@", action);
             }
         } else {
-            NSPoint point = [found convertPoint:NSMakePoint(NSMidX(found.bounds), NSMidY(found.bounds)) toView:nil];
+            point = tap ? [surface convertPoint:point toView:nil] :
+                [found convertPoint:NSMakePoint(NSMidX(found.bounds), NSMidY(found.bounds)) toView:nil];
             for (int k = 0; k < 2; k++) {
                 [NSApp postEvent:[NSEvent mouseEventWithType:k ? NSEventTypeLeftMouseUp : NSEventTypeLeftMouseDown
                     location:point modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
@@ -90,12 +115,13 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
             if (v.hidden) continue;
             if ([v isKindOfClass:NSTextField.class]) [labels addObject:((NSTextField *)v).stringValue];
         }
-        verify([labels containsObject:action[@"expect"]], @"Expected %@ in %@ (%@)", action, labels, window.title);
+        NSUInteger matches = [[NSCountedSet setWithArray:labels] countForObject:action[@"expect"]];
+        verify(action[@"count"] ? matches == [action[@"count"] unsignedIntegerValue] : matches > 0, @"Expected %@ in %@ (%@)", action, labels, window.title);
         printf("PASS %s\n", [action[@"expect"] UTF8String]);
     } else {
         verify(NO, @"Unknown test action %@", action);
     }
-    int delay = [action[@"wait_ms"] intValue] ?: 100;
+    int delay = [action[@"wait_ms"] intValue] ?: (action[@"swipe"] ? 260 : 100);
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay*NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         step(root, steps, i+1);
     });

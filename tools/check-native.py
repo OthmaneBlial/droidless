@@ -8,15 +8,18 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from catalog import catalog, corpus, obtain
+
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--binary", type=Path, default=root / "target/release/droidless")
-parser.add_argument("--fixtures-only", action="store_true")
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument("--fixtures-only", action="store_true")
+mode.add_argument("--corpus", action="store_true", help="run the extended catalog actions")
 args = parser.parse_args()
 if b'"CGSSessionScreenIsLocked"=Yes' in subprocess.check_output(["ioreg", "-n", "Root", "-d1"]):
     os.environ["DROIDLESS_CONTROL_ACTIONS"] = "1"
 print("AppKit driver", "control actions" if os.getenv("DROIDLESS_CONTROL_ACTIONS") else "window events", flush=True)
-catalog = json.loads((root / "compatibility/catalog.json").read_text())["apps"]
 
 
 def apk(filename, package):
@@ -27,24 +30,32 @@ def apk(filename, package):
     return path
 
 
-def replay(path, actions, *, trace=None, size="390x720", data=None, setup=()):
+def replay(path, actions, *, trace=None, callbacks=(), size="390x720", data=None, setup=()):
     cmd = [args.binary, "run", "--size", size, path, *setup]
     cmd += ["--data-dir", data] if data else ["--ephemeral"]
-    if trace:
+    if trace or callbacks:
         cmd.append("--trace-bytecode")
     proc = subprocess.run(cmd, capture_output=True, timeout=60, env=dict(
         os.environ, DROIDLESS_BACKGROUND="1", DYLD_INSERT_LIBRARIES=str(driver), DROIDLESS_ACTIONS=json.dumps(actions)))
-    if proc.returncode or proc.stdout.count(b"PASS ") != sum("expect" in action for action in actions):
+    if proc.returncode or proc.stdout.count(b"PASS ") != sum("expect" in action or "background" in action for action in actions):
         raise SystemExit(f"{path.name} failed: {proc.stdout!r} {proc.stderr[:400]!r} {proc.stderr[-400:]!r}")
     if trace and hashlib.sha256(proc.stderr).hexdigest() != trace:
         raise SystemExit(f"{path.name} DEX trace mismatch: {proc.stderr[:128]!r}")
-    print(f"PASS AppKit {path.name}", [a["expect"] for a in actions if "expect" in a], flush=True)
+    for method in callbacks:
+        if (method + " 0000:").encode() not in proc.stderr:
+            raise SystemExit(f"{path.name} did not enter {method}")
+    print(f"PASS AppKit {path.name}", [a.get("expect", a.get("background")) for a in actions if "expect" in a or "background" in a], flush=True)
 
 
 with tempfile.TemporaryDirectory() as tmp:
     driver = Path(tmp) / "native-actions.dylib"
     subprocess.run(["xcrun", "clang", "-fobjc-arc", "-Wall", "-Wextra", "-Werror", "-dynamiclib",
                     "-framework", "AppKit", root / "tools/native-actions.m", "-o", driver], check=True)
+    if args.corpus:
+        for app in corpus.values():
+            if "actions" in app:
+                replay(obtain(app), app["actions"], callbacks=app["callbacks"], size="390x620")
+        raise SystemExit(0)
     replay(root / "fixtures/generated/counter.apk",
            [{"click": "Increment"}, {"expect": "1"}, {"focus": 0}, {"type": "test"},
             {"click": "Copy input"}, {"expect": "Type heretest"}])

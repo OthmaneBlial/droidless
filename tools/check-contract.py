@@ -7,13 +7,15 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from catalog import catalog, corpus, obtain
+
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--binary", type=Path, default=root / "target/release/droidless")
 parser.add_argument("--reference", action="store_true", help="use the pinned release's document harness")
+parser.add_argument("--corpus", action="store_true", help="check the extended public APK catalog")
 parser.add_argument("names", nargs="*")
 args = parser.parse_args()
-catalog = json.loads((root / "compatibility/catalog.json").read_text())["apps"]
 hashes = {r["package"]: r["sha256"] for r in catalog if r.get("sha256")}
 packages = {"SimpleCalculator": "uk.ac.nott.cs.itxpm", "KasCalc": "com.kasroudra.kascalc",
             "notepad-v1.0.0": "ir.cafebazaar.notepad", "swpieview-1.3.2": "org.voidptr.swpieview"}
@@ -90,11 +92,68 @@ def replay(name, data):
         print("PASS", name, step, expected, flush=True)
 
 
+def replay_public(name):
+    app = corpus[name]
+    path = obtain(app)
+    cmd = [args.binary, "run", "--headless", "--ephemeral", "--size", "390x620", path]
+    if "blocker" in app:
+        p = subprocess.run(cmd, capture_output=True, timeout=30, text=True)
+        if p.returncode != 1 or app["blocker"] not in p.stderr:
+            raise ValueError(f"Recheck the first blocker for {name}: exit {p.returncode} {p.stderr[:320]}")
+        print("BLOCKED", name, app["blocker"], flush=True)
+        return
+    cmd.append("--trace-bytecode")
+    for step, action in enumerate(app["actions"], 1):
+        if "tap" in action:
+            cmd.extend(["--tap", *map(str, action["tap"])])
+        elif "swipe" in action:
+            x, y, end_x, end_y = action["swipe"]
+            for i, phase in enumerate(["down", "move", "move", "up"]):
+                if i:
+                    cmd.extend(["--advance-ms", "25"])
+                cmd.extend(["--touch", phase, str(x + (end_x - x) * i // 3), str(y + (end_y - y) * i // 3)])
+        elif "click" in action:
+            cmd.extend(["--click", action["click"]])
+        elif "menu" in action:
+            cmd.extend(["--menu-item", action["menu"]])
+        elif "expect" in action or "background" in action:
+            p = subprocess.run(cmd, capture_output=True, timeout=30, text=True)
+            if p.returncode:
+                raise ValueError(f"step {step} exited {p.returncode}: {p.stderr[-600:]}")
+            tree = json.loads(p.stdout)
+            if "background" in action:
+                color = f'{tree["view"]["background"]:08x}'
+                if color != action["background"]:
+                    raise ValueError(f"step {step} expected {action}, saw {color}")
+            else:
+                labels = [v["text"] for v in views(tree)]
+                if labels.count(action["expect"]) != action.get("count", 1):
+                    raise ValueError(f"step {step} expected {action}, saw {labels[:16]}")
+            print("PASS", name, step, action, flush=True)
+        else:
+            raise ValueError(f"unknown action {action}")
+        if action.get("wait_ms"):
+            cmd.extend(["--advance-ms", str(action["wait_ms"])])
+    if not ("expect" in action or "background" in action):
+        raise ValueError(f"{name} needs a final checkpoint")
+    for callback in app["callbacks"]:
+        if callback + " 0000:" not in p.stderr:
+            raise ValueError(f"no DEX entry for {callback}")
+
+
+if args.corpus and args.reference:
+    parser.error("the extended corpus targets Blood")
+targets = corpus if args.corpus else cases
 failures = 0
-for name in args.names or cases:
+for name in args.names or targets:
+    if name not in targets:
+        parser.error(f"unknown APK {name!r}")
     with tempfile.TemporaryDirectory(prefix="droidless-contract-") as data:
         try:
-            replay(name, data)
+            if args.corpus:
+                replay_public(name)
+            else:
+                replay(name, data)
         except (ValueError, OSError, subprocess.TimeoutExpired) as error:
             print("FAIL", name, error, flush=True)
             failures += 1

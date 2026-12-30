@@ -373,6 +373,160 @@
       "native_ui": false,
       "android_reference_verified": false,
       "notes": "Compiled guest callbacks verify MotionEvent copy/local/raw/time/pointer semantics, child translation/capture, OnTouch before default click, disabled and outside-drag behavior, view translation/alpha, timed show/long press, confirmed/double taps, scroll/fling, paused-drag suppression, CANCEL, callback GC/failure cleanup and invalid host events. Single pointer only; no multi-touch, interception, native text-touch parity or Android VelocityTracker differential evidence."
+    },
+    {
+      "package": "com.omegavesko.holocounter",
+      "title": "Holo Counter",
+      "version": "1.0",
+      "license": "MIT",
+      "source": "https://github.com/omegavesko/HoloCounter",
+      "sha256": "c54c80dd627af0cbb05478153c6abe5d86beefbc99aea6069618a26c29b66fb5",
+      "origin": "third-party",
+      "artifact_url": "https://f-droid.org/archive/com.omegavesko.holocounter_1.apk",
+      "file": "HoloCounter.apk",
+      "status": "interactive-subset",
+      "notes": "Tap twice, subtract once and reset through the APK's menu. Settings are untested.",
+      "actions": [
+        {
+          "tap": [
+            120,
+            150
+          ]
+        },
+        {
+          "expect": "1"
+        },
+        {
+          "tap": [
+            145,
+            380
+          ]
+        },
+        {
+          "expect": "2"
+        },
+        {
+          "click": "Tap here to go down."
+        },
+        {
+          "expect": "1"
+        },
+        {
+          "menu": "Reset"
+        },
+        {
+          "expect": "0"
+        }
+      ],
+      "callbacks": [
+        "Lcom/omegavesko/simplecounter/MainActivity;->increment(Landroid/view/View;)V",
+        "Lcom/omegavesko/simplecounter/MainActivity;->decrement(Landroid/view/View;)V",
+        "Lcom/omegavesko/simplecounter/MainActivity;->reset()V"
+      ]
+    },
+    {
+      "package": "tk.al54.dev.badpixels",
+      "title": "Bad Pixel Detector",
+      "version": "0.2",
+      "license": "GPL-3.0-only",
+      "source": "https://github.com/SibDev/BadPixels",
+      "sha256": "43842c079c9f8cde375dc4a25ad62f7cd39237b4dcbf5ddbbb45738a620dd82f",
+      "origin": "third-party",
+      "artifact_url": "https://f-droid.org/repo/tk.al54.dev.badpixels_4.apk",
+      "file": "BadPixels.apk",
+      "status": "interactive-subset",
+      "notes": "Fling left twice and right once. Each color is set by the APK.",
+      "actions": [
+        {
+          "swipe": [
+            315,
+            305,
+            65,
+            305
+          ]
+        },
+        {
+          "background": "ffff0000"
+        },
+        {
+          "swipe": [
+            315,
+            305,
+            65,
+            305
+          ]
+        },
+        {
+          "background": "ff00ff00"
+        },
+        {
+          "swipe": [
+            65,
+            305,
+            315,
+            305
+          ]
+        },
+        {
+          "background": "ffff0000"
+        }
+      ],
+      "callbacks": [
+        "Ltk/al54/dev/badpixels/MainActivity$DetectGesture;->onFling(Landroid/view/MotionEvent;Landroid/view/MotionEvent;FF)Z",
+        "Ltk/al54/dev/badpixels/MainActivity;->changeColor()V"
+      ]
+    },
+    {
+      "package": "com.chessclock.android",
+      "title": "Simple Chess Clock",
+      "version": "2.12.0",
+      "license": "GPL-3.0-only",
+      "source": "https://github.com/simenheg/simple-chess-clock",
+      "sha256": "74658480c8529769c85c6703b71e0ac940ee8d204ad83c11e3f050625c407e88",
+      "origin": "third-party",
+      "artifact_url": "https://f-droid.org/repo/com.chessclock.android_31.apk",
+      "file": "ChessClock.apk",
+      "status": "interactive-subset",
+      "notes": "Start the lower clock, switch sides, pause and verify both displays after another 1.4 seconds. No system ringtone provider or vibration.",
+      "actions": [
+        {
+          "expect": "10:00",
+          "count": 2
+        },
+        {
+          "tap": [
+            115,
+            115
+          ],
+          "wait_ms": 340
+        },
+        {
+          "expect": "9:59"
+        },
+        {
+          "tap": [
+            125,
+            480
+          ],
+          "wait_ms": 340
+        },
+        {
+          "tap": [
+            365,
+            310
+          ],
+          "wait_ms": 1400
+        },
+        {
+          "expect": "9:59",
+          "count": 2
+        }
+      ],
+      "callbacks": [
+        "Lcom/chessclock/android/ChessClock;->P1Click()V",
+        "Lcom/chessclock/android/ChessClock;->P2Click()V",
+        "Lcom/chessclock/android/ChessClock;->PauseToggle()V"
+      ]
     }
   ]
 }

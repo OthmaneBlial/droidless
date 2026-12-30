@@ -6,10 +6,13 @@ These results are for the Blood runtime. Each pass requires the interaction and 
 |:--|:--|:--:|:--:|:--:|:--|
 | [Simple Calculator 1.0](../tools/fetch-simple-calculator.sh) | [Eight scenarios](simple-calculator.json), 37 clicks | Pass | Pass | Pass | Layout and theme fidelity |
 | [KasCalc 1.0](../tools/fetch-kascalc.sh) | 9 → √ → 3.0 | Pass | Pass | Pass | Menus untested |
-| [Notepad 1.0.0](../tools/fetch-notepad.sh) | Add and reopen a note | Blocked | — | — | `FlowManager.a` calls `Class.forName` |
-| [SwpieView 1.3.2](../tools/fetch-swpieview.sh) | Select folder → image → Back | Blocked | — | — | `ImageListView.<clinit>` calls `Class.desiredAssertionStatus` |
+| [Notepad 1.0.0](../tools/fetch-notepad.sh) | Create, save, reopen, back up, edit, restore, delete, undo | Pass | Pass | Pass | Opt into storage for a page reload |
+| [SwpieView 1.3.2](../tools/fetch-swpieview.sh) | Select a folder → open an image → Back | Pass | Pass | Pass | Manual swipes tested headless and in Chrome. Slideshow blocked on worker UI access |
+| [Holo Counter 1.0](https://github.com/omegavesko/HoloCounter) | Increment twice → decrement → reset from menu | Pass | Pass | Pass | Settings untested |
+| [Bad Pixel Detector 0.2](https://github.com/SibDev/BadPixels) | Swipe left twice, right once → red, green, red | Pass | Pass | Pass | Single pointer only |
+| [Simple Chess Clock 2.12.0](https://github.com/simenheg/simple-chess-clock) | Switch sides → pause → both clocks hold at 9:59 | Pass | Pass | Pass | No system ringtone or vibration |
 
-A dash means this path has no independent result on that target. The two calculators are upstream binaries. The [Counter sample](../examples/counter/) and [other fixtures](../fixtures/generated/) are maintained here and counted separately.
+The [Counter sample](../examples/counter/) and [other fixtures](../fixtures/generated/) are maintained here and counted separately. A pass refers to the path in that row. This is a compatibility experiment. Only use trusted APKs and isolated test data.
 
 ## Check the evidence
 
@@ -17,12 +20,20 @@ A dash means this path has no independent result on that target. The two calcula
 sh tools/build.sh
 sh tools/fetch-simple-calculator.sh
 sh tools/fetch-kascalc.sh
-python3 tools/check-contract.py --binary target/blood/droidless SimpleCalculator KasCalc counter collections
+sh tools/fetch-notepad.sh
+sh tools/fetch-swpieview.sh
+python3 tools/catalog.py
+python3 tools/check-contract.py --binary target/blood/droidless
+python3 tools/check-contract.py --binary target/blood/droidless --corpus
+python3 tools/compatibility.py --binary target/blood/droidless
 python3 tools/check-calculator.py --binary target/blood/droidless
 python3 tools/check-native.py --binary target/blood/droidless
+python3 tools/check-native.py --binary target/blood/droidless --corpus
 ```
 
-The native driver posts mouse and keyboard events to AppKit's own event queue, including hit testing and field editing. It keeps test windows in the background. The browser check uses Google Chrome and compares each display and the SHA-256 of every complete calculator instruction trace.
+The extra corpus uses the same [catalog](catalog.json) for all three targets. The download script checks file hashes against the pinned [F-Droid repository and archive](https://f-droid.org/en/docs/All_our_APIs/) releases. No third-party APK is distributed here. Use `python3 tools/catalog.py --offline` to recheck cached files.
+
+The AppKit driver uses background windows. In a locked session it sends button actions and edits through the native field editor. The swipe test posts mouse events to the window queue. The native gallery check passes the selected folder to the CLI. These are automated interactions. The Chrome tests use the browser's file chooser, pointer and keyboard. All three hosts check DEX method entry traces for the extra corpus and the complete instruction hashes for Simple Calculator.
 
 ```sh
 sh tools/build-web.sh
@@ -30,6 +41,14 @@ npm install --prefix artifacts/browser --no-save playwright-core@1.66.1
 python3 -m http.server 8765 --bind 127.0.0.1 --directory target/web
 ```
 
-In a second terminal at the repository root run `NODE_PATH="$PWD/artifacts/browser/node_modules" node tools/check-web.cjs`. The default is background Chrome. To see the test, set `DROIDLESS_SHOW_BROWSER=1`.
+Run both checks from a second terminal at the repository root with Google Chrome installed.
+
+```sh
+export NODE_PATH="$PWD/artifacts/browser/node_modules"
+node tools/check-web.cjs
+node tools/check-web.cjs --corpus
+```
+
+The default is background Chrome. To see the tests, set `DROIDLESS_SHOW_BROWSER=1`.
 
 [Report a new failure](https://github.com/OthmaneBlial/droidless/issues/new?template=incompatible-apk.md) · [Historical baseline](../benchmarks/rust-reference.md)
