@@ -32,12 +32,13 @@ fn decode_segment(text: str) -> str fails { Error } {
     utf8(buf) ?? fail thrown("IllegalArgumentException", "invalid UTF-8 in URI")
 }
 
-fn encode_segment(text: str) -> str {
+fn encode_segment(text: str, form: bool = false) -> str {
     let out = ""
     for i in 0..text.len() {
         let c = text.byte(i)
+        if form && c == 32 { out.push("+"); continue }
         if c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 ||
-            c == 95 || c == 45 || c == 33 || c == 46 || c == 126 || c >= 39 && c <= 42 {
+            c == 95 || c == 45 || c == 46 || c == 42 || (!form && (c == 33 || c == 126 || c >= 39 && c <= 41)) {
             out.push(text[i..i+1])
         } else { out.push("%${std.text.ascii_upper_str(hex(c.to_u64(),2))}") }
     }

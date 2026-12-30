@@ -644,3 +644,22 @@ test "TextUtils replaces first disjoint occurrences in the unmodified template" 
     vm.heap[i].items = [a,a]
     assert (try replace_plain(mut vm,h,src,dst)).is_err()
 }
+
+test "declared fields resolve on the requested class, box primitive reads and report missing names" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/reflection.apk")?)?
+        let vm = Vm {}
+        let ty = "Lorg/droidless/reflection/ReflectionContract$$Thing;"
+        let cls = vm.class_object(ty)?
+        let receiver = call(apk,mut vm,"","newInstance()Ljava/lang/Object;",[cls])?.bits
+        let name = vm.string("value")?
+        let sig = "getDeclaredField(Ljava/lang/String;)Ljava/lang/reflect/Field;"
+        let field = call(apk,mut vm,"",sig,[cls,name])?.bits
+        let value = call(apk,mut vm,"","get(Ljava/lang/Object;)Ljava/lang/Object;",[field,receiver])?.bits
+        assert vm.get(value)?.ty == "Ljava/lang/Integer;" && vm.get(value)?.bits == 41
+        let absent = vm.string("missing")?
+        let result = try call(apk,mut vm,"",sig,[cls,absent])
+        let .Err(err) = result else { fail problem("failed to report an absent field") }
+        assert err.exception == "Ljava/lang/NoSuchFieldException;"
+    }
+}

@@ -147,6 +147,28 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     if owner == PATTERN || owner == MATCHER {
         if pattern_api(mut vm, owner, sig, args)? is .Some(v) { return v }
     }
+    if owner == "Ljava/net/URLEncoder;" && sig == "encode(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" {
+        let charset = std.text.ascii_lower_str(vm.get(reg(args,1)?)?.text).replace("_","-")
+        if charset != "utf-8" && charset != "utf8" {
+            fail Error { exception: "Ljava/io/UnsupportedEncodingException;", message: charset }
+        }
+        let result = encode_segment(vm.get(a)?.text,true)
+        if result.len() > MIB { fail problem("encoded text limit") }
+        return single(vm.string(move result)?)
+    }
+    if owner == "Landroid/webkit/MimeTypeMap;" && sig == "getFileExtensionFromUrl(Ljava/lang/String;)Ljava/lang/String;" {
+        let url = vm.text(a)?
+        let end = url.len()
+        let dot = 0u64
+        for pos in 0..url.len() {
+            let c = url.byte(pos)
+            if c == 63 || c == 35 { end = pos; break }
+            if c == 47 { dot = 0 }
+            if c == 46 { dot = pos + 1 }
+        }
+        let ext = if dot != 0 { url[dot..end].clone() } else { "" }
+        return single(vm.string(move ext)?)
+    }
     if owner == FILE {
         if file_api(apk, mut vm, sig, args)? is .Some(v) { return v }
     }
@@ -169,7 +191,7 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
         owner == "Ljava/util/concurrent/atomic/AtomicLong;" {
         if atomic_api(mut vm, sig, args)? is .Some(v) { return v }
     }
-    if owner == METHOD || owner == CTOR || owner == "Ljava/lang/reflect/AccessibleObject;" {
+    if owner == METHOD || owner == CTOR || owner == REFLECT_FIELD || owner == "Ljava/lang/reflect/AccessibleObject;" {
         if member_api(apk, mut vm, sig, args)? is .Some(v) { return v }
     }
     if owner == "Ljava/lang/Class;" || owner == "Ljava/lang/Package;" || owner == "Ljava/lang/ClassLoader;" {

@@ -1,5 +1,6 @@
 namespace droidless
 
+const REFLECT_FIELD: str = "Ljava/lang/reflect/Field;"
 const METHOD: str = "Ljava/lang/reflect/Method;"
 const CTOR: str = "Ljava/lang/reflect/Constructor;"
 
@@ -75,8 +76,28 @@ fn find_member(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> u64 fail
     fail thrown("NoSuchMethodException", "$ty->$prefix")
 }
 
+priv fn declared_field(apk: Apk, mut vm: Vm, ty: str, name: u64) -> u64 fails { Error } {
+    let want = vm.get(name)?.text.clone()
+    if apk.classes.lookup(ty) is .Some(loc) {
+        for index in apk.class_at(loc).fields.values_view() {
+            let f = apk.dex[loc.module].fields[index]
+            if f.name != want { continue }
+            let h = boxed(mut vm,REFLECT_FIELD,f.access)?
+            let owner = vm.class_object(ty)?
+            let kind = vm.class_object(f.ty)?
+            vm.set(h,"declaringClass",owner)?
+            vm.set(h,"fieldType",kind)?
+            vm.set_text(h,want.clone())?
+            return h
+        }
+    }
+    fail thrown("NoSuchFieldException","${java_name(ty)}.$want")
+}
+
 fn class_members(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     match sig {
+        "getDeclaredField(Ljava/lang/String;)Ljava/lang/reflect/Field;" =>
+            .Some(single(declared_field(apk,mut vm,ty,reg(args,1)?)?))
         "getDeclaredMethod(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;" |
         "getMethod(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;" |
         "getConstructor([Ljava/lang/Class;)Ljava/lang/reflect/Constructor;" |
@@ -131,20 +152,22 @@ fn reflect_args(apk: Apk, vm: Vm, sig: str, array: u64) -> Vec<u64> fails { Erro
     words
 }
 
+priv fn check_member_access(apk: Apk, vm: Vm, h: u64, ty: str, public: bool) fails { Error } {
+    if vm.field(h,"open")? != 0 { return }
+    let caller = if vm.frames.is_empty() { "" } else { apk.method_at(vm.frames[vm.frames.len()-1].method).owner.clone() }
+    if caller != ty && (vm.get(h)?.bits & 2 != 0 || (!public && package_name(caller) != package_name(ty))) {
+        fail thrown("IllegalAccessException",java_name(ty))
+    }
+}
+
 fn invoke_member(apk: Apk, mut vm: Vm, h: u64, ty: str, sig: str, args: [u64]) -> u64 needs { Platform } fails { Error } {
     let ctor = vm.get(h)?.ty == CTOR
     let flags = vm.get(h)?.bits
     if vm.trace_framework { vm.trace.push("reflect: $ty->$sig\n") }
     let access = if apk.classes.lookup(ty) is .Some(loc) { apk.class_at(loc).access } else { 1u64 }
     if ctor && access & 0x600 != 0 { fail thrown("InstantiationException", ty.clone()) }
-    if vm.field(h, "open")? == 0 {
-        let caller = if vm.frames.is_empty() { "" } else { apk.method_at(vm.frames[vm.frames.len()-1].method).owner.clone() }
-        // Public subscriber methods can live on package-private guest classes.
-        let public = flags & 1 != 0 && (!ctor || access & 1 != 0)
-        if caller != ty && (flags & 2 != 0 || (!public && package_name(caller) != package_name(ty))) {
-            fail thrown("IllegalAccessException", java_name(ty))
-        }
-    }
+    // Public subscriber methods can live on package-private guest classes.
+    check_member_access(apk,vm,h,ty,flags & 1 != 0 && (!ctor || access & 1 != 0))?
     let values = reflect_args(apk, vm, sig, reg(args, if ctor { 1 } else { 2 })?)?
     let receiver = 0u64
     if ctor {
@@ -181,6 +204,25 @@ fn member_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord>
     let ty = vm.get(cls)?.text.clone()
     let method = vm.get(h)?.text.clone()
     match sig {
+        "getType()Ljava/lang/Class;" => {
+            if vm.get(h)?.ty != REFLECT_FIELD { return .None }
+            .Some(single(vm.field(h,"fieldType")?))
+        }
+        "get(Ljava/lang/Object;)Ljava/lang/Object;" => {
+            if vm.get(h)?.ty != REFLECT_FIELD { return .None }
+            let access = vm.get(h)?.bits
+            check_member_access(apk,vm,h,ty,access & 1 != 0)?
+            let kind = vm.get(vm.field(h,"fieldType")?)?.text.clone()
+            let key = "$ty->$method:$kind"
+            let bits = if access & 8 != 0 {
+                init_class(apk,mut vm,ty)?
+                vm.statics.get(key) ?? 0
+            } else {
+                if !apk.is_a(vm.get(b)?.ty,ty) { fail thrown("IllegalArgumentException","wrong Field receiver") }
+                vm.field(b,key)?
+            }
+            .Some(single(if is_ref(kind) { bits } else { boxed(mut vm,wrapper_class(kind),bits)? }))
+        }
         "getDeclaringClass()Ljava/lang/Class;" => .Some(single(cls))
         "getName()Ljava/lang/String;" => {
             let parts = method.split("(")

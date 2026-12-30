@@ -155,6 +155,32 @@ fn file_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> n
         }
         "getPath()Ljava/lang/String;" => return vm_reply(mut vm, path.clone())?
         "getAbsolutePath()Ljava/lang/String;" => return vm_reply(mut vm, absolute_path(pkg, path))?
+        "isHidden()Z" => {
+            let parts = path.split("/")
+            return .Some(truth(parts[parts.len()-1].starts_with(".")))
+        }
+        "listFiles()[Ljava/io/File;" | "listFiles(Ljava/io/FileFilter;)[Ljava/io/File;" |
+        "listFiles(Ljava/io/FilenameFilter;)[Ljava/io/File;" => {
+            let .Some(dir) = guest_path(pkg,path) else { return .Some(single(0)) }
+            if vm.file_kind(dir) != 2 { return .Some(single(0)) }
+            let items = vm.file_names(dir)?
+            if items.len() > 16384 { fail io_error("file list limit") }
+            let list = vm.alloc("[Ljava/io/File;")?
+            let index = vm.id(list)?
+            for name in items {
+                if name.is_empty() || name.contains("/") || name == "." || name == ".." { fail io_error("invalid child name") }
+                let child = vm.file(join_path(path,name))?
+                if b != 0 {
+                    let accept = if sig.contains("FilenameFilter") {
+                        let value = vm.string(name.clone())?
+                        call(apk,mut vm,"","accept(Ljava/io/File;Ljava/lang/String;)Z",[b,h,value])?.bits
+                    } else { call(apk,mut vm,"","accept(Ljava/io/File;)Z",[b,child])?.bits }
+                    if accept == 0 { continue }
+                }
+                vm.heap[index].items.push(child)
+            }
+            return .Some(single(list))
+        }
         "isAbsolute()Z" => return .Some(truth(path.starts_with("/")))
         "canWrite()Z" | "canRead()Z" | "exists()Z" | "isDirectory()Z" | "isFile()Z" | "mkdirs()Z" | "list()[Ljava/lang/String;" => {
             let .Some(relative) = guest_path(pkg, path) else { return .Some(single(0)) }

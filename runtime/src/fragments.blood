@@ -19,9 +19,16 @@ fn fragment_to(apk: Apk, mut vm: Vm, f: u64, target: u64) needs { Platform } fai
                 let activity = vm.field(f, "host")?
                 let inflater = vm.child(activity, "inflater", "Landroid/view/LayoutInflater;")?
                 vm.set(inflater, "context", activity)?
+                let container = vm.field(f,"container")?
+                let parent = if container == 0 { 0u64 } else { vm.find(vm.field(activity,"content")?,container)? }
+                if container != 0 && parent == 0 { fail thrown("IllegalArgumentException","missing Fragment container $container") }
                 let root = call(apk, mut vm, "", "onCreateView(Landroid/view/LayoutInflater;Landroid/view/ViewGroup;Landroid/os/Bundle;)Landroid/view/View;",
-                    [f, inflater, 0, 0])?.bits
+                    [f, inflater, parent, 0])?.bits
                 vm.set(f, "view", root)?
+                if root != 0 {
+                    if parent != 0 { vm.attach(parent,root,-1)? }
+                    let _ = call(apk,mut vm,"","onViewCreated(Landroid/view/View;Landroid/os/Bundle;)V",[f,root,0])?
+                }
                 let _ = call(apk, mut vm, "", "onActivityCreated(Landroid/os/Bundle;)V", [f, 0])?
             }
             3 => { let _ = call(apk, mut vm, "", "onStart()V", [f])? }
@@ -37,6 +44,11 @@ fn fragment_to(apk: Apk, mut vm: Vm, f: u64, target: u64) needs { Platform } fai
             2 => { let _ = call(apk, mut vm, "", "onStop()V", [f])? }
             1 => {
                 let _ = call(apk, mut vm, "", "onDestroyView()V", [f])?
+                let view = vm.field(f,"view")?
+                if view != 0 {
+                    let parent = vm.field(view,"parent")?
+                    if parent != 0 { vm.detach(parent,view)? }
+                }
                 vm.set(f, "view", 0)?
             }
             _ => {
@@ -115,13 +127,24 @@ fn fragment_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     }
     if owner == TRANSACTION {
         match sig {
+            "add(ILandroid/app/Fragment;)Landroid/app/FragmentTransaction;" |
+            "add(ILandroid/app/Fragment;Ljava/lang/String;)Landroid/app/FragmentTransaction;" |
             "add(Landroid/app/Fragment;Ljava/lang/String;)Landroid/app/FragmentTransaction;" => {
-                let tag = reg(args, 2)?
-                let old = vm.field(b, "tag")?
+                let with_id = sig.starts_with("add(I")
+                let f = if with_id { reg(args,2)? } else { b }
+                if !apk.is_a(vm.get(f)?.ty,FRAGMENT) { fail thrown("IllegalArgumentException","expected Fragment") }
+                let tag = if with_id { reg(args,3) ?? 0 } else { reg(args,2)? }
+                if with_id {
+                    if b == NONE { fail thrown("IllegalArgumentException","invalid Fragment container") }
+                    let old_id = vm.field(f,"container")?
+                    if old_id != 0 && old_id != b { fail thrown("IllegalStateException","Fragment moved") }
+                    vm.set(f,"container",b)?
+                }
+                let old = vm.field(f, "tag")?
                 if old != 0 && vm.text(old)? != vm.text(tag)? { fail thrown("IllegalStateException", "Fragment tag changed") }
-                vm.set(b, "tag", tag)?
+                vm.set(f, "tag", tag)?
                 let i = vm.id(h)?
-                vm.heap[i].items.push(b)
+                vm.heap[i].items.push(f)
                 return .Some(single(h))
             }
             "commit()I" | "commitAllowingStateLoss()I" => {
@@ -139,10 +162,11 @@ fn fragment_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     }
     match sig {
         "<init>()V" | "onAttach(Landroid/app/Activity;)V" | "onCreate(Landroid/os/Bundle;)V" |
+        "onViewCreated(Landroid/view/View;Landroid/os/Bundle;)V" |
         "onActivityCreated(Landroid/os/Bundle;)V" | "onStart()V" | "onResume()V" | "onPause()V" |
         "onStop()V" | "onDestroyView()V" | "onDestroy()V" | "onDetach()V" => {}
         "onCreateView(Landroid/view/LayoutInflater;Landroid/view/ViewGroup;Landroid/os/Bundle;)Landroid/view/View;" => return .Some(single(0))
-        "getActivity()Landroid/app/Activity;" => return .Some(single(vm.field(h, "host")?))
+        "getContext()Landroid/content/Context;" | "getActivity()Landroid/app/Activity;" => return .Some(single(vm.field(h, "host")?))
         "getView()Landroid/view/View;" => return .Some(single(vm.field(h, "view")?))
         "getFragmentManager()Landroid/app/FragmentManager;" => return .Some(single(vm.field(h, "manager")?))
         "getArguments()Landroid/os/Bundle;" => return .Some(single(vm.field(h, "args")?))
