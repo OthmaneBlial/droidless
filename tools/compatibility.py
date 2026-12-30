@@ -12,12 +12,14 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 p = argparse.ArgumentParser()
 p.add_argument("--binary", type=Path, default=root / "target/release/droidless")
+p.add_argument("--calculators", action="store_true", help="only run calculator cases, without writing the full replay receipt")
 args = p.parse_args()
 runtime_sha = hashlib.sha256(args.binary.read_bytes()).hexdigest()
 runtime_report = root / "artifacts/public-replay-runtime.json"
 runtime_report.parent.mkdir(parents=True, exist_ok=True)
 runtime_evidence = {"binary": str(args.binary), "cli_sha256": runtime_sha, "verified": False}
-runtime_report.write_text(json.dumps(runtime_evidence, indent=2) + "\n")
+if not args.calculators:
+    runtime_report.write_text(json.dumps(runtime_evidence, indent=2) + "\n")
 apk = root / "artifacts/apks/KasCalc.apk"
 expected = "6010d2f142cd8d0114ab627a44b50b5dc223b4d94ae5a235f836afbae211f505"
 
@@ -82,6 +84,9 @@ for name, app_apk, digest, kind, scenarios, options in apps:
     filename = "kascalc" if name == "KasCalc" else "simple-calculator"
     (root / f"artifacts/{filename}-compatibility.json").write_text(json.dumps(results, indent=2) + "\n")
     print(f"{len(results)} {name} scenarios passed; native window is verified separately.")
+
+if args.calculators:
+    raise SystemExit(0)
 
 images = root / "fixtures/generated/images.apk"
 if not images.exists():
