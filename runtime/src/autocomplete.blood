@@ -1,0 +1,148 @@
+namespace droidless
+
+const AUTOCOMPLETE: str = "Landroid/widget/AutoCompleteTextView;"
+const FILTER: str = "Landroid/widget/Filter;"
+const COMPLETION: str = "Ldroidless/runtime/Completion;"
+
+fn filter_items(apk: Apk, mut vm: Vm, a: u64, query: str) needs { Platform } fails { Error } {
+    if apk.is_a(vm.get(a)?.ty,CURSOR_ADAPTER) {
+        let q = if query.is_empty() { 0u64 } else { vm.string(query.clone())? }
+        let cursor = call(apk,mut vm,"","runQueryOnBackgroundThread(Ljava/lang/CharSequence;)Landroid/database/Cursor;",[a,q])?.bits
+        if cursor != 0 && cursor != vm.field(a,"cursor")? {
+            let _ = call(apk,mut vm,"","changeCursor(Landroid/database/Cursor;)V",[a,cursor])?
+        }
+        return
+    }
+    let source = vm.default_field(a,"unfiltered",vm.field(a,"entries")?)?
+    if vm.get(source)?.items.len() > 4096 { fail problem("ArrayAdapter filter size limit") }
+    let prefix = std.text.ascii_lower_str(query)
+    let word = " $prefix"
+    let output = vm.alloc("Ljava/util/ArrayList;")?
+    let i = vm.id(output)?
+    let items = vm.get(source)?.items.clone()
+    let bytes = 0u64
+    for item in items {
+        if !prefix.is_empty() {
+            let label = std.text.ascii_lower_str(object_text(apk,mut vm,item)?)
+            bytes += label.len()
+            if bytes > 4*MIB { fail problem("ArrayAdapter filter label limit") }
+            if !label.starts_with(prefix) && !label.contains(word) { continue }
+        }
+        vm.heap[i].items.push(item)
+    }
+    vm.set(a,"unfiltered",source)?
+    vm.set(a,"entries",output)?
+    let sig = if vm.heap[i].items.is_empty() { "notifyDataSetInvalidated()V" } else { "notifyDataSetChanged()V" }
+    let _ = call(apk,mut vm,"",sig,[a])?
+}
+
+fn suggestions(apk: Apk, mut vm: Vm, edit: u64) needs { Platform } fails { Error } {
+    let a = vm.field(edit,"adapter")?
+    vm.set(edit,"popup",0)?
+    if a == 0 || vm.focus != edit || vm.field(edit,"completing")? != 0 { return }
+    let text = vm.view(edit)?.text.clone()
+    let enough = units(text) >= vm.default_field(edit,"threshold",2)?
+    filter_items(apk,mut vm,a,if enough { text } else { "" })?
+    if !enough || vm.focus != edit || vm.field(edit,"adapter")? != a { return }
+    let n = call(apk,mut vm,"","getCount()I",[a])?.bits
+    if n == 0 { return }
+    let list = vm.alloc("Landroid/widget/ListView;")?
+    let host = vm.field(edit,"context")?
+    let i = add_view(apk,mut vm,list,host)?
+    vm.views[i].background = 0xffffffff
+    vm.views[i].has_background = true
+    let listener = vm.child(list,"itemClick",COMPLETION)?
+    vm.set(listener,"editor",edit)?
+    vm.set(list,"adapter",a)?
+    // shortcut: the popup has no scroll surface yet. Offer the first six filtered rows.
+    let max = std.num.clamp(vm.height/84,1u64,6u64)
+    for position in 0..std.num.min(n,max) {
+        let item = call(apk,mut vm,"","getView(ILandroid/view/View;Landroid/view/ViewGroup;)Landroid/view/View;",[a,position,0,list])?.bits
+        let j = vm.view_id(item)?
+        if vm.field(item,"parent")? != 0 { fail problem("attached suggestion row") }
+        vm.views[j].height = 42.0
+        vm.views[j].width = -1.0
+        vm.views[j].gravity = 0x13
+        vm.views[j].padding[0] = 12.0
+        vm.set(item,"cell",list)?
+        vm.set(item,"position",position)?
+        vm.attach(apk,list,item,-1)?
+    }
+    vm.set(edit,"popup",list)?
+}
+
+fn complete_item(apk: Apk, mut vm: Vm, args: [u64]) needs { Platform } fails { Error } {
+    let edit = vm.field(reg(args,0)?,"editor")?
+    let list = reg(args,1)?
+    if vm.field(edit,"popup")? != list { fail problem("stale suggestion") }
+    let adapter = vm.field(list,"adapter")?
+    let item = call(apk,mut vm,"","getItem(I)Ljava/lang/Object;",[adapter,reg(args,3)?])?.bits
+    let label = if apk.is_a(vm.get(adapter)?.ty,CURSOR_ADAPTER) {
+        let text = call(apk,mut vm,"","convertToString(Landroid/database/Cursor;)Ljava/lang/CharSequence;",[adapter,item])?.bits
+        vm.text(text)?
+    } else { object_text(apk,mut vm,item)? }
+    vm.set(edit,"completing",1)?
+    let result = try change_text(apk,mut vm,edit,label)
+    vm.set(edit,"completing",0)?
+    if result is .Err(e) { fail e }
+    let cb = vm.field(edit,"itemClick")?
+    if cb != 0 {
+        let _ = call(apk,mut vm,"","onItemClick(Landroid/widget/AdapterView;Landroid/view/View;IJ)V",
+            [cb,list,reg(args,2)?,reg(args,3)?,reg(args,4)?,reg(args,5)?])?
+    }
+}
+
+fn autocomplete_api(apk: Apk, mut vm: Vm, sig: str, a: u64, b: u64) -> Option<ResultWord> fails { Error } {
+    match sig {
+        "setThreshold(I)V" => vm.set(a,"threshold",if b.to_i32() < 1 { 1 } else { b })?
+        "getThreshold()I" => return .Some(single(vm.default_field(a,"threshold",2)?))
+        "getAdapter()Landroid/widget/ListAdapter;" => return .Some(single(vm.field(a,"adapter")?))
+        "setAdapter(Landroid/widget/ListAdapter;)V" => {
+            if b != 0 && !apk.is_a(vm.get(b)?.ty,"Landroid/widget/Filterable;") { fail problem("unsupported autocomplete adapter") }
+            vm.set(a,"popup",0)?
+            vm.set(a,"adapter",b)?
+        }
+        "setOnItemClickListener(Landroid/widget/AdapterView$$OnItemClickListener;)V" => vm.set(a,"itemClick",b)?
+        "isPopupShowing()Z" => return .Some(truth(vm.field(a,"popup")? != 0 && vm.focus == a))
+        "dismissDropDown()V" => vm.set(a,"popup",0)?
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+test "typed prefixes filter words, survive collection and only accept visible completions" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm { width:320,height:480 }
+        let host = vm.alloc("Landroid/app/Activity;")?
+        let editor = vm.alloc(AUTOCOMPLETE)?
+        vm.activities.push(host)
+        vm.set(host,"content",editor)?
+        let _ = add_view(apk,mut vm,editor,host)?
+        let a = vm.alloc(ARRAY_ADAPTER)?
+        let _ = call(apk,mut vm,"","<init>(Landroid/content/Context;I)V",[a,host,0x0109000a])?
+        for text in ["Orange juice","JuJube","Grape"] {
+            let item = vm.string(text.clone())?
+            let _ = call(apk,mut vm,"","add(Ljava/lang/Object;)V",[a,item])?
+        }
+        let _ = call(apk,mut vm,"","setAdapter(Landroid/widget/ListAdapter;)V",[editor,a])?
+        set_input(apk,mut vm,editor,"j")?
+        assert vm.field(editor,"popup")? == 0
+        set_input(apk,mut vm,editor,"ju")?
+        vm.collect()
+        let popup = vm.field(editor,"popup")?
+        assert vm.get(popup)?.items.len() == 2
+        let first = vm.get(popup)?.items[0]
+        assert vm.reachable()?.contains(first)
+        assert vm.view(first)?.text == "Orange juice"
+        assert perform_click(apk,mut vm,first)?
+        assert vm.view(editor)?.text == "Orange juice"
+        assert !vm.reachable()?.contains(first)
+        set_input(apk,mut vm,editor,"GR")?
+        let next = vm.field(editor,"popup")?
+        assert vm.get(next)?.items.len() == 1
+        assert vm.view(vm.get(next)?.items[0])?.text == "Grape"
+        change_focus(apk,mut vm,0)?
+        assert !vm.reachable()?.contains(next)
+    }
+}

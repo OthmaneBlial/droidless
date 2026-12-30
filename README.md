@@ -56,7 +56,7 @@ Drop that same file into the [browser player](https://othmaneblial.github.io/dro
 | [ND Filter, Page and Bodha Converter](compatibility/README.md) | Recalculate exposure, change the note font, convert 255 to ff | ✓ | ✓ |
 | [Charmap and Cowsay](compatibility/README.md) | Compose Ωβ, change an ASCII balloon and expression | ✓ | ✓ |
 | [Tallyphant and DieDroid](compatibility/README.md) | Change a saved count, choose a die and roll it | ✓ | ✓ |
-| [Timesheet and MoneyBalance](compatibility/README.md) | Start and stop a task, validate a form and edit a list of people | ✓ | ✓ |
+| [Timesheet and MoneyBalance](compatibility/README.md) | Start and stop a task, split two expenses totaling $36.50 | ✓ | ✓ |
 | [Rule of Three](compatibility/README.md) | Price 5 kg at 6 USD per 2 kg and get 15.00 USD | ✓ | ✓ |
 | [Counter](examples/counter/) · fixture | Increment and copy an edited string | ✓ | ✓ |
 

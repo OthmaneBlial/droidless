@@ -44,7 +44,7 @@ struct View {
 
 fn new_view(kind: str) -> View {
     let v = View { kind: kind.clone() }
-    v.editable = kind == "EditText"
+    v.editable = kind == "EditText" || kind == "AutoCompleteTextView"
     v.check_role = match kind {
         "CheckBox" => "checkbox"
         "RadioButton" => "radio"
@@ -82,9 +82,9 @@ fn add_view(apk: Apk, mut vm: Vm, h: u64, context: u64) -> u64 fails { Error } {
     if id >= 100000 { fail problem("view limit reached") }
     if base == SPINNER { vm.watch_views.insert(h) }
     vm.heap[i].view = id
-    if apk.is_a(base,"Landroid/widget/Button;") || base == "Landroid/widget/EditText;" {
+    if apk.is_a(base,"Landroid/widget/Button;") || apk.is_a(base,"Landroid/widget/EditText;") {
         vm.heap[i].fields.insert("focusable",1)
-        if base == "Landroid/widget/EditText;" { vm.heap[i].fields.insert("focusableInTouchMode",1) }
+        if apk.is_a(base,"Landroid/widget/EditText;") { vm.heap[i].fields.insert("focusableInTouchMode",1) }
     }
     vm.heap[i].fields.insert("context", context)
     let view = new_view(last[0..last.len() - 1].clone())
@@ -167,6 +167,10 @@ fn Vm.reachable(vm: Vm) -> Vec<u64> fails { Error } {
         let h = pending.pop() ?? break
         if vm.view(h)?.visible != 0 { continue }
         list.push(h)
+        if h == vm.focus {
+            let popup = vm.field(h,"popup")?
+            if popup != 0 { pending.push(popup) }
+        }
         let children = vm.get(h)?.items
         for i in 0..children.len() { pending.push(children[children.len() - i - 1]) }
     }

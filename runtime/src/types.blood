@@ -135,6 +135,8 @@ fn platform_parent(ty: str) -> str {
         "Ljava/util/AbstractSet;"
         | "Ljava/util/AbstractList;"
         | "Ljava/util/AbstractQueue;" => "Ljava/util/AbstractCollection;"
+        "Ljava/text/SimpleDateFormat;" => "Ljava/text/DateFormat;"
+        "Landroid/widget/AutoCompleteTextView;" => "Landroid/widget/EditText;"
         "Landroid/widget/Button;"
         | "Landroid/widget/EditText;"
         | "Landroid/widget/CheckedTextView;" => "Landroid/widget/TextView;"
@@ -224,6 +226,7 @@ fn platform_interface(ty: str, goal: str) -> bool {
         "Landroid/os/IBinder;" => ty == "Landroid/os/Binder;"
         "Landroid/view/ViewParent;" => ty == "Landroid/view/ViewGroup;"
         "Landroid/view/LayoutInflater$$Factory;" => ty == "Landroid/view/LayoutInflater$$Factory2;"
+        "Landroid/widget/Filterable;" => ty == ARRAY_ADAPTER || ty == CURSOR_ADAPTER
         "Landroid/widget/Adapter;" | "Landroid/widget/ListAdapter;" | "Landroid/widget/SpinnerAdapter;" => ty == "Landroid/widget/BaseAdapter;"
         "Landroid/view/Window$$Callback;" => ty == "Landroid/app/Activity;" || ty == "Landroid/app/Dialog;"
         "Landroid/content/DialogInterface;" => ty == "Landroid/app/Dialog;"

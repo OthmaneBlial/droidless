@@ -34,7 +34,7 @@ fn desired(vm: Vm, h: u64, depth: u64) -> Rect fails { Error } {
         if !v.check_role.is_empty() { size += 2.0 }
         w = std.num.max(48.0, size * font * 0.58 + 18.0)
         height = match v.kind {
-            "NumberPicker" | "Spinner" | "SeekBar" | "Button" | "EditText" | "CheckBox" | "RadioButton" | "Switch" | "ToggleButton" => std.num.max(40.0, font + 20.0)
+            "NumberPicker" | "Spinner" | "SeekBar" | "Button" | "EditText" | "AutoCompleteTextView" | "CheckBox" | "RadioButton" | "Switch" | "ToggleButton" => std.num.max(40.0, font + 20.0)
             "ImageView" | "ImageButton" => 80.0
             "TextView" | "CheckedTextView" => wrapped_height(vm,h,v,font)?
             _ => 0.0
@@ -44,6 +44,10 @@ fn desired(vm: Vm, h: u64, depth: u64) -> Rect fails { Error } {
     for child in children {
         let box = desired(vm, child, depth + 1)?
         if v.kind == "GridLayout" { sizes.push(box); continue }
+        if v.kind == "RelativeLayout" && v.height == -2.0 {
+            let pad = vm.view(child)?.margins
+            sizes.push(Rect { x:pad[0], y:pad[1], width:positive(box.width-pad[0]-pad[2]), height:positive(box.height-pad[1]-pad[3]) })
+        }
         if linear(v) && v.orientation == 0 { w += box.width } else { w = std.num.max(w, box.width) }
         if linear(v) && v.orientation == 1 { height += box.height } else { height = std.num.max(height, box.height) }
     }
@@ -51,6 +55,13 @@ fn desired(vm: Vm, h: u64, depth: u64) -> Rect fails { Error } {
         let tracks = grid_tracks(vm,h,sizes.view_of(),0.0)?
         w = tracks.width
         height = tracks.height
+    }
+    if v.kind == "RelativeLayout" && !sizes.is_empty() {
+        relative_positions(vm,children.view_of(),mut sizes)?
+        for n in 0..sizes.len() {
+            if vm.view(children[n])?.visible == 8 { continue }
+            height = std.num.max(height,sizes[n].y+sizes[n].height+vm.view(children[n])?.margins[3])
+        }
     }
     w += v.padding[0] + v.padding[2]
     height += v.padding[1] + v.padding[3]
@@ -175,11 +186,18 @@ fn relative_positions(vm: Vm, children: [u64], mut boxes: Vec<Rect>) fails { Err
         let v = vm.view(children[i])?
         if v.id != 0 && v.visible != 8 { ids.insert(v.id,i) }
     }
+    // Each axis has its own dependency graph. A label can be left of a
+    // sibling which in turn sits below the label.
+    relative_axis(vm,children,mut boxes,ids,["layout_toLeftOf","layout_toRightOf","layout_alignLeft","layout_alignRight"],false)?
+    relative_axis(vm,children,mut boxes,ids,["layout_above","layout_below","layout_alignTop","layout_alignBottom","layout_alignBaseline"],true)?
+}
+
+fn relative_axis(vm: Vm, children: [u64], mut boxes: Vec<Rect>, ids: Map<u64,u64>, keys: [str], vertical: bool) fails { Error } {
     let pending = Set.new<u64>()
     for i in 0..children.len() {
-        let h = children[i]
-        for key in ["layout_above","layout_below","layout_alignLeft","layout_alignStart","layout_alignBaseline"] {
-            if vm.field(h,key)? != 0 { pending.insert(i); break }
+        if vm.view(children[i])?.visible == 8 { continue }
+        for key in keys {
+            if vm.field(children[i],key)? != 0 { pending.insert(i); break }
         }
     }
     for _ in 0..128 {
@@ -187,19 +205,39 @@ fn relative_positions(vm: Vm, children: [u64], mut boxes: Vec<Rect>) fails { Err
         let left = pending.clone()
         for i in left.items_view() {
             let h = children[i]
-            let waiting = for key in ["layout_above","layout_below","layout_alignLeft","layout_alignStart","layout_alignBaseline"] {
+            let v = vm.view(h)?
+            let size = if vertical { boxes[i].height } else { boxes[i].width }
+            let start = if vertical { boxes[i].y } else { boxes[i].x }
+            let end = start+size
+            let parent_end = if vertical { v.layout_gravity & 112 == 80 } else { v.layout_gravity & 7 == 5 }
+            let fill = if vertical { v.height == -1.0 } else { v.width == -1.0 }
+            let before = false
+            let after = false
+            let waiting = for key in keys {
                 let target = vm.field(h,key)?
                 if target == 0 { continue }
                 let .Some(n) = ids.lookup(target) else { continue }
                 if pending.contains(n) { break true }
+                let peer = vm.view(children[n])?
+                let r = boxes[n]
                 match key {
-                    "layout_above" => boxes[i].y = boxes[n].y - boxes[i].height - vm.view(h)?.margins[3]
-                    "layout_below" => boxes[i].y = boxes[n].y + boxes[n].height + vm.view(h)?.margins[1]
-                    "layout_alignBaseline" => boxes[i].y = boxes[n].y + vm.view(children[n])?.text_size - vm.view(h)?.text_size
-                    _ => boxes[i].x = boxes[n].x + vm.view(h)?.margins[0]
+                    "layout_toLeftOf" => { end = r.x-peer.margins[0]-v.margins[2]; after = true }
+                    "layout_toRightOf" => { start = r.x+r.width+peer.margins[2]+v.margins[0]; before = true }
+                    "layout_alignLeft" => { start = r.x+v.margins[0]; before = true }
+                    "layout_alignRight" => { end = r.x+r.width-v.margins[2]; after = true }
+                    "layout_above" => { end = r.y-peer.margins[1]-v.margins[3]; after = true }
+                    "layout_below" => { start = r.y+r.height+peer.margins[3]+v.margins[1]; before = true }
+                    "layout_alignTop" => { start = r.y+v.margins[1]; before = true }
+                    "layout_alignBottom" => { end = r.y+r.height-v.margins[3]; after = true }
+                    _ => { start = r.y+peer.text_size-v.text_size; before = true }
                 }
             } else { false }
-            if !waiting { let _ = pending.remove(i) }
+            if waiting { continue }
+            if before && !after && !parent_end && !fill { end = start+size }
+            if !before && after && !fill { start = end-size }
+            if vertical { boxes[i].y = start; boxes[i].height = positive(end-start) }
+            else { boxes[i].x = start; boxes[i].width = positive(end-start) }
+            let _ = pending.remove(i)
         }
         if left.len() == pending.len() { break }
     }
@@ -213,14 +251,20 @@ fn ink(background: u64, inherited: u64) -> u64 {
     if y < 130000 { 0xffffffff } else { 0xff20212a }
 }
 
-fn node_json(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64, inherited: u64 = 0xff20212a) fails { Error } {
+fn node_json(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64) fails { Error } {
+    let anchor = Rect {}
+    render_node(vm,h,rect,mut out,depth,mut anchor)?
+}
+
+fn render_node(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64, mut anchor: Rect, inherited: u64 = 0xff20212a) fails { Error } {
     if depth > 128 || out.len() > 32 * MIB { fail problem("view snapshot limit reached") }
     let v = vm.view(h)?
+    if h == vm.focus && v.visible == 0 { anchor = rect }
     let control: i32 = match v.kind {
         "Button" | "ImageButton" | "Switch" | "RadioButton" | "CheckBox" | "ToggleButton" => 1
         "CheckedTextView" => if v.check_role.is_empty() { 2 } else { 1 }
         "TextView" => 2
-        "EditText" => 3
+        "EditText" | "AutoCompleteTextView" => 3
         "ImageView" => 4
         "SeekBar" => 5
         "NumberPicker" | "Spinner" => 6
@@ -239,10 +283,22 @@ fn node_json(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64, inherited: u6
     let children = vm.get(h)?.items
     for i in 0..children.len() {
         if i > 0 { out.push(",") }
-        node_json(vm, children[i], rects[i], mut out, depth + 1, default_color)?
+        render_node(vm, children[i], rects[i], mut out, depth + 1, mut anchor, default_color)?
+    }
+    let shown = !children.is_empty()
+    if depth == 0 && vm.focus != 0 && anchor.width > 0.0 {
+        let popup = vm.field(vm.focus,"popup")?
+        if popup != 0 {
+            if shown { out.push(",") }
+            let height = 42.0*vm.get(popup)?.items.len().to_f64()
+            let y = anchor.y + anchor.height
+            if y+height > rect.height && anchor.y >= height { y = anchor.y-height }
+            node_json(vm,popup,Rect { x:anchor.x,y,width:anchor.width,height },mut out,1)?
+            shown = true
+        }
     }
     if depth == 0 && vm.toast != 0 && vm.toast_until > vm.now {
-        if !children.is_empty() { out.push(",") }
+        if shown { out.push(",") }
         let message = vm.field(vm.toast,"view")?
         let width = std.num.min(360.0,rect.width - 32.0)
         node_json(vm,message,Rect { x: (rect.width-width)/2.0, y: rect.height-104.0, width, height: 64.0 },mut out,1)?
@@ -256,4 +312,34 @@ fn snapshot(vm: Vm) -> str fails { Error } {
     let out = ""
     node_json(vm, root, vm.viewport()?, mut out, 0)?
     out
+}
+
+test "RelativeLayout reserves a trailing image, wraps rows and resolves independent axes" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/grids.apk")?)?
+        let vm = Vm {}
+        let root = vm.alloc("Landroid/widget/RelativeLayout;")?
+        let _ = add_view(apk,mut vm,root,0)?
+        let image = vm.alloc("Landroid/widget/ImageView;")?
+        let label = vm.alloc("Landroid/widget/TextView;")?
+        let i = add_view(apk,mut vm,image,0)?
+        let j = add_view(apk,mut vm,label,0)?
+        vm.views[i].id = 1
+        vm.views[i].width = 48.0
+        vm.views[i].height = 48.0
+        vm.views[i].layout_gravity = 5
+        vm.views[j].id = 2
+        vm.views[j].width = -1.0
+        vm.views[j].height = 32.0
+        vm.attach(apk,root,label,-1)?
+        vm.attach(apk,root,image,-1)?
+        vm.set(label,"layout_toLeftOf",1)?
+        vm.set(image,"layout_below",2)?
+        assert desired(vm,root,0)?.height == 80.0
+        let box = Rect { width:390.0,height:80.0 }
+        let rows = placement(vm,root,box)?
+        assert rows[0].width == 342.0 && rows[1].x == 342.0 && rows[1].y == 32.0
+        vm.set(label,"layout_above",1)?
+        assert (try placement(vm,root,box)).is_err()
+    }
 }

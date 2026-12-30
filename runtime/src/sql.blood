@@ -42,6 +42,7 @@ fn database_sql(mut image: Vec<u8>, sql: str, params: [bsqlite.OwnedVal], query:
         lower.starts_with("select ") || lower == "pragma user_version" || lower.starts_with("pragma table_info(")
     } else {
         lower.starts_with("create table ") || lower.starts_with("create index ") || lower.starts_with("create unique index ") ||
+        lower.starts_with("create view ") || lower.starts_with("drop view ") ||
         lower.starts_with("drop table ") || lower.starts_with("alter table ") || lower.starts_with("update ") ||
         lower.starts_with("delete ") || lower.starts_with("insert ") || lower.starts_with("replace ") || lower.starts_with("pragma user_version=")
     }
@@ -61,7 +62,9 @@ test "private SQLite images preserve bindings and reject multi-statement writes"
         assert result.inserted == 1 && result.changed == 1
         let rejected = try database_sql(mut image, "DELETE FROM t; DROP TABLE t", [], false, 0)
         assert rejected is .Err(_)
-        let table = database_sql(mut image, "SELECT id, title FROM t", [], true, 0)?
+        let _ = database_sql(mut image,"CREATE VIEW published AS SELECT id, title FROM t",[],false,0)?
+        let table = database_sql(mut image, "SELECT id, title FROM published", [], true, 0)?
+        let _ = database_sql(mut image,"DROP VIEW published",[],false,0)?
         assert table.rows.len() == 1 && table.columns[1] == "title"
         let .Text(bytes) = table.rows[0][1] else { fail problem("expected a stored string") }
         assert utf8(bytes)? == "Café 'été'"

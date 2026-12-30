@@ -136,9 +136,20 @@ fn inflate_element(apk: Apk, mut vm: Vm, inflater: u64, parent: u64, tree: [Elem
             if centered || e.attr("layout_centerVertical").data != 0 { vm.views[i].layout_gravity |= 16 }
             if e.attr("layout_alignParentRight").data != 0 || e.attr("layout_alignParentEnd").data != 0 { vm.views[i].layout_gravity |= 5 }
             if e.attr("layout_alignParentBottom").data != 0 { vm.views[i].layout_gravity |= 80 }
-            for key in ["layout_above","layout_below","layout_alignLeft","layout_alignStart","layout_alignBaseline"] {
+            let rtl = vm.field(parent,"direction")? == 1
+            for key in ["layout_above","layout_below","layout_alignTop","layout_alignBottom","layout_alignBaseline",
+                        "layout_toLeftOf","layout_toRightOf","layout_alignLeft","layout_alignRight",
+                        "layout_alignStart","layout_alignEnd","layout_toStartOf","layout_toEndOf"] {
                 let rule = e.attr(key)
-                if rule.kind == 1 { vm.set(h,key,rule.data)? }
+                if rule.kind != 1 { continue }
+                let name = match key {
+                    "layout_alignStart" => if rtl { "layout_alignRight" } else { "layout_alignLeft" }
+                    "layout_alignEnd" => if rtl { "layout_alignLeft" } else { "layout_alignRight" }
+                    "layout_toStartOf" => if rtl { "layout_toRightOf" } else { "layout_toLeftOf" }
+                    "layout_toEndOf" => if rtl { "layout_toLeftOf" } else { "layout_toRightOf" }
+                    _ => key
+                }
+                vm.set(h,name,rule.data)?
             }
         }
         if (kind == "TableLayout" || kind == "TableRow") && e.attr("layout_width").kind == 0 {

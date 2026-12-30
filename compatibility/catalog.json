@@ -651,8 +651,8 @@
       "artifact_url": "https://f-droid.org/archive/eu.domob.shopt_10000.apk",
       "file": "Shopt.apk",
       "status": "blocked",
-      "blocker": "unsupported widget Landroid/widget/AutoCompleteTextView;",
-      "location": "Leu/domob/shopt/ShoppingList;->onCreate(Landroid/os/Bundle;)V (DEX 1, pc 0x0006)"
+      "blocker": "unsupported API Ljava/util/TreeMap;-><init>()V",
+      "location": "Leu/domob/shopt/ShoppingListAdapter;->setData([Leu/domob/shopt/Shop;[Leu/domob/shopt/ListEntry;Ljava/util/Set;)V (DEX 1, pc 0x0004)"
     },
     {
       "package": "com.ciarang.tallyphant",
@@ -734,7 +734,7 @@
       "artifact_url": "https://f-droid.org/archive/ivl.android.moneybalance_1.apk",
       "file": "MoneyBalance.apk",
       "status": "interactive-subset",
-      "notes": "Validate the title, add Anna and Sam, replace Anna with Alex, save Lunch, check both expense groups, return to the saved list.",
+      "notes": "Validate a title, replace Anna with Alex, save Lunch, add Pizza twice using autocomplete and check $36.50 on both screens.",
       "actions": [
         {
           "menu": "New Calculation"
@@ -807,6 +807,63 @@
           "expect": "Alex"
         },
         {
+          "tap": [
+            368,
+            42
+          ]
+        },
+        {
+          "focus": 0
+        },
+        {
+          "type": "Pizza"
+        },
+        {
+          "focus": 1
+        },
+        {
+          "type": "32"
+        },
+        {
+          "menu": "Save"
+        },
+        {
+          "expect": "1 expenses, $32.00 total"
+        },
+        {
+          "tap": [
+            368,
+            42
+          ]
+        },
+        {
+          "focus": 0
+        },
+        {
+          "type": "pi"
+        },
+        {
+          "expect": "Pizza"
+        },
+        {
+          "click": "Pizza"
+        },
+        {
+          "expect": "Pizza"
+        },
+        {
+          "focus": 1
+        },
+        {
+          "type": "4.50"
+        },
+        {
+          "menu": "Save"
+        },
+        {
+          "expect": "2 expenses, $36.50 total"
+        },
+        {
           "back": true
         },
         {
@@ -814,6 +871,9 @@
         },
         {
           "expect": "Sam, Alex"
+        },
+        {
+          "expect": "2 expenses, $36.50 total"
         }
       ],
       "callbacks": [
@@ -822,7 +882,10 @@
         "Livl/android/moneybalance/CalculationEditorActivity$3;->onClick(Landroid/view/View;)V",
         "Livl/android/moneybalance/CalculationEditorActivity;->save()V",
         "Livl/android/moneybalance/ExpenseListActivity$ExpenseAdapter;->getGroupView(IZLandroid/view/View;Landroid/view/ViewGroup;)Landroid/view/View;",
-        "Livl/android/moneybalance/CalculationListActivity$CalculationAdapter;->bindView(Landroid/view/View;Landroid/content/Context;Landroid/database/Cursor;)V"
+        "Livl/android/moneybalance/CalculationListActivity$CalculationAdapter;->bindView(Landroid/view/View;Landroid/content/Context;Landroid/database/Cursor;)V",
+        "Livl/android/moneybalance/ExpenseListActivity$ExpenseAdapter$1;->onClick(Landroid/view/View;)V",
+        "Livl/android/moneybalance/ExpenseEditorActivity;->validate()Z",
+        "Livl/android/moneybalance/ExpenseEditorActivity;->save()V"
       ]
     },
     {
@@ -1109,8 +1172,8 @@
       "artifact_url": "https://f-droid.org/archive/caldwell.ben.trolly_6.apk",
       "file": "Trolly.apk",
       "status": "blocked",
-      "blocker": "unsupported widget Landroid/widget/AutoCompleteTextView;",
-      "location": "Lcaldwell/ben/trolly/Trolly;->onCreate(Landroid/os/Bundle;)V (DEX 1, pc 0x0015)"
+      "blocker": "unsupported API Landroid/widget/ListView;->setOnCreateContextMenuListener(Landroid/view/View$OnCreateContextMenuListener;)V",
+      "location": "Lcaldwell/ben/trolly/Trolly;->onCreate(Landroid/os/Bundle;)V (DEX 1, pc 0x001c)"
     },
     {
       "package": "net.xenotropic.quizznworldcap",
@@ -1167,7 +1230,7 @@
       "artifact_url": "https://f-droid.org/archive/net.logomancy.diedroid_8.apk",
       "file": "DieDroid.apk",
       "status": "interactive-subset",
-      "notes": "Choose Dice Roller, select d4 and roll. The result must be between 1 and 4. Go Back to the list.",
+      "notes": "Select d4 and roll 1 to 4, return to the list, open Dice Pool Roller, roll a d3, check the grid and go Back.",
       "actions": [
         {
           "click": "Dice Roller"
@@ -1197,13 +1260,43 @@
         },
         {
           "expect": "Dice Roller"
+        },
+        {
+          "click": "Dice Pool Roller"
+        },
+        {
+          "expect": "Successes"
+        },
+        {
+          "choose": [
+            0,
+            1
+          ]
+        },
+        {
+          "click": "Roll"
+        },
+        {
+          "expect": [
+            "1",
+            "2",
+            "3"
+          ]
+        },
+        {
+          "back": true
+        },
+        {
+          "expect": "Dice Pool Roller"
         }
       ],
       "callbacks": [
         "Lnet/logomancy/diedroid/DieDroidMain;->onListItemClick(Landroid/widget/ListView;Landroid/view/View;IJ)V",
         "Lnet/logomancy/diedroid/DiceSpinListener;->onItemSelected(Landroid/widget/AdapterView;Landroid/view/View;IJ)V",
         "Lnet/logomancy/diedroid/RollActivity;->onClick(Landroid/view/View;)V",
-        "Lnet/logomancy/diedroid/DieGroup;->roll()I"
+        "Lnet/logomancy/diedroid/DieGroup;->roll()I",
+        "Lnet/logomancy/diedroid/PoolActivity;->roll()V",
+        "Lnet/logomancy/diedroid/PoolActivity$ColorAdapter;->getView(ILandroid/view/View;Landroid/view/ViewGroup;)Landroid/view/View;"
       ]
     },
     {

@@ -5,6 +5,7 @@ fn change_focus(apk: Apk, mut vm: Vm, next: u64) needs { Platform } fails { Erro
     if next == prev { return }
     vm.focus = next
     if prev != 0 {
+        if vm.field(prev,"popup")? != 0 { vm.set(prev,"popup",0)? }
         let _ = call(apk, mut vm, "", "onFocusChanged(ZILandroid/graphics/Rect;)V", [prev, 0, 0, 0])?
     }
     if next != 0 && vm.focus == next {

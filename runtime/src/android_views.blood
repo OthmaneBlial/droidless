@@ -18,6 +18,7 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
     if owner == NUMBER_PICKER || owner == SEEK_BAR || owner == "Landroid/widget/ProgressBar;" {
         if choice_api(apk,mut vm,sig,args)? is .Some(v) { return .Some(v) }
     }
+    if owner == AUTOCOMPLETE && autocomplete_api(apk,mut vm,sig,a,b)? is .Some(v) { return .Some(v) }
     if apk.is_a(owner, ADAPTER_VIEW) {
         if vm.view(a)?.kind == "Spinner" && spinner_api(apk,mut vm,sig,args)? is .Some(v) { return .Some(v) }
         if grid_api(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }

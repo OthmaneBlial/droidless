@@ -167,6 +167,21 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
             return truth(space || a == 0xa0 || a == 0x2007 || a == 0x202f)
         }
     }
+    if owner == COMPLETION && sig == "onItemClick(Landroid/widget/AdapterView;Landroid/view/View;IJ)V" {
+        complete_item(apk,mut vm,args)?
+        return ResultWord {}
+    }
+    if (owner == ARRAY_ADAPTER || owner == CURSOR_ADAPTER) && sig == "getFilter()Landroid/widget/Filter;" {
+        let filter = vm.child(a,"filter",FILTER)?
+        vm.set(filter,"adapter",a)?
+        return single(filter)
+    }
+    if owner == FILTER && sig == "filter(Ljava/lang/CharSequence;)V" {
+        let query = vm.text(reg(args,1)?)?
+        let adapter = vm.field(a,"adapter")?
+        filter_items(apk,mut vm,adapter,query)?
+        return ResultWord {}
+    }
     if owner == LIST_CALLBACK && sig == "onItemClick(Landroid/widget/AdapterView;Landroid/view/View;IJ)V" {
         let host = vm.field(reg(args,0)?,"activity")?
         return call(apk,mut vm,"","onListItemClick(Landroid/widget/ListView;Landroid/view/View;IJ)V",
@@ -267,7 +282,7 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     if owner == DECIMAL_FORMAT || owner == NUMBER_FORMAT || owner == DECIMAL_SYMBOLS {
         if number_format(mut vm,owner,sig,args)? is .Some(v) { return v }
     }
-    if owner == CALENDAR || owner == GREGORIAN || owner == DATE_FORMAT {
+    if owner == CALENDAR || owner == GREGORIAN || owner == DATE_FORMAT || owner == SIMPLE_DATE {
         if calendar_api(mut vm,owner,sig,args)? is .Some(v) { return v }
     }
     if owner == CURRENCY || owner == DATE || owner == LOCALE || owner == LIST_BUNDLE || owner == RES_BUNDLE {

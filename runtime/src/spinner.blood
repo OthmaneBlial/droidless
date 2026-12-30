@@ -14,6 +14,12 @@ fn array_adapter(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
         return .Some(single(adapter))
     }
     match sig {
+        "<init>(Landroid/content/Context;I)V" => {
+            vm.set(a,"context",b)?
+            vm.set(a,"row",reg(args,2)?)?
+            let list = vm.alloc("Ljava/util/ArrayList;")?
+            vm.set(a,"entries",list)?
+        }
         "<init>(Landroid/content/Context;I[Ljava/lang/Object;)V" => {
             let entries = reg(args,3)?
             let ty = vm.get(entries)?.ty.clone()
@@ -21,6 +27,13 @@ fn array_adapter(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
             vm.set(a,"context",b)?
             vm.set(a,"row",reg(args,2)?)?
             vm.set(a,"entries",entries)?
+        }
+        "add(Ljava/lang/Object;)V" | "clear()V" => {
+            let entries = vm.default_field(a,"unfiltered",vm.field(a,"entries")?)?
+            if vm.get(entries)?.ty.starts_with("[") { fail immutable() }
+            if sig == "clear()V" { let _ = call(apk,mut vm,"",sig,[entries])? }
+            else { let _ = call(apk,mut vm,"","add(Ljava/lang/Object;)Z",[entries,b])? }
+            let _ = call(apk,mut vm,"","notifyDataSetChanged()V",[a])?
         }
         "setDropDownViewResource(I)V" => vm.set(a,"dropRow",b)?
         "getCount()I" => return .Some(single(vm.get(vm.field(a,"entries")?)?.items.len()))

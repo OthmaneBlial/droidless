@@ -98,6 +98,13 @@ fn cursor_adapter(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Op
             }
             let _ = swap_cursor(apk,mut vm,a,reg(args,if layout { 3u64 } else { 2u64 })?)?
         }
+        "getFilterQueryProvider()Landroid/widget/FilterQueryProvider;" => return .Some(single(vm.field(a,"provider")?))
+        "setFilterQueryProvider(Landroid/widget/FilterQueryProvider;)V" => vm.set(a,"provider",b)?
+        "runQueryOnBackgroundThread(Ljava/lang/CharSequence;)Landroid/database/Cursor;" => {
+            let source = vm.field(a,"provider")?
+            if source == 0 { return .Some(single(cursor)) }
+            return .Some(call(apk,mut vm,"","runQuery(Ljava/lang/CharSequence;)Landroid/database/Cursor;",[source,b])?)
+        }
         "getCursor()Landroid/database/Cursor;" => return .Some(single(cursor))
         "swapCursor(Landroid/database/Cursor;)Landroid/database/Cursor;" => return .Some(single(swap_cursor(apk,mut vm,a,b)?))
         "changeCursor(Landroid/database/Cursor;)V" => {

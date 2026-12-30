@@ -201,6 +201,7 @@ fn Vm.collect(mut vm: Vm) {
     while i != 0 {
         i -= 1
         if !marked[i] {
+            if vm.focus == vm.heap[i].handle { vm.focus = 0 }
             let view = vm.heap[i].view
             if view != NONE {
                 // Reuse storage, never the guest handle retained by an old host control.

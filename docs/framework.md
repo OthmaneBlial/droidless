@@ -18,11 +18,15 @@ Look for `Result 7:-1:at finish:image/png`. Replace the second click with `--bac
 - The virtual environment exposes SDK 21, density 1 and 160 dpi. This selects guest code paths. It does not imply full API 21 coverage. Use `--size 390x844` for repeatable dimensions.
 - [Resource lookup](../runtime/src/resources.blood), [themes](../runtime/src/themes.blood) and [typed arrays](../runtime/src/typed_array.blood) supply strings, arrays, colors, styles, dimensions, layouts and drawables. [Inflation](../runtime/src/inflater.blood) handles selected XML attributes, include, merge, guest factories and deferred inflation.
 - [Layout](../runtime/src/layout.blood) covers common linear, weighted, frame, relative and grid arrangements. [Custom measurement](../runtime/src/measurement.blood) calls guest overrides. Text metrics, wrapping, styles, vector paths and system controls are approximate. There is no general Android Canvas, OpenGL or native library support.
-- [ListActivity](../runtime/src/list_activity.blood) installs a default list or finds `android.R.id.list` in a custom layout. The [Android list contract](https://developer.android.com/reference/android/app/ListActivity) connects the empty view, adapter and `onListItemClick` callback.
+- Horizontal and vertical `RelativeLayout` rules resolve independently. Wrapping a row accounts for siblings placed below another view. A true cycle on one axis fails with a layout diagnostic.
+
+[ListActivity](../runtime/src/list_activity.blood) installs a default list or finds `android.R.id.list` in a custom layout. The [Android list contract](https://developer.android.com/reference/android/app/ListActivity) connects the empty view, adapter and `onListItemClick` callback.
 - [Adapters](../runtime/src/adapters.blood) bind cells, listen for data changes and obtain guest item IDs. Materialization is bounded at 2,048 cells. The [grid fixture](../examples/grids/) checks a 64-bit ID, rebinding, image counts and collection of old cells.
 - [Bitmap handling](../runtime/src/bitmaps.blood) reads dimensions and retains original compressed bytes for platform decoding. [SwpieView](storage.md#selected-pictures) exercises JPEG, PNG and WebP files from an explicit grant.
 
 [ListActivity](../runtime/src/list_activity.blood) uses the system list and empty IDs. A [CursorAdapter](../runtime/src/cursor_adapter.blood) maps the SQLite result to views and returns the original 64-bit row ID. A requery uses the saved bindings and notifies the adapter. Single and multiple choice lists expose checked state through the same tree as checkboxes. Form errors appear on the corresponding field in both hosts.
+
+[AutoCompleteTextView](../runtime/src/autocomplete.blood) filters array entries at word starts with ASCII case folding. Up to six suggestions appear in the guest view tree. Selection replaces the text, notifies text watchers and dismisses the list. Back closes an open list first. MoneyBalance reuses a saved expense title through this path. Its date display uses the UTC `yyyy-MM-dd` subset of `SimpleDateFormat`.
 
 [Expandable lists](../runtime/src/expandable.blood) call the APK's group and child view factories. The [group fixture](../examples/grids/Groups.java) checks expansion, selection with a 64-bit child ID and collapse. [GridLayout](../runtime/src/grid_layout.blood) places single-cell children and rejects spans.
 

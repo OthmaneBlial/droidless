@@ -51,6 +51,7 @@ fn change_text(apk: Apk, mut vm: Vm, h: u64, text: str, append: bool = false) ne
         if hooked { let _ = call(apk, mut vm,"",CHANGED,[h,current,start,count,after])? }
         for cb in listeners { let _ = call(apk, mut vm,"","afterTextChanged(Landroid/text/Editable;)V",[cb,current])? }
     }
+    if vm.views[i].kind == "AutoCompleteTextView" { suggestions(apk,mut vm,h)? }
 }
 
 fn sequence_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
