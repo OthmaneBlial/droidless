@@ -10,4 +10,5 @@ Package {
             frameworks: ["AppKit", "QuartzCore"]
         }
     } }
+    deps: [Dep { name: "regex", source: .Blood }, Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] }]
 }

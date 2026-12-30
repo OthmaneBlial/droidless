@@ -1,0 +1,162 @@
+namespace droidless
+
+const DB: str = "Landroid/database/sqlite/SQLiteDatabase;"
+const DB_HELPER: str = "Landroid/database/sqlite/SQLiteOpenHelper;"
+const DB_STMT: str = "Landroid/database/sqlite/SQLiteStatement;"
+const DB_CURSOR: str = "Landroid/database/Cursor;"
+const CONTENT_VALUES: str = "Landroid/content/ContentValues;"
+
+fn Vm.sql_value(vm: Vm, v: u64) -> bsqlite.OwnedVal fails { Error } {
+    if v == 0 { return .Null }
+    let item = vm.get(v)?
+    match item.ty {
+        "Ljava/lang/String;" => .Text(std.bytes.of_str(item.text))
+        "Ljava/lang/Integer;" | "Ljava/lang/Boolean;" | "Ljava/lang/Short;" | "Ljava/lang/Byte;" => .Int(item.bits.to_i32().to_i64())
+        "Ljava/lang/Long;" => .Int(item.bits.to_i64())
+        "Ljava/lang/Double;" => .Real(std.f64.from_bits(item.bits))
+        "Ljava/lang/Float;" => .Real(std.f32.from_bits(item.bits.to_u32()).to_f64())
+        "[B" => {
+            let bytes = Vec.with_capacity<u8>(item.items.len())
+            for value in item.items { bytes.push(value.to_u8()) }
+            .Blob(move bytes)
+        }
+        _ => fail problem("unsupported SQL value ${item.ty}")
+    }
+}
+
+fn Vm.sql_args(vm: Vm, list: u64) -> Vec<bsqlite.OwnedVal> fails { Error } {
+    let params: Vec<bsqlite.OwnedVal> = []
+    if list != 0 {
+        if vm.get(list)?.items.len() > 1024 { fail problem("SQL parameter limit") }
+        for item in vm.get(list)?.items { params.push(vm.sql_value(item)?) }
+    }
+    params
+}
+
+fn sql_long(v: bsqlite.OwnedVal) -> i64 fails { Error } {
+    match v {
+        .Int(n) => n
+        .Real(f) => f.to_i64()
+        .Text(bytes) => std.num.parse_i64(utf8(bytes)?) ?? fail sql_fault("not an integer")
+        .Null => 0
+        _ => fail sql_fault("unsupported integer conversion")
+    }
+}
+
+fn Vm.persist_db(vm: Vm, h: u64) needs { Platform } fails { Error } {
+    if vm.root == 0 || vm.get(h)?.text.is_empty() { return }
+    let path = vm.text(h)?
+    if !write_data(vm.root, path, vm.get(h)?.bytes) { fail sql_fault("database write failed for $path") }
+}
+
+fn run_sql(mut vm: Vm, h: u64, sql: str, params: [bsqlite.OwnedVal], query: bool) -> SqlResult needs { Platform } fails { Error } {
+    let i = vm.id(h)?
+    if vm.heap[i].ty != DB || vm.field(h, "closed")? != 0 { fail sql_fault("closed or invalid database") }
+    if vm.trace_framework { vm.trace.push("sql: $sql\n") }
+    let clock = vm.epoch + vm.now
+    let result = database_sql(mut vm.heap[i].bytes, sql, params, query, clock)?
+    if !query && vm.field(h, "transaction")? == 0 { vm.persist_db(h)? }
+    result
+}
+
+fn db_version(mut vm: Vm, h: u64) -> u64 needs { Platform } fails { Error } {
+    if vm.get(h)?.bytes.is_empty() { return 0 }
+    let result = run_sql(mut vm, h, "PRAGMA user_version", [], true)?
+    if result.rows.len() != 1 || result.rows[0].len() != 1 { fail sql_fault("missing database version") }
+    sql_long(result.rows[0][0])?.to_u32().to_u64()
+}
+
+fn transaction_begin(mut vm: Vm, db: u64) fails { Error } {
+    if vm.field(db, "transaction")? != 0 { fail problem("nested SQLite transactions unsupported") }
+    let tx = vm.alloc(DB)?
+    let i = vm.id(tx)?
+    vm.heap[i].bytes = vm.get(db)?.bytes.clone()
+    vm.set(db, "transaction", tx)?
+    vm.set(db, "success", 0)?
+}
+
+fn transaction_end(mut vm: Vm, db: u64) needs { Platform } fails { Error } {
+    let tx = vm.field(db, "transaction")?
+    if tx == 0 { fail thrown("IllegalStateException", "not in a transaction") }
+    vm.set(db, "transaction", 0)?
+    if vm.field(db, "success")? != 0 {
+        try {
+            vm.persist_db(db)?
+            return
+        } catch { e => {
+            let i = vm.id(db)?
+            vm.heap[i].bytes = vm.get(tx)?.bytes.clone()
+            fail e
+        } }
+    }
+    let i = vm.id(db)?
+    vm.heap[i].bytes = vm.get(tx)?.bytes.clone()
+}
+
+fn initialize_database(apk: Apk, mut vm: Vm, helper: u64, db: u64, requested: u64) needs { Platform } fails { Error } {
+    let _ = call(apk, mut vm, "", "onConfigure(Landroid/database/sqlite/SQLiteDatabase;)V", [helper, db])?
+    let old = db_version(mut vm, db)?
+    if old != requested {
+        transaction_begin(mut vm, db)?
+        try {
+            if old == 0 {
+                let _ = call(apk, mut vm, "", "onCreate(Landroid/database/sqlite/SQLiteDatabase;)V", [helper, db])?
+            } else {
+                let method = if old < requested { "onUpgrade" } else { "onDowngrade" }
+                let _ = call(apk, mut vm, "", "$method(Landroid/database/sqlite/SQLiteDatabase;II)V", [helper, db, old, requested])?
+            }
+            let _ = run_sql(mut vm, db, "PRAGMA user_version=$requested", [], false)?
+        } catch { e => {
+            transaction_end(mut vm, db)?
+            fail e
+        } }
+        vm.set(db, "success", 1)?
+        transaction_end(mut vm, db)?
+    }
+    let _ = call(apk, mut vm, "", "onOpen(Landroid/database/sqlite/SQLiteDatabase;)V", [helper, db])?
+}
+
+fn database_helper(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args, 0)?
+    match sig {
+        "<init>(Landroid/content/Context;Ljava/lang/String;Landroid/database/sqlite/SQLiteDatabase$$CursorFactory;I)V" => {
+            let version = reg(args, 4)?
+            if version.to_i32() < 1 { fail thrown("IllegalArgumentException", "invalid database version") }
+            if args[3] != 0 { fail problem("custom SQLite cursor factory unsupported") }
+            let name = vm.text(args[2])?
+            if args[2] != 0 && !private_name(name) { fail sql_fault("invalid database filename") }
+            vm.set_text(h, move name)?
+            vm.set(h, "version", version)?
+        }
+        "getWritableDatabase()Landroid/database/sqlite/SQLiteDatabase;" | "getReadableDatabase()Landroid/database/sqlite/SQLiteDatabase;" => {
+            let cached = vm.field(h, "database")?
+            if cached != 0 && vm.field(cached, "closed")? == 0 { return .Some(single(cached)) }
+            if vm.field(h, "opening")? != 0 { fail thrown("IllegalStateException", "recursive database open") }
+            let name = vm.text(h)?
+            let version = vm.field(h, "version")?
+            let db = vm.alloc(DB)?
+            if !name.is_empty() {
+                let path = "databases/$name"
+                if read_data(vm.root, path, FILE_LIMIT)? is .Some(image) {
+                    let i = vm.id(db)?
+                    vm.heap[i].bytes = move image
+                }
+                vm.set_text(db, move path)?
+            }
+            vm.set(h, "opening", 1)?
+            let result = try initialize_database(apk, mut vm, h, db, version)
+            vm.set(h, "opening", 0)?
+            if result is .Err(err) { fail err }
+            vm.set(h, "database", db)?
+            return .Some(single(db))
+        }
+        "onConfigure(Landroid/database/sqlite/SQLiteDatabase;)V" | "onOpen(Landroid/database/sqlite/SQLiteDatabase;)V" => {}
+        "close()V" => {
+            let db = vm.field(h, "database")?
+            if db != 0 { vm.set(db, "closed", 1)? }
+            vm.set(h, "database", 0)?
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}

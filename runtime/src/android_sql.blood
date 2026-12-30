@@ -1,0 +1,159 @@
+namespace droidless
+
+fn statement_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args, 0)?
+    let db = vm.field(h, "db")?
+    let i = vm.id(h)?
+    if sig == "close()V" {
+        vm.set(h, "db", 0)?
+        vm.heap[i].items.clear()
+        return .Some(ResultWord {})
+    }
+    if db == 0 { fail thrown("IllegalStateException", "statement closed") }
+    if sig.starts_with("bind") {
+        let slot = reg(args, 1)?
+        if slot == 0 || slot > 1024 { fail sql_fault("invalid binding index") }
+        let value = match sig {
+            "bindString(ILjava/lang/String;)V" | "bindBlob(I[B)V" => reference(reg(args, 2)?)?
+            "bindLong(IJ)V" => boxed(mut vm, "Ljava/lang/Long;", pair(args, 2)?)?
+            "bindDouble(ID)V" => boxed(mut vm, "Ljava/lang/Double;", pair(args, 2)?)?
+            "bindNull(I)V" => 0u64
+            _ => return .None
+        }
+        while vm.heap[i].items.len() < slot { vm.heap[i].items.push(0) }
+        vm.heap[i].items[slot-1] = value
+        return .Some(ResultWord {})
+    }
+    if sig == "clearBindings()V" {
+        for j in 0..vm.heap[i].items.len() { vm.heap[i].items[j] = 0 }
+        return .Some(ResultWord {})
+    }
+    let sql = vm.text(h)?
+    let params = vm.sql_args(h)?
+    match sig {
+        "executeInsert()J" | "executeUpdateDelete()I" | "execute()V" => {
+            let r = run_sql(mut vm, db, sql, params, false)?
+            if sig == "executeInsert()J" { return .Some(wide(if r.changed == 0 { std.u64.MAX } else { r.inserted.to_u64() })) }
+            if sig == "executeUpdateDelete()I" { return .Some(integer(r.changed.to_i32())) }
+            .Some(ResultWord {})
+        }
+        "simpleQueryForLong()J" | "simpleQueryForString()Ljava/lang/String;" => {
+            let r = run_sql(mut vm, db, sql, params, true)?
+            if r.rows.is_empty() || r.rows[0].is_empty() {
+                fail Error { exception: "Landroid/database/sqlite/SQLiteDoneException;", message: "no rows" }
+            }
+            if sig == "simpleQueryForLong()J" { return .Some(wide(sql_long(r.rows[0][0])?.to_u64())) }
+            let v = vm.cursor_value(r.rows[0][0])?
+            if v == 0 { return .Some(single(0)) }
+            let text = vm.text(v)?
+            vm_reply(mut vm, move text)?
+        }
+        _ => .None
+    }
+}
+
+fn values_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args, 0)?
+    let i = vm.id(h)?
+    match sig {
+        "<init>()V" | "<init>(I)V" => {}
+        "size()I" => return .Some(single(vm.heap[i].fields.len()))
+        "clear()V" => vm.heap[i].fields = Map.new<str, u64>()
+        "put(Ljava/lang/String;Ljava/lang/String;)V" | "put(Ljava/lang/String;Ljava/lang/Integer;)V" |
+        "put(Ljava/lang/String;Ljava/lang/Long;)V" | "put(Ljava/lang/String;Ljava/lang/Double;)V" |
+        "put(Ljava/lang/String;Ljava/lang/Float;)V" | "put(Ljava/lang/String;Ljava/lang/Boolean;)V" |
+        "put(Ljava/lang/String;[B)V" | "putNull(Ljava/lang/String;)V" => {
+            let name = vm.get(reg(args, 1)?)?.text.clone()
+            if name.is_empty() || name.len() > 255 || vm.heap[i].fields.len() >= 512 { fail sql_fault("invalid ContentValues") }
+            vm.set(h, name, reg(args, 2) ?? 0)?
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+fn sql_ident(name: str) -> str {
+    let escaped = name.replace("\"", "\"\"")
+    "\"$escaped\""
+}
+
+fn write_values(mut vm: Vm, sig: str, args: [u64]) -> ResultWord needs { Platform } fails { Error } {
+    let insert = sig.starts_with("insert")
+    let table = sql_ident(vm.get(reg(args, 1)?)?.text)
+    let values = vm.get(reg(args, if insert { 3 } else { 2 })?)?
+    if values.ty != CONTENT_VALUES || values.fields.len() == 0 { fail sql_fault("expected nonempty ContentValues") }
+    let conflict = reg(args, if insert { 4 } else { 5 }) ?? 0
+    let clause = match conflict {
+        0 => "", 1 => " OR ROLLBACK", 2 => " OR ABORT", 3 => " OR FAIL", 4 => " OR IGNORE", 5 => " OR REPLACE"
+        _ => fail sql_fault("invalid conflict algorithm")
+    }
+    let params: Vec<bsqlite.OwnedVal> = []
+    let columns = ""
+    let slots = ""
+    for key in values.fields.keys_view() {
+        if !params.is_empty() {
+            columns.push(",")
+            slots.push(",")
+        }
+        columns.push(sql_ident(key))
+        if !insert { columns.push("=?") }
+        slots.push("?")
+        params.push(vm.sql_value(values.fields.get(key) ?? 0)?)
+    }
+    let query = if insert { "INSERT$clause INTO $table ($columns) VALUES ($slots)" } else { "UPDATE$clause $table SET $columns" }
+    if !insert {
+        let selection = vm.text(reg(args, 3)?)?
+        if !selection.is_empty() { query.push(" WHERE $selection") }
+        for item in vm.sql_args(reg(args, 4)?)? { params.push(item.clone()) }
+    }
+    let r = run_sql(mut vm, args[0], query, params, false)?
+    if insert { wide(if r.changed == 0 { std.u64.MAX } else { r.inserted.to_u64() }) } else { integer(r.changed.to_i32()) }
+}
+
+fn database_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    let c = reg(args, 2) ?? 0
+    match sig {
+        "isOpen()Z" => return .Some(truth(vm.field(h, "closed")? == 0))
+        "close()V" => vm.set(h, "closed", 1)?
+        "getVersion()I" => return .Some(single(db_version(mut vm, h)?))
+        "beginTransaction()V" | "beginTransactionNonExclusive()V" => transaction_begin(mut vm, h)?
+        "endTransaction()V" => transaction_end(mut vm, h)?
+        "inTransaction()Z" => return .Some(truth(vm.field(h, "transaction")? != 0))
+        "setTransactionSuccessful()V" => {
+            if vm.field(h, "transaction")? == 0 || vm.field(h, "success")? != 0 { fail thrown("IllegalStateException", "invalid transaction state") }
+            vm.set(h, "success", 1)?
+        }
+        "execSQL(Ljava/lang/String;)V" | "execSQL(Ljava/lang/String;[Ljava/lang/Object;)V" |
+        "rawQuery(Ljava/lang/String;[Ljava/lang/String;)Landroid/database/Cursor;" => {
+            let sql = vm.get(b)?.text.clone()
+            let params = vm.sql_args(c)?
+            let query = sig.starts_with("rawQuery")
+            let table = run_sql(mut vm, h, sql, params, query)?
+            if query { return .Some(single(vm.sql_cursor(table)?)) }
+        }
+        "compileStatement(Ljava/lang/String;)Landroid/database/sqlite/SQLiteStatement;" => {
+            let sql = vm.get(b)?.text.clone()
+            let statement = vm.alloc(DB_STMT)?
+            vm.set_text(statement, move sql)?
+            vm.set(statement, "db", h)?
+            return .Some(single(statement))
+        }
+        "update(Ljava/lang/String;Landroid/content/ContentValues;Ljava/lang/String;[Ljava/lang/String;)I" |
+        "updateWithOnConflict(Ljava/lang/String;Landroid/content/ContentValues;Ljava/lang/String;[Ljava/lang/String;I)I" |
+        "insert(Ljava/lang/String;Ljava/lang/String;Landroid/content/ContentValues;)J" |
+        "insertWithOnConflict(Ljava/lang/String;Ljava/lang/String;Landroid/content/ContentValues;I)J" |
+        "insertOrThrow(Ljava/lang/String;Ljava/lang/String;Landroid/content/ContentValues;)J" => return .Some(write_values(mut vm, sig, args)?)
+        "delete(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;)I" => {
+            let table = sql_ident(vm.get(b)?.text)
+            let sql = "DELETE FROM $table"
+            let selection = vm.text(c)?
+            if !selection.is_empty() { sql.push(" WHERE $selection") }
+            let params = vm.sql_args(reg(args, 3)?)?
+            return .Some(integer(run_sql(mut vm, h, sql, params, false)?.changed.to_i32()))
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}

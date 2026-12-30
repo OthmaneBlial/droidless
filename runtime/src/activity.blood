@@ -53,6 +53,13 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
         "<init>()V" | "onRestart()V" | "onContentChanged()V" | "onActivityResult(IILandroid/content/Intent;)V" => {}
         "onCreate(Landroid/os/Bundle;)V" | "onStart()V" | "onResume()V" | "onPause()V" |
         "onStop()V" | "onDestroy()V" => observers(apk, mut vm, sig, h, b)?
+        "getWindow()Landroid/view/Window;" => return .Some(single(vm.window(h)?))
+        "getComponentName()Landroid/content/ComponentName;" => {
+            let intent = vm.field(h, "intent")?
+            return .Some(single(vm.field(intent, "component")?))
+        }
+        "getLastNonConfigurationInstance()Ljava/lang/Object;" => return .Some(single(0))
+        "getLayoutInflater()Landroid/view/LayoutInflater;" => return .Some(single(vm.inflater(h)?))
         "getFragmentManager()Landroid/app/FragmentManager;" => {
             let m = vm.child(h, "fragments", MANAGER)?
             vm.set(m, "host", h)?
@@ -77,7 +84,7 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
         "setTitle(Ljava/lang/CharSequence;)V" => vm.set(h, "title", b)?
         "getTitle()Ljava/lang/CharSequence;" => return .Some(single(vm.field(h, "title")?))
         "getApplication()Landroid/app/Application;" => return .Some(single(vm.application))
-        "getWindowManager()Landroid/view/WindowManager;" => return .Some(single(vm.alloc("Landroid/view/WindowManager;")?))
+        "getWindowManager()Landroid/view/WindowManager;" => return .Some(single(service_object(mut vm, h, "window")?))
         "finish()V" | "onBackPressed()V" => finish_activity(apk, mut vm, h)?
         "isFinishing()Z" => return .Some(single(vm.field(h, "finishing")?))
         _ => return .None
@@ -86,6 +93,14 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
 }
 
 fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    if owner == DB_HELPER { return database_helper(apk, mut vm, sig, args)? }
+    if owner == DB { return database_api(mut vm, sig, args)? }
+    if owner == DB_STMT { return statement_api(mut vm, sig, args)? }
+    if owner == CONTENT_VALUES { return values_api(mut vm, sig, args)? }
+    if owner == DB_CURSOR { return cursor_api(mut vm, sig, args)? }
+    if owner == WINDOW { return window_api(apk, mut vm, sig, args)? }
+    if owner == INFLATER { return inflater_api(apk, mut vm, sig, args)? }
+    if app_service(apk, mut vm, owner, sig, args)? is .Some(v) { return .Some(v) }
     if owner == "Landroid/app/Application;" {
         if application_call(mut vm, sig, args)? is .Some(v) { return .Some(v) }
     }
@@ -118,6 +133,11 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     if apk.is_a(owner, "Landroid/content/Context;") {
         if file_context(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }
         match sig {
+            "getSystemService(Ljava/lang/String;)Ljava/lang/Object;" => {
+                let name = vm.text(reg(args, 1)?)?
+                return .Some(single(service_object(mut vm, args[0], name)?))
+            }
+            "getClassLoader()Ljava/lang/ClassLoader;" => return .Some(single(shared_object(mut vm, "Ljava/lang/ClassLoader;")?))
             "getSharedPreferences(Ljava/lang/String;I)Landroid/content/SharedPreferences;" => {
                 let name = vm.text(reg(args, 1)?)?
                 return .Some(single(preferences(mut vm, name, reg(args, 2)?)?))

@@ -1,0 +1,59 @@
+namespace droidless
+
+fn format_text(apk: Apk, mut vm: Vm, format: str, values: u64) -> str needs { Platform } fails { Error } {
+    let output = ""
+    let i = 0u64
+    let pos = 0u64
+    while i < format.len() {
+        let start = i
+        while i < format.len() && format.byte(i) != 37 { i += 1 }
+        output.push(format[start..i])
+        if i == format.len() { break }
+        i += 1
+        if i == format.len() { fail problem("unterminated format") }
+        if format.byte(i) == 37 || format.byte(i) == 110 {
+            output.push(if format.byte(i) == 37 { "%" } else { "\n" })
+            i += 1
+            continue
+        }
+        let digits = i
+        while i < format.len() && format.byte(i) >= 48 && format.byte(i) <= 57 { i += 1 }
+        let index = pos
+        if i > digits && i < format.len() && format.byte(i) == 36 {
+            let number = std.num.parse_u64(format[digits..i]) ?? 0
+            if number == 0 { fail problem("invalid format argument") }
+            index = number-1
+            i += 1
+        } else {
+            pos += 1
+            i = digits
+        }
+        let pad = i
+        while i < format.len() && format.byte(i) >= 48 && format.byte(i) <= 57 { i += 1 }
+        let width = if i == pad { 0u64 } else { std.num.parse_u64(format[pad..i]) ?? MIB }
+        if width > 4096 || i >= format.len() { fail problem("invalid format width") }
+        let v = vm.get(values)?.items.get(index) ?? fail problem("missing format argument")
+        let code = format.byte(i)
+        i += 1
+        let text = match code {
+            115 | 83 | 100 => object_text(apk, mut vm, v)?
+            120 | 88 => {
+                let obj = vm.get(v)?
+                let bits = obj.bits
+                let digits = 1u64
+                while digits < 16 && (bits >> (digits*4)) != 0 { digits += 1 }
+                hex(bits, digits)
+            }
+            98 => if v == 0 || vm.get(v)?.ty == "Ljava/lang/Boolean;" && vm.get(v)?.bits == 0 { "false" } else { "true" }
+            _ => fail problem("unsupported format conversion at byte $start")
+        }
+        if code == 83 || code == 88 { text = std.text.ascii_upper_str(text) }
+        let n = units(text)
+        if n < width {
+            for _ in n..width { output.push(if format.byte(pad) == 48 { "0" } else { " " }) }
+        }
+        if output.len() + text.len() > MIB { fail problem("format output limit") }
+        output.push(text)
+    }
+    output
+}

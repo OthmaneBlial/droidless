@@ -1,0 +1,129 @@
+namespace droidless
+
+const INFLATER: str = "Landroid/view/LayoutInflater;"
+const WINDOW: str = "Landroid/view/Window;"
+const CONNECTIVITY: str = "Landroid/net/ConnectivityManager;"
+
+fn Vm.inflater(mut vm: Vm, context: u64) -> u64 fails { Error } {
+    let inflater = vm.child(context, "inflater", INFLATER)?
+    vm.set(inflater, "context", context)?
+    inflater
+}
+
+fn service_object(mut vm: Vm, ctx: u64, name: str) -> u64 fails { Error } {
+    let ty = match name {
+        "layout_inflater" => return vm.inflater(ctx)?
+        "window" => "Landroid/view/WindowManager;"
+        "connectivity" => CONNECTIVITY
+        "input_method" => "Landroid/view/inputmethod/InputMethodManager;"
+        "accessibility" => "Landroid/view/accessibility/AccessibilityManager;"
+        _ => return 0
+    }
+    shared_object(mut vm, ty)?
+}
+
+fn app_service(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args, 0) ?? 0
+    let b = reg(args, 1) ?? 0
+    if owner == "Landroid/net/NetworkRequest$$Builder;" {
+        match sig {
+            "<init>()V" => return .Some(ResultWord {})
+            "addCapability(I)Landroid/net/NetworkRequest$$Builder;" => {
+                if b > 15 { fail thrown("IllegalArgumentException", "unknown network capability") }
+                let i = vm.id(h)?
+                vm.heap[i].bits |= 1u64 << b
+                return .Some(single(h))
+            }
+            "build()Landroid/net/NetworkRequest;" => {
+                let caps = vm.get(h)?.bits
+                return .Some(single(boxed(mut vm, "Landroid/net/NetworkRequest;", caps)?))
+            }
+            _ => {}
+        }
+    }
+    let callback = "Landroid/net/ConnectivityManager$$NetworkCallback;"
+    if owner == callback && sig == "<init>()V" { return .Some(ResultWord {}) }
+    if owner == CONNECTIVITY {
+        // The guest network is always offline and independent of host connections.
+        if sig == "getActiveNetworkInfo()Landroid/net/NetworkInfo;" { return .Some(single(0)) }
+        let i = vm.id(h)?
+        if sig == "registerNetworkCallback(Landroid/net/NetworkRequest;Landroid/net/ConnectivityManager$$NetworkCallback;)V" {
+            let listener = reg(args, 2)?
+            if vm.get(b)?.ty != "Landroid/net/NetworkRequest;" || !apk.is_a(vm.get(listener)?.ty, callback) {
+                fail thrown("IllegalArgumentException", "invalid network request or callback")
+            }
+            if vm.heap[i].items.len() >= 128 { fail problem("network callback limit") }
+            vm.heap[i].items.push(listener)
+            return .Some(ResultWord {})
+        }
+        if sig == "unregisterNetworkCallback(Landroid/net/ConnectivityManager$$NetworkCallback;)V" {
+            let old = vm.heap[i].items.len()
+            let n = old
+            while n != 0 {
+                n -= 1
+                if vm.heap[i].items[n] == b { let _ = vm.heap[i].items.remove(n) ?? 0 }
+            }
+            if old == vm.heap[i].items.len() { fail thrown("IllegalArgumentException", "unregistered callback") }
+            return .Some(ResultWord {})
+        }
+    }
+    if owner == "Landroid/view/accessibility/AccessibilityManager;" && (sig == "isEnabled()Z" || sig == "isTouchExplorationEnabled()Z") {
+        return .Some(truth(false))
+    }
+    if owner == "Landroid/view/inputmethod/InputMethodManager;" &&
+        (sig == "showSoftInput(Landroid/view/View;I)Z" || sig == "hideSoftInputFromWindow(Landroid/os/IBinder;I)Z") {
+        return .Some(truth(false))
+    }
+    if owner == "Landroid/view/animation/AccelerateInterpolator;" || owner == "Landroid/view/animation/DecelerateInterpolator;" {
+        if sig == "<init>(F)V" || sig == "<init>()V" {
+            vm.set(h, "factor", if args.len() == 2 { b } else { 0x3f800000 })?
+            return .Some(ResultWord {})
+        }
+        if sig == "getInterpolation(F)F" {
+            let factor = std.f32.from_bits(vm.field(h, "factor")?.to_u32()).to_f64()
+            let x = std.f32.from_bits(b.to_u32()).to_f64()
+            let y = if owner.contains("Decelerate") { 1.0 - (1.0-x).pow(factor*2.0) } else { x.pow(factor*2.0) }
+            return .Some(float32(y.to_f32()))
+        }
+    }
+    .None
+}
+
+fn inflater_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    match sig {
+        "from(Landroid/content/Context;)Landroid/view/LayoutInflater;" => {
+            let label = vm.intern("layout_inflater")?
+            let obj = call(apk, mut vm, "", "getSystemService(Ljava/lang/String;)Ljava/lang/Object;", [h, label])?
+            return .Some(obj)
+        }
+        "cloneInContext(Landroid/content/Context;)Landroid/view/LayoutInflater;" => {
+            let next = vm.alloc(INFLATER)?
+            vm.set(next, "context", b)?
+            let saved = vm.field(h, "factory")?
+            vm.set(next, "factory", saved)?
+            return .Some(single(next))
+        }
+        "getFactory()Landroid/view/LayoutInflater$$Factory;" | "getFactory2()Landroid/view/LayoutInflater$$Factory2;" =>
+            return .Some(single(vm.field(h, "factory")?))
+        "setFactory2(Landroid/view/LayoutInflater$$Factory2;)V" | "setFactory(Landroid/view/LayoutInflater$$Factory;)V" => {
+            if vm.field(h, "set")? != 0 { fail thrown("IllegalStateException", "factory already set") }
+            vm.set(h, "factory", b)?
+            vm.set(h, "set", 1)?
+        }
+        "getContext()Landroid/content/Context;" => return .Some(single(vm.field(h, "context")?))
+        "inflate(ILandroid/view/ViewGroup;)Landroid/view/View;" | "inflate(ILandroid/view/ViewGroup;Z)Landroid/view/View;" => {
+            let parent = reg(args, 2)?
+            let ctx = vm.field(h, "context")?
+            let root = inflate(apk, mut vm, ctx, b, 0)?
+            if parent != 0 && (args.len() < 4 || args[3] != 0) {
+                vm.attach(parent, root, -1)?
+                return .Some(single(parent))
+            }
+            return .Some(single(root))
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}

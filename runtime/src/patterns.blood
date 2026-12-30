@@ -1,0 +1,104 @@
+namespace droidless
+
+const PATTERN: str = "Ljava/util/regex/Pattern;"
+const MATCHER: str = "Ljava/util/regex/Matcher;"
+
+fn compile_expression(source: str) -> regex.PcreMatcher fails { Error } {
+    if source.len() > 8192 { fail problem("regular expression limit") }
+    regex.compile_pcre(source) ?? fail Error { exception: "Ljava/util/regex/PatternSyntaxException;", message: "unsupported or invalid pattern $source" }
+}
+
+fn next_char(text: str, pos: u64) -> u64 {
+    let n = pos + 1
+    while n < text.len() && text.byte(n) & 192 == 128 { n += 1 }
+    n
+}
+
+fn next_match(pattern: regex.PcreMatcher, text: str, at: u64) -> Option<regex.Span> fails { Error } {
+    if at > text.len() { return .None }
+    let found = pattern.try_find_at(text, at) ?? fail problem("regular expression match budget exceeded")
+    if found is .Some(m) {
+        if m.lo > m.hi || m.hi > text.len() || (m.lo < text.len() && text.byte(m.lo) & 192 == 128) ||
+            (m.hi < text.len() && text.byte(m.hi) & 192 == 128) { fail problem("unsupported partial UTF-8 regex match") }
+    }
+    found
+}
+
+fn replace_all(text: str, expr: str, replacement: str) -> str fails { Error } {
+    if replacement.contains("$$") || replacement.contains("\\") { fail problem("unsupported regex replacement template") }
+    let pattern = compile_expression(expr)?
+    let output = ""
+    let pos = 0u64
+    let at = 0u64
+    for _ in 0..65536 {
+        let .Some(m) = next_match(pattern, text, at)? else {
+            if output.len() + text.len()-pos > MIB { fail problem("replacement output limit") }
+            output.push(text[pos..text.len()])
+            return output
+        }
+        if output.len() + m.lo-pos + replacement.len() > MIB { fail problem("replacement output limit") }
+        output.push(text[pos..m.lo])
+        output.push(replacement)
+        pos = m.hi
+        at = if m.lo == m.hi { next_char(text, pos) } else { pos }
+    }
+    fail problem("too many regex replacements")
+}
+
+fn pattern_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args, 0)?
+    if owner == PATTERN && sig == "compile(Ljava/lang/String;)Ljava/util/regex/Pattern;" {
+        let source = vm.get(h)?.text.clone()
+        let compiled = compile_expression(source)?
+        let handle = vm.alloc(PATTERN)?
+        vm.patterns.insert(handle, move compiled)
+        vm.set_text(handle, move source)?
+        return .Some(single(handle))
+    }
+    if owner == PATTERN && sig == "matcher(Ljava/lang/CharSequence;)Ljava/util/regex/Matcher;" {
+        let text = vm.get(reg(args, 1)?)?.text.clone()
+        let m = vm.alloc(MATCHER)?
+        vm.set(m, "pattern", h)?
+        vm.set_text(m, move text)?
+        return .Some(single(m))
+    }
+    if owner == MATCHER && (sig == "find()Z" || sig == "matches()Z") {
+        let p = vm.field(h, "pattern")?
+        let i = vm.id(h)?
+        let pattern = vm.patterns.get_view(p) ?? fail problem("uninitialized Pattern")
+        let start = if sig == "find()Z" { vm.heap[i].bits } else { 0u64 }
+        let found = next_match(pattern, vm.heap[i].text, start)?
+        if found is .Some(m) {
+            if sig == "matches()Z" && (m.lo != 0 || m.hi != vm.heap[i].text.len()) { return .Some(truth(false)) }
+            let at = if m.lo == m.hi { next_char(vm.heap[i].text, m.hi) } else { m.hi }
+            vm.heap[i].bits = at
+            vm.set(h, "start", m.lo)?
+            vm.set(h, "end", m.hi)?
+            vm.set(h, "found", 1)?
+            return .Some(truth(true))
+        }
+        vm.set(h, "found", 0)?
+        return .Some(truth(false))
+    }
+    if owner == MATCHER && (sig == "group()Ljava/lang/String;" || sig == "start()I" || sig == "end()I") {
+        if vm.field(h, "found")? == 0 { fail thrown("IllegalStateException", "no regex match") }
+        let start = vm.field(h, "start")?
+        let end = vm.field(h, "end")?
+        let text = vm.get(h)?.text
+        if sig == "start()I" { return .Some(single(units(text[0..start]))) }
+        if sig == "end()I" { return .Some(single(units(text[0..end]))) }
+        let part = text[start..end].clone()
+        return vm_reply(mut vm, move part)?
+    }
+    .None
+}
+
+test "bounded regex lookup, empty match progress and suffix lookahead" {
+    let pattern = compile_expression("[0-9]+")?
+    let .Some(match1) = next_match(pattern, "a123b", 0)? else { fail problem("expected a number") }
+    assert match1.lo == 1 && match1.hi == 4
+    assert replace_all("12a3b", "[0-9]+(?=a)", "")? == "a3b"
+    assert replace_all("é", "^|$$", "*")? == "*é*"
+    let invalid = try compile_expression("[")
+    assert invalid is .Err(_)
+}

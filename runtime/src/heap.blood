@@ -24,6 +24,7 @@ struct Frame {
 }
 
 struct Vm {
+    patterns: Map<u64, regex.PcreMatcher> = Map.new<u64, regex.PcreMatcher>()
     root: u32 = 0
     files: Map<str, Vec<u8>> = Map.new<str, Vec<u8>>()
     directories: Set<str> = Set.new<str>()
@@ -174,6 +175,7 @@ fn Vm.collect(mut vm: Vm) {
     while i != 0 {
         i -= 1
         if !marked[i] {
+            if vm.heap[i].ty == PATTERN { let _ = vm.patterns.remove(vm.heap[i].handle) }
             vm.slots[vm.heap[i].handle - REF - 1] = NONE
             let _ = vm.heap.swap_remove(i) ?? break
             if i < vm.heap.len() { vm.slots[vm.heap[i].handle - REF - 1] = i }

@@ -33,6 +33,11 @@ fn text_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<R
     let a = reg(args, 0) ?? 0
     let b = reg(args, 1) ?? 0
     let c = reg(args, 2) ?? 0
+    if sig == "format(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;" {
+        let format = vm.get(a)?.text.clone()
+        let result = format_text(apk, mut vm, format, b)?
+        return vm_reply(mut vm, move result)?
+    }
     if sig == "<init>()V" || sig == "<init>(I)V" { return .Some(ResultWord {}) }
     if sig == "<init>(Ljava/lang/String;)V" || sig == "<init>(Ljava/lang/CharSequence;)V" {
         let text = vm.text(b)?
@@ -96,6 +101,7 @@ fn text_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<R
         "contains(Ljava/lang/CharSequence;)Z" => return .Some(truth(text.contains(vm.get(b)?.text)))
         "startsWith(Ljava/lang/String;)Z" => return .Some(truth(text.starts_with(vm.get(b)?.text)))
         "endsWith(Ljava/lang/String;)Z" => return .Some(truth(text.ends_with(vm.get(b)?.text)))
+        "replaceAll(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" => replace_all(text, vm.get(b)?.text, vm.get(c)?.text)?
         "replace(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Ljava/lang/String;" => text.replace(vm.get(b)?.text, vm.get(c)?.text)
         "charAt(I)C" => {
             let chars = std.utf16.utf8_to_utf16(text)

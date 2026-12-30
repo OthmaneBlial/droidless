@@ -1,0 +1,98 @@
+namespace droidless
+
+fn Vm.cursor_value(mut vm: Vm, v: bsqlite.OwnedVal) -> u64 fails { Error } {
+    match v {
+        .Null => 0
+        .Int(n) => boxed(mut vm, "Ljava/lang/Long;", n.to_u64())?
+        .Real(f) => boxed(mut vm, "Ljava/lang/Double;", f.to_bits())?
+        .Text(bytes) => vm.string(utf8(bytes)?)?
+        .Blob(bytes) => {
+            if bytes.len() > 1000000 { fail problem("cursor blob limit") }
+            let h = vm.array("[B", bytes.len().to_i32())?
+            let i = vm.id(h)?
+            for n in 0..bytes.len() { vm.heap[i].items[n] = integer(bytes[n].to_i8().to_i32()).bits }
+            h
+        }
+    }
+}
+
+fn Vm.sql_cursor(mut vm: Vm, table: SqlResult) -> u64 fails { Error } {
+    let h = vm.alloc(DB_CURSOR)?
+    let i = vm.id(h)?
+    let width = table.columns.len()
+    if width == 0 || width*table.rows.len() > 100000 { fail problem("cursor size or column limit") }
+    vm.heap[i].bits = NONE
+    vm.set(h, "width", width)?
+    vm.set(h, "count", table.rows.len())?
+    for j in 0..width {
+        let name = std.text.ascii_lower_str(table.columns[j])
+        let column = vm.intern(table.columns[j])?
+        if !vm.heap[i].fields.contains("key:$name") { vm.set(h, "key:$name", j+1)? }
+        vm.set(h, "col:$j", column)?
+    }
+    for row in table.rows {
+        if row.len() != width { fail problem("invalid cursor row width") }
+        for item in row {
+            let value = vm.cursor_value(item)?
+            vm.heap[i].items.push(value)
+        }
+    }
+    h
+}
+
+fn cursor_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    let i = vm.id(h)?
+    let closed = vm.field(h, "closed")? != 0
+    if sig == "isClosed()Z" { return .Some(truth(closed)) }
+    if sig == "close()V" {
+        vm.set(h, "closed", 1)?
+        vm.heap[i].items.clear()
+        return .Some(ResultWord {})
+    }
+    if closed { fail thrown("IllegalStateException", "cursor closed") }
+    let count = vm.field(h, "count")?
+    let width = vm.field(h, "width")?
+    let pos = vm.heap[i].bits
+    match sig {
+        "getCount()I" => return .Some(single(count))
+        "getPosition()I" => return .Some(single(pos))
+        "getColumnCount()I" => return .Some(single(width))
+        "getColumnName(I)Ljava/lang/String;" => return .Some(single(vm.field(h, "col:$b")?))
+        "moveToFirst()Z" | "moveToNext()Z" | "moveToLast()Z" | "moveToPosition(I)Z" => {
+            let target = match sig {
+                "moveToFirst()Z" => 0u64
+                "moveToNext()Z" => if pos == NONE { 0u64 } else { pos+1 }
+                "moveToLast()Z" => if count == 0 { NONE } else { count-1 }
+                _ => if b.to_i32() < 0 { NONE } else { b }
+            }
+            vm.heap[i].bits = if target == NONE { NONE } else { std.num.min(target, count) }
+            return .Some(truth(target < count))
+        }
+        "isAfterLast()Z" => return .Some(truth(count == 0 || pos == count))
+        "isBeforeFirst()Z" => return .Some(truth(count == 0 || pos == NONE))
+        "getColumnIndex(Ljava/lang/String;)I" | "getColumnIndexOrThrow(Ljava/lang/String;)I" => {
+            let parts = std.text.ascii_lower_str(vm.get(b)?.text).split(".")
+            let key = parts[parts.len()-1]
+            let index = vm.field(h, "key:$key")?
+            if index == 0 && sig.contains("OrThrow") { fail thrown("IllegalArgumentException", "no column $key") }
+            return .Some(integer(index.to_i32()-1))
+        }
+        _ => {}
+    }
+    if pos >= count || b >= width || pos*width+b >= vm.heap[i].items.len() { fail thrown("IndexOutOfBoundsException", "cursor position $pos column $b") }
+    let value = vm.heap[i].items[pos*width+b]
+    if sig == "isNull(I)Z" { return .Some(truth(value == 0)) }
+    if sig == "getString(I)Ljava/lang/String;" {
+        if value == 0 { return .Some(single(0)) }
+        let text = vm.text(value)?
+        return vm_reply(mut vm, move text)?
+    }
+    if sig == "getBlob(I)[B" { return .Some(single(value)) }
+    if sig == "getLong(I)J" || sig == "getInt(I)I" || sig == "getShort(I)S" {
+        let n = sql_long(vm.sql_value(value)?)?
+        return .Some(if sig == "getLong(I)J" { wide(n.to_u64()) } else { integer(n.to_i32()) })
+    }
+    .None
+}

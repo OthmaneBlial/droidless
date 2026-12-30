@@ -325,3 +325,37 @@ test "private files, bounded channels and virtual process identity run in the gu
         } }
     }
 }
+
+test "Android statements preserve parameter types, rollback and cursor lifetime" {
+    provide { std.sys.Host, Platform } {
+        let vm = Vm {}
+        let db = vm.alloc(DB)?
+        try {
+            let _ = run_sql(mut vm, db, "CREATE TABLE t(id INTEGER PRIMARY KEY, title TEXT)", [], false)?
+            let _ = run_sql(mut vm, db, "PRAGMA user_version=9", [], false)?
+            assert db_version(mut vm, db)? == 9
+            let sql = vm.intern("INSERT INTO t(title) VALUES (?)")?
+            let .Some(s) = database_api(mut vm, "compileStatement(Ljava/lang/String;)Landroid/database/sqlite/SQLiteStatement;", [db, sql])?
+                else { fail problem("missing statement") }
+            let title = vm.intern("Résumé")?
+            let _ = statement_api(mut vm, "bindString(ILjava/lang/String;)V", [s.bits, 1, title])?
+            let .Some(inserted) = statement_api(mut vm, "executeInsert()J", [s.bits])? else { fail problem("missing insert") }
+            assert inserted.bits == 1
+            transaction_begin(mut vm, db)?
+            let _ = run_sql(mut vm, db, "DELETE FROM t", [], false)?
+            transaction_end(mut vm, db)?
+            let result = run_sql(mut vm, db, "SELECT id, title FROM t", [], true)?
+            let h = vm.sql_cursor(result)?
+            let .Some(row) = cursor_api(mut vm, "moveToNext()Z", [h])? else { fail problem("missing row") }
+            assert row.bits == 1
+            let .Some(data) = cursor_api(mut vm, "getString(I)Ljava/lang/String;", [h, 1])? else { fail problem("missing text") }
+            assert vm.text(data.bits)? == "Résumé"
+            let _ = cursor_api(mut vm, "close()V", [h])?
+            let closed = try cursor_api(mut vm, "moveToNext()Z", [h])
+            assert closed is .Err(_)
+        } catch { e => {
+            std.sys.Stdio.eprintln(e.message)
+            fail e
+        } }
+    }
+}
