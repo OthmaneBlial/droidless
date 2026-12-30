@@ -34,7 +34,15 @@ fn drawable_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWor
     let i = vm.id(h)?
     match sig {
         "<init>()V" | "onBoundsChange(Landroid/graphics/Rect;)V" | "jumpToCurrentState()V" => {}
-        "<init>(I)V" | "setColor(I)V" => vm.heap[i].bits = b
+        "<init>(I)V" | "setColor(I)V" => {
+            vm.heap[i].bits = b
+            if apk.is_a(vm.heap[i].ty,"Landroid/graphics/drawable/GradientDrawable;") { vm.set(h,"solid",b)? }
+        }
+        "setCornerRadius(F)V" => {
+            if !valid_point(fp(b)) { fail problem("invalid corner radius") }
+            vm.set(h,"radius", if fp(b) > 0.0 { b } else { 0 })?
+        }
+        "getCornerRadius()F" => return .Some(single(vm.field(h,"radius")?))
         "setShape(I)V" => vm.set(h, "shape", b)?
         "getColor()I" => return .Some(single(vm.heap[i].bits))
         "<init>([Landroid/graphics/drawable/Drawable;)V" => {

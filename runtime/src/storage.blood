@@ -34,7 +34,11 @@ fn private_name(name: str) -> bool {
 }
 
 fn pref_path(name: str) -> str fails { Error } {
-    if !private_name(name) { fail problem("invalid preference name") }
+    if name.is_empty() || name.len() > 120 || name == "." || name == ".." { fail problem("invalid preference name") }
+    // Preference names are hex-encoded, including spaces and non-ASCII text.
+    for ch in name.chars() {
+        if ch < 32 || ch == 47 || ch == 92 || ch == 127 { fail problem("invalid preference name") }
+    }
     let path = "shared_prefs/"
     for i in 0..name.len() { path.push(hex(name.byte(i).to_u64(), 2)) }
     path.push(".json")

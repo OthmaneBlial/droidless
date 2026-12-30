@@ -21,7 +21,22 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
     id action = steps[i];
     NSString *click = action[@"click"];
     NSNumber *input = action[@"focus"];
-    if (action[@"menu"]) {
+    if (action[@"choose"]) {
+        NSInteger index = [action[@"choose"][0] integerValue], value = [action[@"choose"][1] integerValue];
+        NSControl *control = nil;
+        for (NSView *v in surface.subviews) {
+            if (v.hidden || !([v isKindOfClass:NSPopUpButton.class] || [v isKindOfClass:NSSlider.class])) continue;
+            if (index-- == 0) { control = (id)v; break; }
+        }
+        verify(control.enabled, @"Missing choice %@", action);
+        if ([control isKindOfClass:NSPopUpButton.class]) {
+            verify([(NSPopUpButton *)control selectItemWithTag:value], @"Invalid item %@", action);
+        } else {
+            control.integerValue = value;
+            verify(control.integerValue == value, @"Invalid progress %@", action);
+        }
+        verify([control sendAction:control.action to:control.target], @"No callback for %@", action);
+    } else if (action[@"menu"]) {
         NSMenu *options = [NSApp.mainMenu itemWithTitle:@"Options"].submenu;
         [options.delegate menuNeedsUpdate:options];
         NSMenuItem *item = [options itemWithTitle:action[@"menu"]];
@@ -123,7 +138,10 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
         NSMutableArray *labels = [NSMutableArray array];
         for (NSView *v in surface.subviews) {
             if (v.hidden) continue;
-            if ([v isKindOfClass:NSTextField.class]) [labels addObject:((NSTextField *)v).stringValue];
+            if ([v isKindOfClass:NSTextField.class] &&
+                (!action[@"font"] || ((NSTextField *)v).font.pointSize == [action[@"font"] doubleValue])) {
+                [labels addObject:((NSTextField *)v).stringValue];
+            }
         }
         NSUInteger matches = [[NSCountedSet setWithArray:labels] countForObject:action[@"expect"]];
         verify(action[@"count"] ? matches == [action[@"count"] unsignedIntegerValue] : matches > 0, @"Expected %@ in %@ (%@)", action, labels, window.title);

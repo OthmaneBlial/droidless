@@ -27,7 +27,7 @@ fn desired(vm: Vm, h: u64, depth: u64) -> Rect fails { Error } {
         let size = units(v.text).to_f64()
         w = std.num.max(48.0, size * font * 0.58 + 18.0)
         height = match v.kind {
-            "Button" | "EditText" | "CheckBox" | "RadioButton" | "Switch" => std.num.max(40.0, font + 20.0)
+            "NumberPicker" | "SeekBar" | "Button" | "EditText" | "CheckBox" | "RadioButton" | "Switch" => std.num.max(40.0, font + 20.0)
             "ImageView" | "ImageButton" => 80.0
             "TextView" | "CheckedTextView" => font + 16.0
             _ => 0.0
@@ -157,22 +157,28 @@ fn relative_positions(vm: Vm, children: [u64], mut boxes: Vec<Rect>) fails { Err
     let pending = Set.new<u64>()
     for i in 0..children.len() {
         let h = children[i]
-        if vm.field(h,"layout_above")? != 0 || vm.field(h,"layout_below")? != 0 { pending.insert(i) }
+        for key in ["layout_above","layout_below","layout_alignLeft","layout_alignStart","layout_alignBaseline"] {
+            if vm.field(h,key)? != 0 { pending.insert(i); break }
+        }
     }
     for _ in 0..128 {
         if pending.is_empty() { return }
         let left = pending.clone()
         for i in left.items_view() {
             let h = children[i]
-            let above = vm.field(h,"layout_above")?
-            let target = if above != 0 { above } else { vm.field(h,"layout_below")? }
-            if ids.lookup(target) is .Some(n) {
-                if pending.contains(n) { continue }
-                let y = if above != 0 { boxes[n].y - boxes[i].height - vm.view(h)?.margins[3] }
-                    else { boxes[n].y + boxes[n].height + vm.view(h)?.margins[1] }
-                boxes[i].y = y
-            }
-            let _ = pending.remove(i)
+            let waiting = for key in ["layout_above","layout_below","layout_alignLeft","layout_alignStart","layout_alignBaseline"] {
+                let target = vm.field(h,key)?
+                if target == 0 { continue }
+                let .Some(n) = ids.lookup(target) else { continue }
+                if pending.contains(n) { break true }
+                match key {
+                    "layout_above" => boxes[i].y = boxes[n].y - boxes[i].height - vm.view(h)?.margins[3]
+                    "layout_below" => boxes[i].y = boxes[n].y + boxes[n].height + vm.view(h)?.margins[1]
+                    "layout_alignBaseline" => boxes[i].y = boxes[n].y + vm.view(children[n])?.text_size - vm.view(h)?.text_size
+                    _ => boxes[i].x = boxes[n].x + vm.view(h)?.margins[0]
+                }
+            } else { false }
+            if !waiting { let _ = pending.remove(i) }
         }
         if left.len() == pending.len() { break }
     }
@@ -194,6 +200,8 @@ fn node_json(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64, inherited: u6
         "TextView" | "CheckedTextView" => 2
         "EditText" => 3
         "ImageView" => 4
+        "SeekBar" => 5
+        "NumberPicker" => 6
         _ => 0
     }
     let cell = vm.field(h, "cell")?
@@ -202,7 +210,8 @@ fn node_json(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64, inherited: u6
     let fallback = if (control == 1 || control == 3) && !v.has_background { 0xff20212au64 } else { inherited }
     let default_color = ink(v.background,fallback)
     let foreground = if v.text_color == 0 { default_color } else { v.text_color }
-    out.push("{\"foreground\":$foreground,\"handle\":$h,\"live\":$live,\"control\":$control,\"target\":$target,\"view\":${std.json.encode(v)},\"rect\":${std.json.encode(rect)},\"children\":[")
+    let options = if control >= 5 { "\"choice\":${std.json.encode(choice(vm,h)?)}, " } else { "" }
+    out.push("{${options}\"foreground\":$foreground,\"handle\":$h,\"live\":$live,\"control\":$control,\"target\":$target,\"view\":${std.json.encode(v)},\"rect\":${std.json.encode(rect)},\"children\":[")
     let rects = placement(vm, h, rect)?
     let children = vm.get(h)?.items
     for i in 0..children.len() {

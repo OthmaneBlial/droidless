@@ -530,6 +530,94 @@
         "Lcom/chessclock/android/ChessClock;->P2Click()V",
         "Lcom/chessclock/android/ChessClock;->PauseToggle()V"
       ]
+    },
+    {
+      "package": "org.kaziprst.android.ndfilter",
+      "title": "ND Filter",
+      "version": "1.2",
+      "license": "Apache-2.0",
+      "source": "https://github.com/nciric/NDFilter",
+      "sha256": "a331ef57284c901382d3b8c31b0cdb6059009c49ad5a1f7200b835956040ef1d",
+      "origin": "third-party",
+      "artifact_url": "https://f-droid.org/archive/org.kaziprst.android.ndfilter_3.apk",
+      "file": "NDFilter.apk",
+      "status": "interactive-subset",
+      "notes": "Select 1/500 s then ND 0.6 (4). Both NumberPicker listeners update the shutter speed. The host presents each wheel as a drop-down.",
+      "actions": [
+        {
+          "expect": "1/4000s"
+        },
+        {
+          "choose": [
+            0,
+            12
+          ]
+        },
+        {
+          "expect": "1/250s"
+        },
+        {
+          "choose": [
+            1,
+            1
+          ]
+        },
+        {
+          "expect": "1/125s"
+        }
+      ],
+      "callbacks": [
+        "Lorg/kaziprst/android/ndfilter/ShutterSpeedActivity$1;->onValueChange(Landroid/widget/NumberPicker;II)V",
+        "Lorg/kaziprst/android/ndfilter/ShutterSpeedActivity$2;->onValueChange(Landroid/widget/NumberPicker;II)V",
+        "Lorg/kaziprst/android/ndfilter/ShutterSpeedCalculator;->calculateShutterSpeed(Landroid/content/Context;II)Ljava/lang/String;"
+      ]
+    },
+    {
+      "package": "com.page.bizzle",
+      "title": "Page",
+      "version": "1.2",
+      "license": "GPL-3.0-only",
+      "source": "https://github.com/8izzle/page",
+      "sha256": "918a8e017d7fd0eb9cc42dccf583643c5040476c039481c786d2d4a8fd3b7f5c",
+      "origin": "third-party",
+      "artifact_url": "https://f-droid.org/repo/com.page.bizzle_2.apk",
+      "file": "Bizzle.apk",
+      "status": "interactive-subset",
+      "notes": "Type a note and save a new font size through the app menu. Sharing and device clipboard integration are outside this test.",
+      "actions": [
+        {
+          "focus": 0
+        },
+        {
+          "type": "First draft"
+        },
+        {
+          "expect": "First draft",
+          "font": 16
+        },
+        {
+          "menu": "Font size"
+        },
+        {
+          "choose": [
+            0,
+            28
+          ]
+        },
+        {
+          "click": "Save"
+        },
+        {
+          "expect": "First draft",
+          "font": 28
+        }
+      ],
+      "callbacks": [
+        "Lcom/page/bizzle/MainActivity$1;->onTextChanged(Ljava/lang/CharSequence;III)V",
+        "Lcom/page/bizzle/MainActivity;->onOptionsItemSelected(Landroid/view/MenuItem;)Z",
+        "Lcom/page/bizzle/MainActivity$2;->onProgressChanged(Landroid/widget/SeekBar;IZ)V",
+        "Lcom/page/bizzle/MainActivity$4;->onClick(Landroid/view/View;)V"
+      ]
     }
   ]
 }

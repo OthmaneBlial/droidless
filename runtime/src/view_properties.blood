@@ -196,6 +196,7 @@ fn view_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
                 let solid: Option<u64> = if bg == 0 { .Some(0u64) }
                     else if apk.is_a(vm.get(bg)?.ty,COLOR_DRAWABLE) { .Some(vm.get(bg)?.bits) }
                     else { vm.get(bg)?.fields.lookup("solid") }
+                vm.views[i].radius = if bg == 0 { 0.0f64 } else { fp(vm.field(bg,"radius")?).to_f64() }
                 vm.views[i].has_background = solid.is_some()
                 vm.views[i].background = solid ?? 0
                 if vm.views[i].kind == "Button" {

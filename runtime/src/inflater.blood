@@ -62,6 +62,14 @@ fn inflate_element(apk: Apk, mut vm: Vm, inflater: u64, parent: u64, tree: [Elem
         let id = vm.view_id(h)?
         apply_xml(apk, mut vm.views[id], e)?
     }
+    if vm.view(h)?.kind == "SeekBar" {
+        for key in ["min","max","progress"] {
+            let raw = apk.resources.resolved([],e.attr(key),true)?.value
+            if raw.kind == 0 { continue }
+            let setter = match key { "min" => "setMin(I)V", "max" => "setMax(I)V", _ => "setProgress(I)V" }
+            let _ = choice_api(apk,mut vm,setter,[h,raw.data])?
+        }
+    }
     if e.attr("paddingStart").kind != 0 || e.attr("paddingEnd").kind != 0 { vm.set(h,"relativePadding",1)? }
     for key in ["maxLines","minLines","singleLine"] {
         let attr = e.attr(key)
@@ -121,7 +129,7 @@ fn inflate_element(apk: Apk, mut vm: Vm, inflater: u64, parent: u64, tree: [Elem
             if centered || e.attr("layout_centerVertical").data != 0 { vm.views[i].layout_gravity |= 16 }
             if e.attr("layout_alignParentRight").data != 0 || e.attr("layout_alignParentEnd").data != 0 { vm.views[i].layout_gravity |= 5 }
             if e.attr("layout_alignParentBottom").data != 0 { vm.views[i].layout_gravity |= 80 }
-            for key in ["layout_above","layout_below"] {
+            for key in ["layout_above","layout_below","layout_alignLeft","layout_alignStart","layout_alignBaseline"] {
                 let rule = e.attr(key)
                 if rule.kind == 1 { vm.set(h,key,rule.data)? }
             }

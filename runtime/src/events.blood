@@ -26,6 +26,7 @@ fn event(apk: Apk, mut vm: Vm, action: str, id: u64, text: str) needs { Platform
             prepare_menu(apk,mut vm)?
             choose_menu(apk,mut vm,0,text)?
         }
+        "choose" | "--choose-at" => choose_control(apk,mut vm,id,text,action == "choose")?
         "--click" => click_text(apk, mut vm, text)?
         "click" => {
             if !vm.reachable()?.contains(id) || !perform_click(apk, mut vm, id)? { fail problem("inactive View") }

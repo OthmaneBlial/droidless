@@ -103,8 +103,16 @@ def replay_public(name):
         print("BLOCKED", name, app["blocker"], flush=True)
         return
     cmd.append("--trace-bytecode")
+    focus = 0
     for step, action in enumerate(app["actions"], 1):
-        if "tap" in action:
+        if "choose" in action:
+            cmd.extend(["--choose-at", *map(str, action["choose"])])
+        elif "focus" in action:
+            focus = action["focus"]
+            cmd.extend(["--focus-at", str(focus)])
+        elif "type" in action:
+            cmd.extend(["--input-at", str(focus), action["type"]])
+        elif "tap" in action:
             cmd.extend(["--tap", *map(str, action["tap"])])
         elif "swipe" in action:
             x, y, end_x, end_y = action["swipe"]
@@ -130,7 +138,8 @@ def replay_public(name):
                 if color != action["background"]:
                     raise ValueError(f"step {step} expected {action}, saw {color}")
             else:
-                labels = [v["text"] for v in views(tree)]
+                labels = [v["text"] for v in views(tree) if v["kind"] in ("TextView", "EditText", "Button", "CheckedTextView")
+                          and ("font" not in action or v["text_size"] == action["font"])]
                 if labels.count(action["expect"]) != action.get("count", 1):
                     raise ValueError(f"step {step} expected {action}, saw {labels[:16]}")
             print("PASS", name, step, action, flush=True)

@@ -11,6 +11,8 @@ These results are for the Blood runtime. Each pass requires the interaction and 
 | [Holo Counter 1.0](https://github.com/omegavesko/HoloCounter) | Increment twice → decrement → reset from menu | Pass | Pass | Pass | Settings untested |
 | [Bad Pixel Detector 0.2](https://github.com/SibDev/BadPixels) | Swipe left twice, right once → red, green, red | Pass | Pass | Pass | Single pointer only |
 | [Simple Chess Clock 2.12.0](https://github.com/simenheg/simple-chess-clock) | Switch sides → pause → both clocks hold at 9:59 | Pass | Pass | Pass | No system ringtone or vibration |
+| [ND Filter 1.2](https://github.com/nciric/NDFilter) | Change shutter speed and filter → 1/250 s then 1/125 s | Pass | Pass | Pass | Drop-downs for Android number wheels |
+| [Page 1.2](https://github.com/8izzle/page) | Type a draft → Font size → 28 → Save | Pass | Pass | Pass | Sharing and clipboard untested |
 
 The [Counter sample](../examples/counter/) and [other fixtures](../fixtures/generated/) are maintained here and counted separately. A pass refers to the path in that row. This is a compatibility experiment. Only use trusted APKs and isolated test data.
 

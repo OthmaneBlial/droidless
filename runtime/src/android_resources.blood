@@ -80,6 +80,9 @@ fn resource_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWor
         _ => {}
     }
     if !sig.starts_with("get") || !sig.contains("(I") { return .None }
+    if sig == "getStringArray(I)[Ljava/lang/String;" || sig == "getTextArray(I)[Ljava/lang/CharSequence;" {
+        return .Some(single(string_array(apk,mut vm,b)?))
+    }
     if sig == "getInteger(I)I" && b >= 0x010e0000 && b <= 0x010e0002 {
         // Android's short, medium and long animation times.
         let times: [u64;3] = [200,400,500]

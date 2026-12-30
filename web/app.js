@@ -66,12 +66,15 @@ function draw(node, active, parent = main, inherited = 0, alpha = 1) {
   const {handle, control, rect, view: v} = node;
   if (v.visible) return;
   const target = node.target || inherited;
-  const tag = ['div', 'button', 'output', 'input', 'img'][control];
+  const tag = ['div', 'button', 'output', 'input', 'img', 'input', 'select'][control];
   let el = controls.get(handle);
   if (!el) {
     el = document.createElement(tag);
     el.dataset.id = String(v.id);
-    if (tag === 'input') {
+    if (control === 5 || control === 6) {
+      if (control === 5) el.type = 'range';
+      el.onchange = () => send('choose', handle, el.value);
+    } else if (tag === 'input') {
       el.onfocus = () => send('focus', handle);
       el.oninput = () => send('input', handle, el.value);
     }
@@ -85,6 +88,7 @@ function draw(node, active, parent = main, inherited = 0, alpha = 1) {
   el.style.height = rect.height + 'px';
   el.style.opacity = alpha * v.alpha;
   el.style.color = color(node.foreground);
+  el.style.borderRadius = v.radius ? v.radius + 'px' : '';
   el.style.backgroundColor = v.has_background || v.background ? color(v.background) : '';
   el.style.fontSize = Math.min(256, Math.max(1, v.text_size)) + 'px';
   el.style.textAlign = (v.gravity & 7) === 5 ? 'right' : (v.gravity & 7) === 1 ? 'center' : '';
@@ -94,7 +98,19 @@ function draw(node, active, parent = main, inherited = 0, alpha = 1) {
   const description = v.content_description || v.hint;
   if (description) el.setAttribute('aria-label', description);
   else el.removeAttribute('aria-label');
-  if (tag === 'input') {
+  if (node.choice) {
+    const {min, max, current, labels} = node.choice;
+    el.disabled = !v.enabled;
+    el.setAttribute('aria-label', description || v.kind);
+    if (control === 5) {
+      el.min = min;
+      el.max = max;
+    } else if (el.options.length !== labels.length || labels.some((label, i) =>
+      el.options[i].textContent !== label || el.options[i].value !== String(min + i))) {
+      el.replaceChildren(...labels.map((label, i) => new Option(label, String(min + i))));
+    }
+    if (!el.matches(':active')) el.value = current;
+  } else if (tag === 'input') {
     el.placeholder = v.hint;
     el.readOnly = !v.editable;
     el.disabled = !v.enabled;
@@ -240,7 +256,7 @@ for (const [type, action] of [['pointerdown', 0], ['pointerup', 1], ['pointermov
     if (!screen.classList.contains('touch') || !event.isPrimary) return;
     if (event.target === shade) return;
     if (action === 0) {
-      if (event.button !== 0 || event.target.matches('input, textarea')) return;
+      if (event.button !== 0 || event.target.matches('input, textarea, select')) return;
       pointer = event.pointerId;
       screen.setPointerCapture(pointer);
     }
@@ -297,7 +313,7 @@ document.onkeydown = event => {
   }
   if (event.key === 'Escape') { event.preventDefault(); return $('back').click(); }
   if (!$('picker').hidden) return;
-  if (event.target.matches('input, textarea, summary') || event.target.closest('button:not(#screen button)')) return;
+  if (event.target.matches('input, textarea, select, summary') || event.target.closest('button:not(#screen button)')) return;
   const label = ({Enter: '=', '*': 'x'})[event.key] || event.key;
   const button = [...(dialog.hidden ? main : dialog).querySelectorAll('button:enabled')].find(el => el.textContent === label);
   if (button) { event.preventDefault(); button.click(); }

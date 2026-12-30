@@ -24,6 +24,7 @@ struct View {
     text_color: u64 = 0
     background: u64 = 0
     has_background: bool = false
+    radius: f64 = 0.0
     alpha: f64 = 1.0
     gravity: u64 = 0
     layout_gravity: u64 = 0

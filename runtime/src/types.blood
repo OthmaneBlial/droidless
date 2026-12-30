@@ -167,6 +167,7 @@ fn platform_parent(ty: str) -> str {
         | "Landroid/widget/Switch;"
         | "Landroid/widget/ToggleButton;" => "Landroid/widget/CompoundButton;"
         "Landroid/app/AlertDialog;" => "Landroid/app/Dialog;"
+        "Landroid/widget/NumberPicker;" => "Landroid/widget/LinearLayout;"
         "Landroid/widget/SeekBar;" => "Landroid/widget/ProgressBar;"
         "Ljava/lang/Object;" | "" => ""
         _ => "Ljava/lang/Object;"

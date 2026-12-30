@@ -25,6 +25,7 @@ static void drawNode(Surface *s, NSDictionary *node, size_t parentTarget, double
         .gravity = [v[@"gravity"] unsignedIntValue],
         .key_listener = [v[@"key_listener"] unsignedLongLongValue] != 0,
         .image_scale = [v[@"image_scale"] intValue],
+        .choice = node[@"choice"], .radius = [v[@"radius"] floatValue],
         .x = [r[@"x"] floatValue], .y = [r[@"y"] floatValue],
         .width = [r[@"width"] floatValue], .height = [r[@"height"] floatValue],
         .text_size = [v[@"text_size"] floatValue], .alpha = alpha * [v[@"alpha"] floatValue],
@@ -106,6 +107,7 @@ static int receive(void *context, uint32_t kind, size_t handle, const char *text
         case 2: op = "input"; break;
         case 5: op = "--back"; break;
         case 10: op = "focus"; break;
+        case 13: op = "choose"; break;
         case 11: op = "close"; break;
         case 12: op = "outside"; break;
         case 6:

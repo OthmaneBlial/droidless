@@ -143,7 +143,9 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; overflow: auto;
 #shade { background: rgb(20 18 32 / .42) }
 #dialog { background: white; margin: auto; border-radius: 12px; box-shadow: 0 15px 40px rgb(22 16 32 / .25) }
 #screen :where(.surface) > * { position: absolute; overflow: hidden; display: flex; align-items: center; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; line-height: 1.15 }
-#screen button, #screen input, #screen [role=button] { pointer-events: auto; font-family: inherit }
+#screen input[type=range], #screen select { margin: 0; border: 0; accent-color: #356fc6; cursor: pointer }
+#screen select { display: block; padding: 0 8px; border: 1px solid #98a1ad; border-radius: 6px; background: white; font: inherit }
+#screen button, #screen input, #screen select, #screen [role=button] { pointer-events: auto; font-family: inherit }
 #screen [role=button] { cursor: pointer }
 #screen button { justify-content: center; padding: 0 3px; border: 2px solid #f7f8fa; background: #e1e6ef; border-radius: 9px; font-weight: 500; color: inherit }
 #screen input, #screen output { padding: 2px 9px; background: transparent; border: 0 }

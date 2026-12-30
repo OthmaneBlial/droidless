@@ -216,9 +216,10 @@ async function corpus(browser) {
     const point = (x, y) => [box.x + x * box.width / 390, box.y + y * box.height / 620];
     for (const step of app.actions) {
       if ('expect' in step) {
-        await page.waitForFunction(({expect, count = 1}) =>
-          Array.from(document.querySelectorAll('#screen output, #screen input, #screen textarea, #screen button'))
-            .filter(el => (el.value || el.textContent) === expect).length === count, step);
+        await page.waitForFunction(({expect, count = 1, font}) =>
+          Array.from(document.querySelectorAll('#screen output, #screen input:not([type=range]), #screen textarea, #screen button'))
+            .filter(el => (el.value || el.textContent) === expect &&
+              (!font || parseFloat(getComputedStyle(el).fontSize) === font)).length === count, step);
       } else if (step.icons) {
         const icons = await screen.locator('button').evaluateAll(async buttons => {
           const sources = buttons.map(b => b.style.backgroundImage).filter(Boolean);
@@ -235,6 +236,18 @@ async function corpus(browser) {
         const rgb = 'rgb(' + [16,8,0].map(n => color >> n & 255).join(', ') + ')';
         await page.waitForFunction(expected =>
           getComputedStyle(document.querySelector('#main-window > :first-child')).backgroundColor === expected, rgb);
+      } else if (step.choose) {
+        const [index, value] = step.choose;
+        const el = screen.locator('select, input[type=range]').nth(index);
+        if (await el.getAttribute('type') === 'range') {
+          await el.focus();
+          const delta = value - Number(await el.inputValue());
+          for (let i = 0; i < Math.abs(delta); ++i) await el.press(delta > 0 ? 'ArrowRight' : 'ArrowLeft');
+        } else await el.selectOption(String(value));
+      } else if ('focus' in step) {
+        await screen.locator('input:not([type=range]), textarea').nth(step.focus).click();
+      } else if (step.type) {
+        await page.keyboard.type(step.type);
       } else if (step.tap) {
         await page.mouse.click(...point(...step.tap));
       } else if (step.swipe) {

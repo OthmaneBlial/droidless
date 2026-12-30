@@ -1,0 +1,149 @@
+namespace droidless
+
+const NUMBER_PICKER: str = "Landroid/widget/NumberPicker;"
+const SEEK_BAR: str = "Landroid/widget/SeekBar;"
+
+fn string_array(apk: Apk, mut vm: Vm, id: u64) -> u64 fails { Error } {
+    let .Some(entry) = apk.resources.entries.get_view(id) else { fail resource_fault(id) }
+    if !entry.name.starts_with("array/") || entry.bag.len() > 16384 { fail resource_fault(id) }
+    let h = vm.array("[Ljava/lang/String;",entry.bag.len().to_i32())?
+    let idx = vm.id(h)?
+    for i in 0..entry.bag.len() {
+        let .Some(v) = entry.bag.get_view(0x02000000+i) else { fail format_error("unordered resource array") }
+        let value = apk.resources.resolved([],v,true)?.value
+        if value.kind != 3 { fail problem("unsupported string-array entry $i") }
+        let text = vm.intern(value.text)?
+        vm.heap[idx].items[i] = text
+    }
+    h
+}
+
+@derive(std.Json)
+struct Choice {
+    min: u64 = 0
+    max: u64 = 0
+    current: u64 = 0
+    labels: Vec<str> = []
+}
+
+fn choice(vm: Vm, h: u64) -> Choice fails { Error } {
+    let seek = vm.view(h)?.kind == "SeekBar"
+    let low = vm.field(h,"min")?
+    let high = vm.default_field(h,"max", if seek { 100 } else { 0 })?
+    let current = vm.field(h,"value")?
+    if high < low || high > 0x7fffffff || current > high || current < low { fail problem("invalid control interval") }
+    let data = Choice { min: low, max: high, current }
+    if !seek {
+        let labels = vm.field(h,"displayed")?
+        if high-low > 4095 { fail problem("picker option limit") }
+        if labels != 0 && vm.get(labels)?.items.len() != high-low+1 { fail problem("picker values do not match range") }
+        let total = 0u64
+        for n in low..(high+1) {
+            let text = if labels == 0 { "$n" } else { vm.text(vm.get(labels)?.items[n-low])? }
+            total += text.len()
+            if total > MIB { fail problem("picker label limit") }
+            data.labels.push(move text)
+        }
+    }
+    data
+}
+
+fn control_value(apk: Apk, mut vm: Vm, h: u64, value: u64, user: bool) needs { Platform } fails { Error } {
+    let seek = vm.view(h)?.kind == "SeekBar"
+    let low = vm.field(h,"min")?
+    let high = vm.default_field(h,"max", if seek { 100 } else { 0 })?
+    if low > high || high > 0x7fffffff { fail problem("invalid picker limits") }
+    if user && (value < low || value > high) { fail problem("choice out of bounds") }
+    let next = if value.to_i32() < 0 { low } else { std.num.clamp(value,low,high) }
+    let previous = vm.field(h,"value")?
+    let cb = vm.field(h,"change")?
+    if user && seek && cb != 0 { let _ = call(apk,mut vm,"","onStartTrackingTouch(Landroid/widget/SeekBar;)V",[cb,h])? }
+    vm.set(h,"value",next)?
+    if cb != 0 && previous != next {
+        if seek {
+            let _ = call(apk,mut vm,"","onProgressChanged(Landroid/widget/SeekBar;IZ)V",[cb,h,next,truth(user).bits])?
+        } else if user {
+            let _ = call(apk,mut vm,"","onValueChange(Landroid/widget/NumberPicker;II)V",[cb,h,previous,next])?
+        }
+    }
+    if user && seek && cb != 0 { let _ = call(apk,mut vm,"","onStopTrackingTouch(Landroid/widget/SeekBar;)V",[cb,h])? }
+}
+
+fn choice_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    let seek = vm.view(h)?.kind == "SeekBar"
+    match sig {
+        "setOnSeekBarChangeListener(Landroid/widget/SeekBar$$OnSeekBarChangeListener;)V" |
+        "setOnValueChangedListener(Landroid/widget/NumberPicker$$OnValueChangeListener;)V" => vm.set(h,"change",b)?
+        "setDisplayedValues([Ljava/lang/String;)V" => {
+            if b != 0 && vm.get(b)?.ty != "[Ljava/lang/String;" { fail problem("expected picker labels") }
+            vm.set(h,"displayed",b)?
+        }
+        "getDisplayedValues()[Ljava/lang/String;" => return .Some(single(vm.field(h,"displayed")?))
+        "getProgress()I" | "getValue()I" => return .Some(single(vm.field(h,"value")?))
+        "getMax()I" | "getMaxValue()I" => return .Some(single(vm.default_field(h,"max", if seek { 100 } else { 0 })?))
+        "getMin()I" | "getMinValue()I" => return .Some(single(vm.field(h,"min")?))
+        "setMin(I)V" | "setMinValue(I)V" | "setMax(I)V" | "setMaxValue(I)V" => {
+            if b > 0x7fffffff { fail thrown("IllegalArgumentException","negative picker bound") }
+            let min = sig.starts_with("setMin")
+            vm.set(h,if min { "min" } else { "max" },b)?
+            if min && b > vm.default_field(h,"max",if seek { 100 } else { 0 })? { vm.set(h,"max",b)? }
+            if !min && b < vm.field(h,"min")? { vm.set(h,"min",b)? }
+            let old = vm.field(h,"value")?
+            control_value(apk,mut vm,h,old,false)?
+        }
+        "setProgress(I)V" | "setValue(I)V" => control_value(apk,mut vm,h,b,false)?
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+fn choose_control(apk: Apk, mut vm: Vm, index: u64, value: str, by_id: bool) needs { Platform } fails { Error } {
+    let pos = 0u64
+    for h in vm.reachable()? {
+        let kind = vm.view(h)?.kind
+        if kind != "SeekBar" && kind != "NumberPicker" { continue }
+        if (if by_id { h } else { pos }) == index {
+            if !vm.view(h)?.enabled { fail problem("control disabled") }
+            let n = std.num.parse_u64(value) ?? fail problem("expected control value")
+            control_value(apk,mut vm,h,n,true)?
+            return
+        }
+        pos += 1
+    }
+    fail problem("no visible control at $index")
+}
+
+test "range controls clamp programmatic values, reject forged picks and bound their labels" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm {}
+        let activity = vm.alloc("Landroid/app/Activity;")?
+        let item = vm.alloc(NUMBER_PICKER)?
+        let _ = add_view(apk,mut vm,item,activity)?
+        let _ = call(apk,mut vm,"","setMinValue(I)V",[item,2])?
+        let _ = call(apk,mut vm,"","setMaxValue(I)V",[item,5])?
+        let _ = call(apk,mut vm,"","setValue(I)V",[item,7])?
+        assert choice(vm,item)?.labels[0] == "2"
+        assert choice(vm,item)?.current == 5
+        assert (try control_value(apk,mut vm,item,6,true)) is .Err(_)
+        assert choice(vm,item)?.current == 5
+        let labels = vm.array("[Ljava/lang/String;", 3)?
+        let _ = call(apk,mut vm,"","setDisplayedValues([Ljava/lang/String;)V",[item,labels])?
+        assert (try choice(vm,item)) is .Err(_)
+        let slider = vm.alloc(SEEK_BAR)?
+        let _ = add_view(apk,mut vm,slider,activity)?
+        let _ = call(apk,mut vm,"","setProgress(I)V",[slider,237])?
+        assert choice(vm,slider)?.current == 100
+        assert (try control_value(apk,mut vm,slider,101,true)) is .Err(_)
+        assert (try choose_control(apk,mut vm,slider,"20",true)) is .Err(_)
+    }
+}
+
+test "preference names allow Unicode and spaces while keeping a flat encoded key" {
+    assert pref_path("é 1")? == "shared_prefs/c3a92031.json"
+    for name in [".","..","a/b","a\\b","\n"] {
+        assert (try pref_path(name)) is .Err(_)
+    }
+}

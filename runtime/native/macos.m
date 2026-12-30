@@ -12,6 +12,8 @@ typedef struct {
     size_t handle;
     uint32_t kind, enabled, editable, visible, foreground, background, has_background, gravity, key_listener;
     int32_t image_scale;
+    __unsafe_unretained NSDictionary *choice;
+    float radius;
     uint32_t font_family, font_style;
     float x, y, width, height, text_size, alpha, padding[4];
     uint32_t has_clips;
@@ -159,6 +161,12 @@ static BOOL acceptsInput(DroidlessHost *host) {
 - (void)clicked:(NSControl *)sender {
     if (!acceptsInput(self)) return;
     if (!self.callback(self.context, 1, (size_t)sender.tag, NULL, NULL)) (self.owner ?: self).running = NO;
+}
+- (void)choiceChanged:(NSControl *)sender {
+    if (!acceptsInput(self)) return;
+    NSInteger value = [sender isKindOfClass:NSPopUpButton.class] ?
+        [(NSPopUpButton *)sender selectedItem].tag : lround(sender.doubleValue);
+    if (!self.callback(self.context, 13, (size_t)sender.tag, @(value).stringValue.UTF8String, NULL)) (self.owner ?: self).running = NO;
 }
 - (void)cellClicked:(DroidlessClick *)sender {
     if (!acceptsInput(self)) return;
@@ -373,6 +381,15 @@ void dl_view(void *opaque, const NativeView *node) {
             NSImageView *image = [DroidlessImage new];
             image.imageScaling = NSImageScaleProportionallyUpOrDown;
             view = image;
+        } else if (node->kind == 5) {
+            NSSlider *slider = [NSSlider sliderWithTarget:host action:@selector(choiceChanged:)];
+            slider.continuous = NO;
+            view = slider;
+        } else if (node->kind == 6) {
+            NSPopUpButton *picker = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+            picker.target = host;
+            picker.action = @selector(choiceChanged:);
+            view = picker;
         } else {view = [FlippedView new];}
         host.views[key] = view;
         [host.window.contentView addSubview:view];
@@ -401,7 +418,31 @@ void dl_view(void *opaque, const NativeView *node) {
     NSData *imageData = node->image_len ? [NSData dataWithBytes:node->image length:node->image_len] : nil;
     if (node->image_len && getenv("DROIDLESS_NATIVE_TRACE")) fprintf(stderr, "native image handle=%zu bytes=%zu\n", node->handle, node->image_len);
     NSImage *image = imageData ? [[NSImage alloc] initWithData:imageData] : nil;
-    if ([view isKindOfClass:[NSButton class]]) {
+    view.layer.cornerRadius = node->radius;
+    if (node->choice) {
+        NSControl *control = (NSControl *)view;
+        control.enabled = node->enabled;
+        control.tag = node->handle;
+        NSInteger low = [node->choice[@"min"] integerValue], value = [node->choice[@"current"] integerValue];
+        if (node->kind == 5) {
+            NSSlider *slider = (id)view;
+            slider.minValue = low;
+            slider.maxValue = [node->choice[@"max"] integerValue];
+            slider.integerValue = value;
+        } else {
+            NSPopUpButton *picker = (id)view;
+            NSArray *labels = node->choice[@"labels"];
+            if (![picker.itemTitles isEqual:labels] || picker.itemArray.firstObject.tag != low) {
+                [picker removeAllItems];
+                for (NSString *label in labels) {
+                    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:label action:NULL keyEquivalent:@""];
+                    item.tag = low++;
+                    [picker.menu addItem:item];
+                }
+            }
+            [picker selectItemWithTag:value];
+        }
+    } else if ([view isKindOfClass:[NSButton class]]) {
         NSButton *button = (NSButton *)view;
         button.tag = (NSInteger)(node->click_target ?: node->handle);
         button.enabled = node->enabled != 0;
@@ -410,7 +451,7 @@ void dl_view(void *opaque, const NativeView *node) {
         button.image = image;
         button.imagePosition = image ? (text.length ? NSImageLeading : NSImageOnly) : NSNoImage;
         button.bordered = !node->has_background;
-        button.layer.cornerRadius = node->has_background ? 5 : 0;
+        button.layer.cornerRadius = node->radius ?: (node->has_background ? 5 : 0);
         button.attributedTitle = [[NSAttributedString alloc] initWithString:text attributes:@{NSForegroundColorAttributeName:color(node->foreground),NSFontAttributeName:button.font}];
         button.accessibilityLabel = description ?: text;
     } else if ([view isKindOfClass:[NSTextField class]]) {
@@ -432,7 +473,7 @@ void dl_view(void *opaque, const NativeView *node) {
         nativeImage.contentPadding = NSEdgeInsetsMake(node->padding[1],node->padding[0],node->padding[3],node->padding[2]);
         [nativeImage setNeedsDisplay:YES];
     }
-    if (![view isKindOfClass:[NSButton class]]) {
+    if (!node->choice && ![view isKindOfClass:[NSButton class]]) {
         DroidlessClick *click = nil;
         for (NSGestureRecognizer *recognizer in view.gestureRecognizers) {
             if ([recognizer isKindOfClass:[DroidlessClick class]]) {
@@ -545,7 +586,8 @@ void dl_run(void *opaque) {
                         NSPoint hitPoint = [target.window.contentView.superview convertPoint:event.locationInWindow fromView:nil];
                         NSView *hit = [target.window.contentView hitTest:hitPoint];
                         // Keep AppKit's focus and text-selection behavior for editable controls.
-                        if (![hit isKindOfClass:[NSTextField class]] || !((NSTextField *)hit).editable) target.touchTracking = YES;
+                        if (![hit isKindOfClass:NSSlider.class] && ![hit isKindOfClass:NSPopUpButton.class] &&
+                            (![hit isKindOfClass:NSTextField.class] || !((NSTextField *)hit).editable)) target.touchTracking = YES;
                     }
                     if (target.touchTracking) {
                         NativeMotion motion = {(uint64_t)(MAX(0.0, event.timestamp + host.clockOffset) * 1000.0),
