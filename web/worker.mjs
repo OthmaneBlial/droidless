@@ -2,6 +2,15 @@ import {instantiate} from './runtime.mjs';
 import {storage} from './storage.mjs';
 
 let engine, origin, store;
+let bitmaps = new Set();
+
+function collectImages(node, current, added) {
+  if (!node || node.view.visible) return;
+  const id = node.view.image;
+  if (id && !bitmaps.has(id) && !current.has(id)) added.push([id, engine.image(id)]);
+  if (id) current.add(id);
+  for (const child of node.children) collectImages(child, current, added);
+}
 const now = () => performance.now();
 
 async function open({file, width, height, trace, persist}) {
@@ -38,6 +47,11 @@ async function receive(data) {
     const {op, id, text} = data;
     if (op !== 'open') engine.clock(now() - origin);
     const result = op === 'open' ? await open(data) : {frame: engine.event(op, id, text)};
+    const current = new Set();
+    result.images = [];
+    collectImages(result.frame.tree, current, result.images);
+    bitmaps = current;
+    result.activeImages = [...current];
     await store?.flush();
     postMessage(result);
   } catch (e) {

@@ -108,7 +108,27 @@ fn view_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
             }
         }
         "getBackground()Landroid/graphics/drawable/Drawable;" => return .Some(single(vm.field(h, "background")?))
-        "setBackground(Landroid/graphics/drawable/Drawable;)V" | "setBackgroundDrawable(Landroid/graphics/drawable/Drawable;)V" |
+        "setBackground(Landroid/graphics/drawable/Drawable;)V" => {
+            let _ = call(apk, mut vm, "", "setBackgroundDrawable(Landroid/graphics/drawable/Drawable;)V", [h, b])?
+        }
+        "setImageResource(I)V" => set_image(apk, mut vm, h, b, "resource")?
+        "setImageBitmap(Landroid/graphics/Bitmap;)V" => set_image(apk, mut vm, h, b, "bitmap")?
+        "setImageDrawable(Landroid/graphics/drawable/Drawable;)V" => set_image(apk, mut vm, h, b, "drawable")?
+        "setScaleType(Landroid/widget/ImageView$$ScaleType;)V" => {
+            let i = vm.view_id(h)?
+            vm.views[i].image_scale = vm.field(b, "ordinal")?
+        }
+        "getScaleType()Landroid/widget/ImageView$$ScaleType;" => {
+            let ordinal = vm.view(h)?.image_scale
+            let ty = "Landroid/widget/ImageView$$ScaleType;"
+            let names = graphics_names(ty)
+            if ordinal >= names.len() { fail problem("invalid image scale") }
+            return .Some(single(enum_member(mut vm, ty, names[ordinal], ordinal)?))
+        }
+        "getDrawable()Landroid/graphics/drawable/Drawable;" => return .Some(single(vm.field(h, "drawable")?))
+        "setForeground(Landroid/graphics/drawable/Drawable;)V" => vm.set(h, "foreground", b)?
+        "getForeground()Landroid/graphics/drawable/Drawable;" => return .Some(single(vm.field(h, "foreground")?))
+        "setBackgroundDrawable(Landroid/graphics/drawable/Drawable;)V" |
         "setBackgroundColor(I)V" | "setBackgroundResource(I)V" => {
             let old = vm.field(h, "background")?
             let bg = if sig.starts_with("setBackgroundColor") { boxed(mut vm, COLOR_DRAWABLE, b)? }

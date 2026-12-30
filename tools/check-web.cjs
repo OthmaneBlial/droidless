@@ -27,7 +27,7 @@ async function check(browser) {
     page.setDefaultTimeout(10000);
     page.on('pageerror', e => errors.push(e.message));
     page.on('request', r => {
-      if (!r.url().startsWith(url) || r.method() !== 'GET') errors.push(r.method() + ' ' + r.url());
+      if ((!r.url().startsWith(url) && !r.url().startsWith('blob:' + new URL(url).origin + '/')) || r.method() !== 'GET') errors.push(r.method() + ' ' + r.url());
     });
     await page.goto(url);
     await page.evaluate(() => document.fonts.ready);
@@ -91,6 +91,14 @@ async function check(browser) {
       assert.match(await page.locator('#trace').textContent(), /->onClick/);
       await page.keyboard.press('Escape');
       await page.locator('#status').filter({hasText: 'closed'}).waitFor();
+      await choose(page, resolve(__dirname, '../fixtures/generated/images.apk'));
+      await page.getByText('PNG 96x64 | JPEG 96x64 | WebP 96x64 | XML pull OK', {exact: true}).waitFor();
+      const dimensions = await page.locator('#screen img').evaluateAll(async list => {
+        await Promise.all(list.map(el => el.decode()));
+        return list.map(el => [el.naturalWidth, el.naturalHeight]);
+      });
+      assert.deepEqual(dimensions, Array(4).fill([96, 64]));
+      console.log('PASS four decoded PNG, JPEG and WebP image views');
       await choose(page, resolve(__dirname, '../fixtures/generated/results.apk'));
       await page.getByText('Open child', {exact: true}).click();
       await page.getByText('Return result', {exact: true}).click();

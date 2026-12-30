@@ -45,6 +45,18 @@ function runtime(instance) {
 
   return {
     close,
+    image(id) {
+      const length = api.droidless_image(handle, BigInt(id), 0, 0);
+      if (!length || length > 16 * 1024 * 1024) throw Error('Invalid image size.');
+      const ptr = api.blood_alloc(length, 16) >>> 0;
+      if (!ptr) throw Error('Cannot allocate image buffer.');
+      try {
+        if (api.droidless_image(handle, BigInt(id), ptr, length) !== length) throw Error('Cannot copy the bitmap.');
+        return new Blob([new Uint8Array(api.memory.buffer, ptr, length)]);
+      } finally {
+        api.blood_free(ptr, length);
+      }
+    },
     clock(elapsed) {
       if (!api.droidless_time(handle, BigInt(Math.floor(elapsed)))) throw Error('Clock update failed.');
     },

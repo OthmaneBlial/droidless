@@ -64,7 +64,10 @@ fn color_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Er
         "<init>([[I[I)V" => {
             let ids = vm.get(b)?.items.clone()
             let palette = vm.get(reg(args, 2)?)?.items.clone()
-            if ids.len() != palette.len() || ids.is_empty() { fail thrown("IllegalArgumentException", "invalid colors") }
+            if ids.len() != palette.len() { fail thrown("IllegalArgumentException", "invalid colors") }
+            vm.set(h, "colors", reg(args, 2)?)?
+            let i = vm.id(h)?
+            vm.heap[i].bits = 0xffff0000
             for n in 0..ids.len() {
                 let states = vm.get(ids[n])?.items.clone()
                 vm.add_color(h, states.view_of(), palette[n])?
@@ -74,14 +77,19 @@ fn color_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Er
         "getDefaultColor()I" => .Some(single(vm.get(h)?.bits))
         "isStateful()Z" => {
             let items = vm.get(h)?.items
-            .Some(truth(!items.is_empty() && !vm.get(items[0])?.items.is_empty()))
+            .Some(truth(items.len() > 1))
         }
         "getColorForState([II)I" => {
             let states: Vec<u64> = if b == 0 { [] } else { vm.get(b)?.items.clone() }
             let items = vm.get(h)?.items
-            if items.is_empty() { return .Some(single(vm.get(h)?.bits)) }
-            for id in items {
-                if matches_state(vm.get(id)?.items.view_of(), states.view_of()) { return .Some(single(vm.get(id)?.bits)) }
+            let palette = vm.field(h, "colors")?
+            if items.is_empty() && palette == 0 { return .Some(single(vm.get(h)?.bits)) }
+            for n in 0..items.len() {
+                let item = vm.get(items[n])?
+                if b == 0 && !item.items.is_empty() { continue }
+                if matches_state(item.items.view_of(), states.view_of()) {
+                    return .Some(single(if palette == 0 { item.bits } else { reg(vm.get(palette)?.items.view_of(), n)? }))
+                }
             }
             .Some(single(reg(args, 2)?))
         }
@@ -95,9 +103,19 @@ fn drawable(apk: Apk, mut vm: Vm, v: Resolved) -> u64 fails { Error } {
         boxed(mut vm, COLOR_DRAWABLE, v.value.data)?
     } else {
         if v.value.kind != 3 || !apk.files.contains(v.value.text) { fail problem("unsupported drawable @0x${hex(v.id, 8)}") }
-        let obj = vm.alloc(DRAWABLE)?
-        vm.set_text(obj, v.value.text.clone())?
-        obj
+        let path = v.value.text
+        if path.ends_with(".jpg") || path.ends_with(".jpeg") || path.ends_with(".png") || path.ends_with(".webp") {
+            let .Some(data) = apk.files.get_view(path) else { fail resource_fault(v.id) }
+            let bitmap = vm.bitmap(data.to_owned(), 0)?
+            if bitmap == 0 { fail format_error("unsupported image $path") }
+            let obj = vm.alloc(BITMAP_DRAWABLE)?
+            vm.bitmap_drawable(obj, bitmap)?
+            obj
+        } else {
+            let obj = vm.alloc(DRAWABLE)?
+            vm.set_text(obj, path.clone())?
+            obj
+        }
     }
     vm.set(h, "resourceId", v.id)?
     h

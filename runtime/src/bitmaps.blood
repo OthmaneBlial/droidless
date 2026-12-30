@@ -1,0 +1,231 @@
+namespace droidless
+
+const BITMAP: str = "Landroid/graphics/Bitmap;"
+const BITMAP_DRAWABLE: str = "Landroid/graphics/drawable/BitmapDrawable;"
+const DECODE_OPTIONS: str = "Landroid/graphics/BitmapFactory$$Options;"
+const IMAGE_LIMIT: u64 = 16 * MIB
+
+struct ImageInfo { width: u64, height: u64, mime: str }
+
+fn image_info(data: [u8]) -> ImageInfo fails { Error } {
+    if data.len() < 12 || data.len() > IMAGE_LIMIT { fail format_error("image size limit") }
+    let width = 0u64
+    let height = 0u64
+    let mime = ""
+    if le32(data, 0)? == 0x474e5089 && le32(data, 4)? == 0x0a1a0a0d {
+        if le32(data, 8)? != 0x0d000000 || le32(data, 12)? != 0x52444849 { fail format_error("invalid PNG header") }
+        mime = "image/png"
+        width = std.bytes.load_u32_be(span(data, 16, 4)?, 0).to_u64()
+        height = std.bytes.load_u32_be(span(data, 20, 4)?, 0).to_u64()
+    } else if le16(data, 0)? == 0xd8ff {
+        mime = "image/jpeg"
+        let at = 2u64
+        while at < data.len() {
+            if byte(data, at)? != 255 { fail format_error("missing JPEG marker") }
+            while at < data.len() && byte(data, at)? == 255 { at += 1 }
+            let tag = byte(data, at)?
+            at += 1
+            if tag == 0xda || tag == 0xd9 { break }
+            if tag == 1 || tag >= 0xd0 && tag <= 0xd8 { continue }
+            let n = (byte(data, at)? << 8) | byte(data, at + 1)?
+            if n < 2 || n > data.len() - at { fail format_error("invalid JPEG segment") }
+            if tag >= 0xc0 && tag <= 0xcf && tag != 0xc4 && tag != 0xc8 && tag != 0xcc {
+                if n < 8 { fail format_error("short JPEG dimensions") }
+                height = (byte(data, at + 3)? << 8) | byte(data, at + 4)?
+                width = (byte(data, at + 5)? << 8) | byte(data, at + 6)?
+                break
+            }
+            at += n
+        }
+    } else if le32(data, 0)? == 0x46464952 && le32(data, 8)? == 0x50424557 {
+        mime = "image/webp"
+        if le32(data, 4)? + 8 > data.len() || le32(data, 16)? + 20 > data.len() { fail format_error("truncated WebP") }
+        match le32(data, 12)? {
+            0x58385056 => {
+                width = 1 + (le32(data, 24)? & 0x00ffffff)
+                height = 1 + (le32(data, 26)? >> 8)
+            }
+            0x4c385056 => {
+                if byte(data, 20)? != 47 { fail format_error("invalid VP8L") }
+                let bits = le32(data, 21)?
+                width = 1 + (bits & 16383)
+                height = 1 + ((bits >> 14) & 16383)
+            }
+            0x20385056 => {
+                if le32(data, 22)? >> 8 != 0x2a019d { fail format_error("invalid VP8") }
+                width = le16(data, 26)? & 16383
+                height = le16(data, 28)? & 16383
+            }
+            _ => fail format_error("unsupported WebP chunk")
+        }
+    } else { fail format_error("expected PNG, JPEG or WebP") }
+    if width == 0 || height == 0 || width > 16384 || height > 16384 || width * height > 32000000 {
+        fail format_error("invalid image dimensions $width x $height")
+    }
+    ImageInfo { width, height, mime }
+}
+
+fn Vm.bitmap(mut vm: Vm, move data: Vec<u8>, opts: u64) -> u64 fails { Error } {
+    if opts != 0 {
+        if vm.get(opts)?.ty != DECODE_OPTIONS { fail problem("invalid bitmap options") }
+        vm.set(opts, "outWidth", NONE)?
+        vm.set(opts, "outHeight", NONE)?
+        vm.set(opts, "outMimeType", 0)?
+    }
+    let info = image_info(data.view_of()) ?? return 0
+    let scale = 1u64
+    if opts != 0 {
+        let mime = vm.intern(info.mime)?
+        vm.set(opts, "outWidth", info.width)?
+        vm.set(opts, "outHeight", info.height)?
+        vm.set(opts, "outMimeType", mime)?
+        if vm.field(opts, "inJustDecodeBounds")? != 0 { return 0 }
+        let n = vm.field(opts, "inSampleSize")?.to_i32()
+        while n >= 2 && scale < 16384 {
+            scale *= 2
+            n /= 2
+        }
+    }
+    if vm.image_bytes + data.len() > 96 * MIB { fail problem("decoded image source limit") }
+    let h = vm.alloc(BITMAP)?
+    let i = vm.id(h)?
+    vm.set(h, "width", std.num.max(1u64, info.width / scale))?
+    vm.set(h, "height", std.num.max(1u64, info.height / scale))?
+    vm.image_bytes += data.len()
+    vm.heap[i].bytes = move data
+    h
+}
+
+fn Vm.bitmap_drawable(mut vm: Vm, h: u64, bitmap: u64) fails { Error } {
+    vm.set(h, "bitmap", bitmap)?
+    for key in ["width", "height"] {
+        let n = if bitmap == 0 { NONE } else { vm.field(bitmap, key)? }
+        vm.set(h, key, n)?
+    }
+}
+
+fn Vm.source_stream(mut vm: Vm, move bytes: Vec<u8>) -> u64 fails { Error } {
+    let h = vm.alloc("Ljava/io/InputStream;")?
+    vm.set(h, "opened", 1)?
+    let i = vm.id(h)?
+    vm.heap[i].bytes = move bytes
+    h
+}
+
+fn asset_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let path = vm.text(reg(args, 1)?)?
+    let key = "assets/$path"
+    match sig {
+        "open(Ljava/lang/String;)Ljava/io/InputStream;" | "open(Ljava/lang/String;I)Ljava/io/InputStream;" => {
+            let .Some(data) = apk.files.get_view(key) else { fail file_error(path) }
+            return .Some(single(vm.source_stream(data.to_owned())?))
+        }
+        "list(Ljava/lang/String;)[Ljava/lang/String;" => {
+            let prefix = if key.ends_with("/") { key.clone() } else { "$key/" }
+            let names: Vec<str> = []
+            let seen = Set.new<str>()
+            for entry in apk.files.keys_view() {
+                if !entry.starts_with(prefix) || entry.len() <= prefix.len() { continue }
+                let parts = entry[prefix.len()..entry.len()].clone().split("/")
+                let name = parts[0]
+                if !seen.contains(name) {
+                    seen.insert(name.clone())
+                    names.push(name.clone())
+                }
+            }
+            names.sort_by { a, b => a.cmp(b) }
+            let h = vm.alloc("[Ljava/lang/String;")?
+            let i = vm.id(h)?
+            for name in names {
+                let item = vm.string(name.clone())?
+                vm.heap[i].items.push(item)
+            }
+            return .Some(single(h))
+        }
+        _ => return .None
+    }
+}
+
+fn bitmap_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    let c = reg(args, 2) ?? 0
+    if owner == DECODE_OPTIONS && sig == "<init>()V" {
+        vm.set(h, "inSampleSize", 1)?
+        vm.set(h, "inScaled", 1)?
+        return .Some(ResultWord {})
+    }
+    if owner == BITMAP {
+        match sig {
+            "getWidth()I" => return .Some(single(vm.field(h, "width")?))
+            "getHeight()I" => return .Some(single(vm.field(h, "height")?))
+            "isRecycled()Z" => return .Some(single(vm.field(h, "recycled")?))
+            "recycle()V" => {
+                let i = vm.id(h)?
+                vm.image_bytes -= vm.heap[i].bytes.len()
+                vm.heap[i].bytes = []
+                vm.set(h, "recycled", 1)?
+                return .Some(ResultWord {})
+            }
+            _ => return .None
+        }
+    }
+    if owner == BITMAP_DRAWABLE {
+        if sig == "<init>(Landroid/content/res/Resources;Landroid/graphics/Bitmap;)V" || sig == "<init>(Landroid/graphics/Bitmap;)V" {
+            vm.bitmap_drawable(h, args[args.len()-1])?
+            return .Some(ResultWord {})
+        }
+        if sig == "getBitmap()Landroid/graphics/Bitmap;" { return .Some(single(vm.field(h, "bitmap")?)) }
+        return .None
+    }
+    if owner != "Landroid/graphics/BitmapFactory;" { return .None }
+    let data: Vec<u8> = []
+    let options = c
+    match sig {
+        "decodeResource(Landroid/content/res/Resources;I)Landroid/graphics/Bitmap;" |
+        "decodeResource(Landroid/content/res/Resources;ILandroid/graphics/BitmapFactory$$Options;)Landroid/graphics/Bitmap;" => {
+            let path = apk.resources.string(b) ?? return .Some(single(0))
+            let .Some(buf) = apk.files.get_view(path) else { return .Some(single(0)) }
+            data = buf.to_owned()
+        }
+        "decodeByteArray([BII)Landroid/graphics/Bitmap;" |
+        "decodeByteArray([BIILandroid/graphics/BitmapFactory$$Options;)Landroid/graphics/Bitmap;" => {
+            let bytes = vm.get(h)?
+            if bytes.ty != "[B" || b > bytes.items.len() || c > bytes.items.len() - b { fail thrown("ArrayIndexOutOfBoundsException", "image byte array") }
+            for n in 0..c { data.push(bytes.items[b+n].to_u8()) }
+            options = reg(args, 3) ?? 0
+        }
+        "decodeStream(Ljava/io/InputStream;)Landroid/graphics/Bitmap;" |
+        "decodeStream(Ljava/io/InputStream;Landroid/graphics/Rect;Landroid/graphics/BitmapFactory$$Options;)Landroid/graphics/Bitmap;" => {
+            if h == 0 { return .Some(single(0)) }
+            if vm.field(h, "opened")? == 0 || vm.field(h, "closed")? != 0 { fail io_error("unavailable image stream") }
+            let i = vm.id(h)?
+            let size = vm.heap[i].bytes.len()
+            let pos = std.num.min(vm.heap[i].bits, size)
+            data = vm.heap[i].bytes[pos..size].to_vec()
+            vm.heap[i].bits = size
+        }
+        _ => return .None
+    }
+    .Some(single(vm.bitmap(move data, options)?))
+}
+
+fn set_image(apk: Apk, mut vm: Vm, h: u64, source: u64, kind: str) needs { Platform } fails { Error } {
+    let image = source
+    if kind == "resource" && source != 0 {
+        image = drawable(apk, mut vm, apk.resources.resolved([], Value { kind: 1, data: source }, true)?)?
+    } else if kind == "bitmap" {
+        image = vm.alloc(BITMAP_DRAWABLE)?
+        vm.bitmap_drawable(image, source)?
+    }
+    let old = vm.field(h, "drawable")?
+    if old == image { return }
+    if old != 0 { let _ = call(apk, mut vm, "", "setCallback(Landroid/graphics/drawable/Drawable$$Callback;)V", [old, 0])? }
+    vm.set(h, "drawable", image)?
+    let i = vm.view_id(h)?
+    vm.views[i].image = if image == 0 { 0u64 } else { vm.field(image, "bitmap")? }
+    if image != 0 {
+        let _ = call(apk, mut vm, "", "setCallback(Landroid/graphics/drawable/Drawable$$Callback;)V", [image, h])?
+        if apk.is_a(vm.get(image)?.ty, COLOR_DRAWABLE) { vm.views[i].background = vm.get(image)?.bits }
+    }
+}

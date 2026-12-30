@@ -96,6 +96,7 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     if sig == "<init>()V" && (owner == "Landroid/animation/AnimatorListenerAdapter;" ||
         owner == "Landroid/view/animation/LinearInterpolator;" || owner == "Landroid/view/View$$AccessibilityDelegate;" ||
         owner == "Landroid/view/ViewOutlineProvider;") { return .Some(ResultWord {}) }
+    if owner == ASSETS { return asset_api(apk, mut vm, sig, args)? }
     if owner.starts_with("Landroid/graphics/") || owner == "Landroid/text/TextPaint;" {
         if graphics_api(apk, mut vm, owner, sig, args)? is .Some(v) { return .Some(v) }
     }
@@ -104,9 +105,20 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     if owner == TYPED_VALUE { return typed_value_api(mut vm, sig, args)? }
     if owner == TYPED_ARRAY { return typed_api(apk, mut vm, sig, args)? }
     if owner == COLORS { return color_api(mut vm, sig, args)? }
-    if owner == CONFIG && sig == "<init>()V" {
-        vm.configuration(reg(args, 0)?)?
-        return .Some(ResultWord {})
+    if owner == CONFIG { return configuration_api(mut vm, sig, args)? }
+    if owner == "Landroid/util/SparseArray;" || owner == "Landroid/util/SparseIntArray;" {
+        return sparse_api(mut vm, sig, args)?
+    }
+    if owner == "Landroid/util/StateSet;" && sig == "trimStateSet([II)[I" {
+        return .Some(single(trim_state_set(mut vm, reg(args, 0)?, reg(args, 1)?)?))
+    }
+    if owner == "Landroid/animation/AnimatorListenerAdapter;" {
+        match sig {
+            "onAnimationStart(Landroid/animation/Animator;)V" | "onAnimationEnd(Landroid/animation/Animator;)V" |
+            "onAnimationRepeat(Landroid/animation/Animator;)V" | "onAnimationCancel(Landroid/animation/Animator;)V" |
+            "onAnimationPause(Landroid/animation/Animator;)V" | "onAnimationResume(Landroid/animation/Animator;)V" => return .Some(ResultWord {})
+            _ => {}
+        }
     }
     if owner == PACKAGES { return package_api(apk, mut vm, sig, args)? }
     if owner == DB_HELPER { return database_helper(apk, mut vm, sig, args)? }

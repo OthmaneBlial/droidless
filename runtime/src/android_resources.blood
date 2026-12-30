@@ -100,3 +100,27 @@ fn resource_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWor
         _ => .None
     }
 }
+
+fn configuration_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args, 0)?
+    let other = reg(args, 1) ?? 0
+    match sig {
+        "<init>()V" => vm.set(h, "fontScale", 0x3f800000)?
+        "<init>(Landroid/content/res/Configuration;)V" | "setTo(Landroid/content/res/Configuration;)V" => {
+            let fields = vm.get(other)?.fields.clone()
+            let i = vm.id(h)?
+            vm.heap[i].fields = move fields
+        }
+        "equals(Landroid/content/res/Configuration;)Z" | "equals(Ljava/lang/Object;)Z" => {
+            if other == 0 || vm.get(other)?.ty != CONFIG { return .Some(truth(false)) }
+            for key in ["orientation","keyboard","densityDpi","screenWidthDp","screenHeightDp","smallestScreenWidthDp","uiMode"] {
+                if vm.field(h, key)? != vm.field(other, key)? { return .Some(truth(false)) }
+            }
+            let x = fp(vm.field(h, "fontScale")?)
+            let y = fp(vm.field(other, "fontScale")?)
+            return .Some(truth(!(x < y || x > y)))
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}

@@ -1,0 +1,54 @@
+namespace droidless
+
+fn sparse_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let a = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    let c = reg(args, 2) ?? 0
+    let i = vm.id(a)?
+    let n = vm.heap[i].items.len()/2
+    let low = 0u64
+    let high = n
+    while low < high {
+        let mid = (low + high)/2
+        if vm.heap[i].items[mid*2].to_i32() < b.to_i32() { low = mid + 1 } else { high = mid }
+    }
+    let found = low < n && vm.heap[i].items[low*2] == b
+    match sig {
+        "<init>()V" | "<init>(I)V" | "clear()V" => vm.heap[i].items.truncate(0)
+        "size()I" => return .Some(single(n))
+        "get(I)Ljava/lang/Object;" | "get(ILjava/lang/Object;)Ljava/lang/Object;" | "get(I)I" | "get(II)I" =>
+            return .Some(single(if found { vm.heap[i].items[low*2 + 1] } else { c }))
+        "put(ILjava/lang/Object;)V" | "append(ILjava/lang/Object;)V" | "put(II)V" | "append(II)V" => {
+            if found { vm.heap[i].items[low*2 + 1] = c }
+            else {
+                if n >= 100000 { fail problem("SparseArray size limit") }
+                vm.heap[i].items.insert(low*2, b) ?? fail problem("invalid SparseArray index")
+                vm.heap[i].items.insert(low*2 + 1, c) ?? fail problem("invalid SparseArray value position")
+            }
+        }
+        "keyAt(I)I" | "valueAt(I)Ljava/lang/Object;" | "valueAt(I)I" => {
+            if b >= n { fail thrown("IndexOutOfBoundsException", "sparse index $b") }
+            return .Some(single(vm.heap[i].items[b*2 + if sig.starts_with("key") { 0 } else { 1 }]))
+        }
+        "indexOfKey(I)I" => return .Some(integer(if found { low.to_i32() } else { -1-low.to_i32() }))
+        "remove(I)V" | "delete(I)V" | "removeAt(I)V" => {
+            let at = if sig.starts_with("removeAt") { b } else if found { low } else { n }
+            if at < n { for _ in 0..2 { let _ = vm.heap[i].items.remove(at*2) ?? 0 } }
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+fn trim_state_set(mut vm: Vm, h: u64, n: u64) -> u64 fails { Error } {
+    let src = vm.get(h)?
+    if src.ty != "[I" { fail thrown("IllegalArgumentException", "invalid state array") }
+    if n.to_i32() < 0 { fail thrown("NegativeArraySizeException", "negative state count") }
+    if n > src.items.len() { fail thrown("IndexOutOfBoundsException", "state count exceeds length") }
+    if n == src.items.len() { return h }
+    let items = src.items[0..n].to_vec()
+    let fresh = vm.alloc("[I")?
+    let i = vm.id(fresh)?
+    vm.heap[i].items = move items
+    fresh
+}

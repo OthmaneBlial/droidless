@@ -65,6 +65,8 @@ struct Value { kind: u64 = 0, data: u64 = 0, text: str = "" }
 struct Attribute { name: str, uri: str, id: u64, value: Value }
 struct Element {
     name: str
+    body: str = ""
+    namespaces: Vec<(str,str,u64)> = []
     attrs: Vec<Attribute> = []
     children: Vec<u64> = []
     line: u64 = 0
@@ -96,6 +98,7 @@ fn xml(input: [u8]) -> Vec<Element> fails { Error } {
     let nodes: Vec<Element> = []
     let stack: Vec<u64> = []
     let namespaces: Vec<(u64, u64)> = []
+    let levels: Vec<u64> = []
     let pos = root.header
     let total = 0u64
     while pos < input.len() {
@@ -122,7 +125,9 @@ fn xml(input: [u8]) -> Vec<Element> fails { Error } {
                 if c.kind == 0x100 {
                     if namespaces.len() >= 64 { fail format_error("XML namespace depth") }
                     namespaces.push((prefix, uri))
+                    levels.push(stack.len() + 1)
                 } else {
+                    let _ = levels.pop() ?? fail format_error("unknown namespace")
                     if (namespaces.pop() ?? (NONE, NONE)) != (prefix, uri) { fail format_error("unbalanced XML namespace") }
                 }
             }
@@ -137,6 +142,14 @@ fn xml(input: [u8]) -> Vec<Element> fails { Error } {
                 let name = at_string(strings, le32(b, 20)?)?.to_owned()
                 total += name.len()
                 let node = Element { name, line: le32(b, 8)? }
+                for n in 0..namespaces.len() {
+                    let ns = namespaces[n]
+                    let prefix = if ns.0 == NONE { "" } else { strings[ns.0].clone() }
+                    let uri = strings[ns.1].clone()
+                    total += prefix.len() + uri.len() + 64
+                    if total > 64 * MIB { fail format_error("expanded XML namespace limit") }
+                    node.namespaces.push((prefix, uri, levels[n]))
+                }
                 for i in 0..count {
                     let p = start + step * i
                     let ns = le32(b, p)?
@@ -168,7 +181,13 @@ fn xml(input: [u8]) -> Vec<Element> fails { Error } {
                     fail format_error("unbalanced XML element")
                 }
             }
-            0x104 => { let _ = at_string(strings, le32(b, 16)?)? }
+            0x104 => {
+                let text = at_string(strings, le32(b, 16)?)?
+                if stack.is_empty() { fail format_error("text outside XML element") }
+                total += text.len()
+                if total > 64 * MIB { fail format_error("expanded XML text limit") }
+                nodes[stack[stack.len()-1]].body.push(text)
+            }
             _ => fail format_error("unknown XML chunk ${c.kind}")
         }
     }

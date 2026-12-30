@@ -1,0 +1,68 @@
+namespace droidless
+
+fn text_appearance(apk: Apk, mut vm: Vm, h: u64, context: u64, style: u64) needs { Platform } fails { Error } {
+    let theme = call(apk, mut vm, "", GET_THEME, [context])?.bits
+    let base = vm.get(theme)?.items.clone()
+    let styles = base.clone()
+    styles.push(style)
+    let raw = apk.resources.attribute(styles.view_of(), 0x01010098)?
+    let color = apk.resources.resolved(base.view_of(), raw, true)?
+    if raw.kind == 2 && color.value.kind == 0 { fail thrown("RuntimeException", "unresolved text color") }
+    if color.value.kind != 0 {
+        let list = color_list(apk, mut vm, color.value)?
+        let _ = call(apk, mut vm, "", "setTextColor(Landroid/content/res/ColorStateList;)V", [h, list])?
+    }
+    let size = apk.resources.attribute(styles.view_of(), 0x01010095)?
+    let value = apk.resources.resolved(base.view_of(), size, true)?
+    if value.value.kind == 5 {
+        let px = pixels(value.value).to_f64()
+        let i = vm.view_id(h)?
+        if px > 0.0 && vm.views[i].text_size != px {
+            vm.views[i].text_size = px
+            vm.set(h, "textLayout", 0)?
+        }
+    }
+}
+
+fn text_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    let i = vm.view_id(h)?
+    match sig {
+        "setHintTextColor(Landroid/content/res/ColorStateList;)V" => vm.set(h, "hintColors", b)?
+        "setLinkTextColor(Landroid/content/res/ColorStateList;)V" => vm.set(h, "linkColors", b)?
+        "getHintTextColors()Landroid/content/res/ColorStateList;" => return .Some(single(vm.field(h, "hintColors")?))
+        "getLinkTextColors()Landroid/content/res/ColorStateList;" => return .Some(single(vm.field(h, "linkColors")?))
+        "setTextColor(Landroid/content/res/ColorStateList;)V" | "setTextColor(I)V" => {
+            let list = if sig == "setTextColor(I)V" { boxed(mut vm, COLORS, b)? } else { b }
+            let color = vm.get(list)?.bits
+            vm.views[i].text_color = color
+            vm.set(h, "colors", list)?
+        }
+        "getTextColors()Landroid/content/res/ColorStateList;" => return .Some(single(vm.field(h, "colors")?))
+        "getCurrentTextColor()I" => return .Some(single(vm.views[i].text_color))
+        "setTextAppearance(Landroid/content/Context;I)V" => text_appearance(apk, mut vm, h, b, reg(args, 2)?)?
+        "setTextAppearance(I)V" => {
+            let context = vm.field(h, "context")?
+            text_appearance(apk, mut vm, h, context, b)?
+        }
+        "setSingleLine()V" | "setSingleLine(Z)V" => vm.set(h, "singleLine", if args.len() == 1 { 1 } else { b })?
+        "setEllipsize(Landroid/text/TextUtils$$TruncateAt;)V" => vm.set(h, "ellipsize", b)?
+        "getEllipsize()Landroid/text/TextUtils$$TruncateAt;" => return .Some(single(vm.field(h, "ellipsize")?))
+        "setOnEditorActionListener(Landroid/widget/TextView$$OnEditorActionListener;)V" => vm.set(h, "editorAction", b)?
+        "onEditorAction(I)V" => {
+            let listener = vm.field(h, "editorAction")?
+            if listener != 0 {
+                let _ = call(apk, mut vm, "", "onEditorAction(Landroid/widget/TextView;ILandroid/view/KeyEvent;)Z", [listener, h, b, 0])?
+            }
+        }
+        "setCheckMarkDrawable(Landroid/graphics/drawable/Drawable;)V" => vm.set(h, "checkmark", b)?
+        "getCheckMarkDrawable()Landroid/graphics/drawable/Drawable;" => return .Some(single(vm.field(h, "checkmark")?))
+        "setCompoundDrawablesRelative(Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;)V" |
+        "setCompoundDrawables(Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;)V" => {
+            for n in 0..4 { vm.set(h, "compound:$n", reg(args, n + 1)?)? }
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}

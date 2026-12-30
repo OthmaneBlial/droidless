@@ -19,6 +19,17 @@ fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> Result
             return ResultWord {}
         }
     }
+    if owner == DECODE_OPTIONS && s.op >= 0x52 && s.op < 0x60 {
+        match f.key {
+            "inJustDecodeBounds:Z" | "inScaled:Z" | "inSampleSize:I" | "outWidth:I" | "outHeight:I" |
+            "outMimeType:Ljava/lang/String;" => {
+                if s.op < 0x59 { return single(vm.field(s.obj, f.name)?) }
+                vm.set(s.obj, f.name, s.value.bits)?
+                return ResultWord {}
+            }
+            _ => {}
+        }
+    }
     if owner == CONFIG && s.op >= 0x52 && s.op < 0x60 {
         match f.key {
             "orientation:I" | "screenWidthDp:I" | "screenHeightDp:I" | "smallestScreenWidthDp:I" |
@@ -42,11 +53,15 @@ fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> Result
         }
     }
     if (owner == APP_INFO || owner == ACTIVITY_INFO || owner == "Landroid/content/pm/PackageItemInfo;" ||
-        owner == "Landroid/content/pm/ComponentInfo;") && s.op >= 0x52 && s.op < 0x59 {
+        owner == "Landroid/content/pm/ComponentInfo;") && s.op >= 0x52 && s.op < 0x60 {
         match f.key {
             "packageName:Ljava/lang/String;" | "parentActivityName:Ljava/lang/String;" | "name:Ljava/lang/String;" |
             "labelRes:I" | "targetSdkVersion:I" | "theme:I" | "configChanges:I" | "metaData:Landroid/os/Bundle;" |
-            "applicationInfo:Landroid/content/pm/ApplicationInfo;" => return single(vm.field(s.obj, f.name)?)
+            "applicationInfo:Landroid/content/pm/ApplicationInfo;" => {
+                if s.op < 0x59 { return single(vm.field(s.obj, f.name)?) }
+                vm.set(s.obj, f.name, s.value.bits)?
+                return ResultWord {}
+            }
             _ => {}
         }
     }

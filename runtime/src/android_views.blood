@@ -56,8 +56,19 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
             let text = vm.views[i].text.clone()
             return vm_reply(mut vm, move text)?
         }
-        "setContentDescription(Ljava/lang/CharSequence;)V" => vm.views[i].content_description = vm.text(b)?
+        "setContentDescription(Ljava/lang/CharSequence;)V" => {
+            let description = vm.text(b)?
+            if b == 0 || vm.field(a, "description")? == 0 || vm.views[i].content_description != description {
+                if !description.is_empty() && vm.field(a, "importantForAccessibility")? == 0 {
+                    vm.set(a, "importantForAccessibility", 1)?
+                }
+                vm.set(a, "description", b)?
+                vm.views[i].content_description = move description
+            }
+        }
         "getContentDescription()Ljava/lang/CharSequence;" => {
+            let saved = vm.field(a, "description")?
+            if saved != 0 || vm.views[i].content_description.is_empty() { return .Some(single(saved)) }
             let desc = vm.views[i].content_description.clone()
             return vm_reply(mut vm, move desc)?
         }
@@ -67,7 +78,6 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
             vm.set(a, "keyListener", b)?
         }
         "setSelection(I)V" => vm.set(a, "selection", b)?
-        "setTextColor(I)V" => vm.views[i].text_color = b
         "setTextSize(F)V" | "setTextSize(IF)V" => vm.views[i].text_size = std.f32.from_bits(args[args.len() - 1].to_u32()).to_f64()
         "getTextSize()F" => return .Some(float32(vm.views[i].text_size.to_f32()))
         "setGravity(I)V" => vm.views[i].gravity = b
@@ -113,6 +123,9 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
         "requestLayout()V" => vm.set(a, "requested", 1)?
         "onFinishInflate()V" | "invalidate()V" | "computeScroll()V" => {}
         _ => {
+            if apk.is_a(owner, "Landroid/widget/TextView;") {
+                if text_properties(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }
+            }
             if state_api(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }
             if view_properties(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }
             return view_geometry(apk, mut vm, sig, args)?

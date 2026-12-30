@@ -62,6 +62,12 @@ fn inflate_element(apk: Apk, mut vm: Vm, inflater: u64, parent: u64, tree: [Elem
         let id = vm.view_id(h)?
         apply_xml(apk, mut vm.views[id], e)?
     }
+    if vm.view(h)?.kind == "ImageView" || vm.view(h)?.kind == "ImageButton" {
+        let src = if e.attr("src").kind == 1 { e.attr("src") } else { e.attr("srcCompat") }
+        if src.kind == 1 && src.data != 0 && vm.field(h, "drawable")? == 0 {
+            set_image(apk, mut vm, h, src.data, "resource")?
+        }
+    }
     if vm.view(h)?.kind == "ViewStub" {
         let clone = vm.clone_inflater(inflater, context)?
         vm.set(h, "inflater", clone)?

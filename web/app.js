@@ -2,6 +2,7 @@ const $ = id => document.getElementById(id);
 const screen = $('screen');
 const width = 390, height = 620;
 const controls = new Map();
+const images = new Map();
 let engine, apk, started, watchdog, clock;
 let seq = 0, pending = 0;
 
@@ -25,6 +26,8 @@ function stop(message, error = false) {
   clearTimeout(watchdog);
   screen.replaceChildren();
   controls.clear();
+  for (const url of images.values()) URL.revokeObjectURL(url);
+  images.clear();
   document.body.classList.remove('loaded');
   $('running').hidden = $('device').hidden = true;
   $('help').hidden = $('empty').hidden = false;
@@ -83,11 +86,22 @@ function draw(node, active, inherited = 0) {
     el.disabled = !v.enabled;
     if (el.value !== v.text && (!pending || document.activeElement !== el)) el.value = v.text;
   } else {
-    if (tag === 'img') el.alt = description;
+    if (tag === 'img') {
+      el.alt = description;
+      const source = images.get(v.image);
+      if (source && el.src !== source) el.src = source;
+      if (!source) el.removeAttribute('src');
+      el.style.objectFit = ['none', 'fill', 'contain', 'contain', 'contain', 'none', 'cover', 'scale-down'][v.image_scale] || 'contain';
+      el.style.objectPosition = v.image_scale === 2 ? 'left top' : v.image_scale === 4 ? 'right bottom' : 'center';
+    }
     else if (el.textContent !== v.text) el.textContent = v.text;
     if (tag === 'button') {
       el.disabled = !v.enabled || !target;
       el.dataset.key = v.text;
+      el.style.backgroundImage = images.has(v.image) ? 'url(' + images.get(v.image) + ')' : '';
+      el.style.backgroundSize = 'contain';
+      el.style.backgroundRepeat = 'no-repeat';
+      el.style.backgroundPosition = 'center';
     } else if (target && v.enabled) {
       el.setAttribute('role', 'button');
       el.tabIndex = 0;
@@ -107,7 +121,7 @@ function draw(node, active, inherited = 0) {
   for (const child of node.children) draw(child, active, target);
 }
 
-function show({frame, timing, error}) {
+function show({frame, timing, error, images: added, activeImages}) {
   clearTimeout(watchdog);
   if (error) return stop(apk.name + ' · ' + error, true);
   if (!frame.tree) return stop('The app closed. Choose a file to start again.');
@@ -125,6 +139,11 @@ function show({frame, timing, error}) {
     screen.focus({preventScroll: true});
   }
   const active = new Set();
+  const ids = new Set(activeImages);
+  for (const [id, url] of images) {
+    if (!ids.has(id)) { URL.revokeObjectURL(url); images.delete(id); }
+  }
+  for (const [id, blob] of added) images.set(id, URL.createObjectURL(blob));
   draw(frame.tree, active);
   for (const [handle, el] of controls) {
     if (!active.has(handle)) { el.remove(); controls.delete(handle); }

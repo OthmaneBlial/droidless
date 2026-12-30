@@ -57,6 +57,14 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
                     isARepeat:NO keyCode:action[@"back"] ? 53 : 0] atStart:NO];
             }
         }
+    } else if (action[@"images"]) {
+        int count = 0;
+        for (NSView *v in surface.subviews) {
+            if (v.hidden || ![v isKindOfClass:NSImageView.class]) continue;
+            NSImage *image = ((NSImageView *)v).image;
+            if (image.valid && image.size.width > 0 && image.size.height > 0) ++count;
+        }
+        NSCAssert(count == [action[@"images"] intValue], @"Expected %@ decoded images, found %d", action, count);
     } else if (action[@"expect"]) {
         NSMutableArray *labels = [NSMutableArray array];
         for (NSView *v in surface.subviews) {

@@ -80,6 +80,9 @@ fn drawable_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWor
 }
 
 fn graphics_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    if owner == BITMAP_DRAWABLE || owner.starts_with("Landroid/graphics/Bitmap") {
+        if bitmap_api(apk, mut vm, owner, sig, args)? is .Some(v) { return .Some(v) }
+    }
     if owner == RECT || owner == RECT_F { return rect_api(mut vm, owner, sig, args)? }
     if owner == MATRIX { return matrix_api(mut vm, sig, args)? }
     if apk.is_a(owner, DRAWABLE) { return drawable_api(apk, mut vm, sig, args)? }

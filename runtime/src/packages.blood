@@ -24,7 +24,9 @@ fn activity_info(apk: Apk, mut vm: Vm, component: u64, flags: u64) -> u64 fails 
         fail package_missing(name.clone())
     }
     let h = vm.alloc(ACTIVITY_INFO)?
-    let app = app_info(apk, mut vm)?
+    let original = app_info(apk, mut vm)?
+    let app = vm.alloc(APP_INFO)?
+    merge_bundle(mut vm, app, original)?
     let pkg = vm.field(app, "packageName")?
     let cls = vm.intern(name)?
     vm.set(h, "applicationInfo", app)?

@@ -3,11 +3,12 @@
 
 extern bool droidless_time(uint64_t, uint64_t);
 extern uint32_t droidless_event(uint64_t, const uint8_t *, size_t, uint64_t, const uint8_t *, size_t);
+extern uint32_t droidless_image(uint64_t, uint64_t, uint8_t *, size_t);
 extern uint32_t droidless_read(uint64_t, uint8_t *, size_t);
 
 typedef struct { uint64_t session; void *window; int status; double origin, wake; } Surface;
 
-static void drawNode(void *window, NSDictionary *node, size_t parentTarget) {
+static void drawNode(Surface *s, NSDictionary *node, size_t parentTarget) {
     NSDictionary *v = node[@"view"], *r = node[@"rect"];
     if ([v[@"visible"] intValue] != 0) return;
     NSString *description = v[@"content_description"];
@@ -30,8 +31,20 @@ static void drawNode(void *window, NSDictionary *node, size_t parentTarget) {
         .click_target = [node[@"target"] unsignedLongLongValue] ?: parentTarget,
     };
     for (int i = 0; i < 4; ++i) view.padding[i] = [v[@"padding"][i] floatValue];
-    dl_view(window, &view);
-    for (NSDictionary *child in node[@"children"]) drawNode(window, child, view.click_target);
+    uint64_t bitmap = [v[@"image"] unsignedLongLongValue];
+    __attribute__((objc_precise_lifetime)) NSMutableData *image = nil;
+    if (bitmap) {
+        size_t length = droidless_image(s->session, bitmap, NULL, 0);
+        if (length && length <= 16 * 1024 * 1024) {
+            image = [NSMutableData dataWithLength:length];
+            if (droidless_image(s->session, bitmap, image.mutableBytes, length) == length) {
+                view.image = image.bytes;
+                view.image_len = length;
+            }
+        }
+    }
+    dl_view(s->window, &view);
+    for (NSDictionary *child in node[@"children"]) drawNode(s, child, view.click_target);
 }
 
 static int refresh(Surface *s) {
@@ -51,7 +64,7 @@ static int refresh(Surface *s) {
         s->origin + ([frame[@"now"] doubleValue] + [frame[@"wake"] doubleValue]) / 1000;
     NSString *title = [frame[@"label"] stringByAppendingString:@" — DROIDLESS"];
     dl_begin(s->window, title.UTF8String, 0, 0);
-    drawNode(s->window, frame[@"tree"], 0);
+    drawNode(s, frame[@"tree"], 0);
     dl_end(s->window);
     return 1;
 }

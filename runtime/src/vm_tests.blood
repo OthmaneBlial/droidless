@@ -452,3 +452,33 @@ test "reflection loads runtime annotations, invokes constructors and preserves t
         } }
     }
 }
+
+test "image metadata, guest assets and original compressed bytes survive host reads" {
+    provide { std.sys.Host, Platform } {
+        let bytes = std.sys.Fs.read("../fixtures/generated/images.apk")?
+        let apk = load_apk(bytes)?
+        let vm = Vm {}
+        launch(apk, mut vm)?
+        let handles: Vec<u64> = []
+        for h in vm.reachable()? {
+            let v = vm.view(h)?
+            if v.kind == "ImageView" { handles.push(v.image) }
+            if v.text.contains("XML pull OK") { assert v.text_color == 0xff202a36 && v.text_size == 20.0 }
+        }
+        assert handles.len() == 4
+        let session = retain(Session { vm })
+        let expected = ["png","png","jpg","webp"]
+        let empty: Vec<u8> = []
+        for n in 0..4 {
+            let file = std.sys.Fs.read("../examples/images/assets/sample.${expected[n]}")?
+            let size = read_image(session, handles[n], mut empty).to_u64()
+            let data = Vec.filled<u8>(size, 0)
+            assert read_image(session, handles[n], mut data).to_u64() == size
+            assert image_info(data.view_of())?.mime == image_info(file.view_of())?.mime
+            assert image_info(data.view_of())?.width == 96
+        }
+        assert read_image(session, 7, mut empty) == 0
+        assert close_session(session)
+        assert read_image(session, handles[0], mut empty) == 0
+    }
+}

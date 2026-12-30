@@ -25,6 +25,18 @@ fn service_object(mut vm: Vm, ctx: u64, name: str) -> u64 fails { Error } {
 fn app_service(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
     let h = reg(args, 0) ?? 0
     let b = reg(args, 1) ?? 0
+    if owner == "Landroid/view/ViewConfiguration;" {
+        match sig {
+            "get(Landroid/content/Context;)Landroid/view/ViewConfiguration;" => return .Some(single(shared_object(mut vm, owner)?))
+            "getScaledTouchSlop()I" => return .Some(integer(8))
+            "getScaledMaximumFlingVelocity()I" => return .Some(integer(8000))
+            "getScaledMinimumFlingVelocity()I" => return .Some(integer(50))
+            "getLongPressTimeout()I" => return .Some(integer(500))
+            "getTapTimeout()I" => return .Some(integer(100))
+            "getDoubleTapTimeout()I" => return .Some(integer(300))
+            _ => {}
+        }
+    }
     if owner == "Landroid/widget/OverScroller;" {
         match sig {
             "<init>(Landroid/content/Context;)V" | "<init>(Landroid/content/Context;Landroid/view/animation/Interpolator;)V" => {
@@ -37,6 +49,7 @@ fn app_service(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Optio
                 vm.set(h, "finished", 1)?
                 return .Some(ResultWord {})
             }
+            "getCurrX()I" | "getCurrY()I" | "getFinalX()I" | "getFinalY()I" => return .Some(single(vm.field(h, sig)?))
             "isFinished()Z" => return .Some(single(vm.field(h, "finished")?))
             "computeScrollOffset()Z" => return .Some(truth(vm.field(h, "finished")? == 0))
             _ => {}

@@ -24,6 +24,7 @@ struct Frame {
 }
 
 struct Vm {
+    image_bytes: u64 = 0
     typed: Map<u64, Vec<Resolved>> = Map.new<u64, Vec<Resolved>>()
     parsers: Map<u64, Parser> = Map.new<u64, Parser>()
     patterns: Map<u64, regex.PcreMatcher> = Map.new<u64, regex.PcreMatcher>()
@@ -178,6 +179,7 @@ fn Vm.collect(mut vm: Vm) {
     while i != 0 {
         i -= 1
         if !marked[i] {
+            if vm.heap[i].ty == BITMAP { vm.image_bytes -= vm.heap[i].bytes.len() }
             if vm.heap[i].ty == TYPED_ARRAY { let _ = vm.typed.remove(vm.heap[i].handle) }
             if vm.heap[i].ty == XML_PARSER || vm.heap[i].ty == ATTR_SET { let _ = vm.parsers.remove(vm.heap[i].handle) }
             if vm.heap[i].ty == PATTERN { let _ = vm.patterns.remove(vm.heap[i].handle) }

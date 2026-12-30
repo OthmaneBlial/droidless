@@ -11,6 +11,10 @@ struct Parser { tree: Vec<Element>, tags: Vec<Tag> = [] }
 fn tag_order(nodes: [Element], index: u64, depth: u64, mut tags: Vec<Tag>) fails { Error } {
     if depth > 256 || tags.len() >= 100002 { fail format_error("XML pull depth or event count") }
     tags.push(Tag { event: 2, index, depth })
+    if !nodes[index].body.is_empty() {
+        if !nodes[index].children.is_empty() { fail problem("unsupported mixed XML content") }
+        tags.push(Tag { event: 4, index, depth })
+    }
     for child in nodes[index].children { tag_order(nodes, child, depth + 1, mut tags)? }
     tags.push(Tag { event: 3, index, depth })
 }
@@ -26,7 +30,7 @@ fn Vm.parser(mut vm: Vm, move tree: Vec<Element>) -> u64 fails { Error } {
 
 fn Vm.attribute_set(mut vm: Vm, node: Element) -> u64 fails { Error } {
     let h = vm.alloc(ATTR_SET)?
-    let el = Element { name: node.name.clone(), attrs: node.attrs.clone(), line: node.line }
+    let el = Element { name: node.name.clone(), attrs: node.attrs.clone(), namespaces: node.namespaces.clone(), line: node.line }
     vm.parsers.insert(h, Parser { tree: [el], tags: [Tag { event: 2, index: 0, depth: 1 }] })
     h
 }
@@ -77,6 +81,24 @@ fn parser_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { E
             vm.heap[i].bits += 1
             return .Some(single(vm.tag(h)?.event))
         }
+        "nextText()Ljava/lang/String;" => {
+            if tag.event != 2 || !vm.attributes(h)?.children.is_empty() { fail problem("XML parser requires a text-only element") }
+            let body = vm.attributes(h)?.body.clone()
+            let i = vm.id(h)?
+            vm.heap[i].bits += if body.is_empty() { 1 } else { 2 }
+            return vm_reply(mut vm, move body)?
+        }
+        "isEmptyElementTag()Z" => return .Some(truth(tag.event == 2 && vm.attributes(h)?.children.is_empty() && vm.attributes(h)?.body.is_empty()))
+        "getNamespaceCount(I)I" => {
+            if b > tag.depth { fail thrown("IndexOutOfBoundsException", "namespace depth") }
+            let n = 0u64
+            if b > 0 { for ns in vm.attributes(h)?.namespaces { if ns.2 <= b { n += 1 } } }
+            return .Some(single(n))
+        }
+        "getNamespaceUri(I)Ljava/lang/String;" | "getNamespacePrefix(I)Ljava/lang/String;" => {
+            let item = vm.attributes(h)?.namespaces.get(b) ?? fail thrown("IndexOutOfBoundsException", "namespace index")
+            return vm_reply(mut vm, if sig.contains("Uri") { item.1.clone() } else { item.0.clone() })?
+        }
         "getEventType()I" => return .Some(single(tag.event))
         "getDepth()I" => return .Some(single(tag.depth))
         "getName()Ljava/lang/String;" => {
@@ -114,6 +136,12 @@ fn parser_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { E
     if b >= el.attrs.len() { fail thrown("IndexOutOfBoundsException", "attribute $b") }
     let attr = el.attrs[b].clone()
     match sig {
+        "getAttributePrefix(I)Ljava/lang/String;" => {
+            let prefix = ""
+            for ns in el.namespaces { if ns.1 == attr.uri { prefix = ns.0.clone() } }
+            if prefix.is_empty() { return .Some(single(0)) }
+            vm_reply(mut vm, move prefix)?
+        }
         "getAttributeNamespace(I)Ljava/lang/String;" => vm_reply(mut vm, attr.uri.clone())?
         "getAttributeName(I)Ljava/lang/String;" => vm_reply(mut vm, attr.name.clone())?
         "getAttributeValue(I)Ljava/lang/String;" => vm_reply(mut vm, value_text(attr.value))?
