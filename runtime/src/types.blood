@@ -238,9 +238,23 @@ fn Apk.is_a(apk: Apk, ty: str, target: str) -> bool {
     let goal = target[i..target.len()]
     if !from.starts_with("L") || !goal.starts_with("L") { return false }
     if goal == "Ljava/lang/Object;" { return true }
-    let work: Vec<str> = [from.clone()]
+    // Most checks walk a single chain. Allocate the graph traversal only
+    // when an APK class actually introduces interfaces.
+    let head = from.clone()
+    let depth = 0u64
+    while depth < 128 {
+        if head == goal || platform_interface(head, goal) { return true }
+        if apk.classes.lookup(head) is .Some(loc) {
+            let cls = apk.class_at(loc)
+            if !cls.interfaces.is_empty() { break }
+            head = cls.parent.clone()
+        } else { head = platform_parent(head) }
+        depth += 1
+        if head.is_empty() { return false }
+    }
+    let work: Vec<str> = [head]
     let seen = Set.new<str>()
-    while !work.is_empty() && seen.len() < 128 {
+    while !work.is_empty() && depth + seen.len() < 128 {
         let cur = work.pop() ?? break
         if cur == goal || platform_interface(cur, goal) { return true }
         if !seen.insert(cur.clone()) { continue }
@@ -254,18 +268,21 @@ fn Apk.is_a(apk: Apk, ty: str, target: str) -> bool {
 }
 
 fn Apk.resolve(apk: Apk, owner: str, sig: str) -> Option<Location> {
-    let name = owner.clone()
+    let loc = apk.classes.lookup(owner) ?? return .None
     for _ in 0..128 {
-        let .Some(loc) = apk.classes.lookup(name) else { break }
         let cls = apk.class_at(loc)
         if cls.methods.lookup(sig) is .Some(index) { return .Some(Location { module: loc.module, index }) }
         if sig.starts_with("<") { break }
-        name = cls.parent.clone()
+        loc = apk.classes.lookup(cls.parent) ?? break
     }
     .None
 }
 
 fn Apk.resolve_field(apk: Apk, owner: str, key: str) -> Option<Location> {
+    let .Some(direct) = apk.classes.lookup(owner) else { return .None }
+    if apk.class_at(direct).fields.lookup(key) is .Some(index) {
+        return .Some(Location { module: direct.module, index })
+    }
     // Resolve direct superinterfaces before the superclass, in declaration order.
     let pending: Vec<str> = [owner.clone()]
     let seen = Set.new<str>()
