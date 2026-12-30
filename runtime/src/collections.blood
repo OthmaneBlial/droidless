@@ -40,6 +40,30 @@ fn locate(apk: Apk, mut vm: Vm, h: u64, query: u64, step: u64, start: u64, rever
     NONE
 }
 
+// Sorted collections share the bounded item store. A guest comparator can
+// mutate that same collection, so check the version before reusing an index.
+fn tree_search(apk: Apk, mut vm: Vm, h: u64, key: u64, stride: u64) -> (u64, bool) needs { Platform } fails { Error } {
+    let i = vm.id(h)?
+    let version = vm.heap[i].bits
+    let cmp = vm.field(h,"comparator")?
+    if cmp == 0 && key == 0 { fail null_error() }
+    let low = 0u64
+    let high = vm.heap[i].items.len()/stride
+    if high == 0 {
+        let _ = guest_compare(apk,mut vm,cmp,key,key)?
+        if vm.heap[i].bits != version { fail modified() }
+    }
+    while low < high {
+        let mid = low+(high-low)/2
+        let member = vm.heap[i].items[mid*stride]
+        let order = guest_compare(apk,mut vm,cmp,key,member)?
+        if vm.heap[i].bits != version { fail modified() }
+        if order == 0 { return (mid*stride,true) }
+        if order < 0 { high = mid } else { low = mid+1 }
+    }
+    (low*stride,false)
+}
+
 fn cursor(mut vm: Vm, owner: u64) -> u64 fails { Error } {
     let h = vm.alloc(CURSOR)?
     if vm.get(owner)?.ty == COW {
@@ -117,6 +141,7 @@ fn map_methods(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<R
         "<init>()V" | "<init>(I)V" | "<init>(IF)V" | "<init>(IFZ)V" => {
             if key.to_i32() < 0 { fail thrown("IllegalArgumentException", "negative capacity") }
         }
+        "<init>(Ljava/util/Comparator;)V" => vm.set(h,"comparator",key)?
         "isEmpty()Z" => return .Some(truth(count == 0))
         "size()I" => return .Some(integer(count.to_i32()))
         "clear()V" => {
@@ -157,14 +182,19 @@ fn map_methods(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<R
             let strict = ty == "Ljava/util/Hashtable;" || ty == "Ljava/util/concurrent/ConcurrentHashMap;"
             if strict && (key == 0 || (put && value == 0)) { fail null_error() }
             let start = if sig.starts_with("containsValue") { 1u64 } else { 0u64 }
-            let n = locate(apk, mut vm, h, key, 2, start, false)?
+            let pos = count*2
+            let n = if ty == "Ljava/util/TreeMap;" && start == 0 {
+                let (idx,found) = tree_search(apk,mut vm,h,key,2)?
+                pos = idx
+                if found { idx } else { NONE }
+            } else { locate(apk, mut vm, h, key, 2, start, false)? }
             if sig.starts_with("contains") { return .Some(truth(n != NONE)) }
             let old = if n == NONE { 0u64 } else { vm.heap[i].items[n + 1] }
             if put {
                 if n == NONE {
                     if count >= 500000 { fail problem("Map capacity limit") }
-                    vm.heap[i].items.push(key)
-                    vm.heap[i].items.push(value)
+                    vm.heap[i].items.insert(pos,key) ?? fail modified()
+                    vm.heap[i].items.insert(pos+1,value) ?? fail modified()
                     vm.heap[i].bits += 1
                 } else { vm.heap[i].items[n + 1] = value }
             } else if n != NONE && sig.starts_with("remove") {
@@ -275,6 +305,13 @@ fn list_methods(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<
         }
         "push(Ljava/lang/Object;)Ljava/lang/Object;" | "add(Ljava/lang/Object;)Z" | "add(ILjava/lang/Object;)V" => {
             if n >= 1000000 { fail problem("collection limit") }
+            if ty == "Ljava/util/TreeSet;" {
+                let (idx,found) = tree_search(apk,mut vm,h,b,1)?
+                if found { return .Some(truth(false)) }
+                vm.heap[i].items.insert(idx,b) ?? fail modified()
+                vm.heap[i].bits += 1
+                return .Some(truth(true))
+            }
             if apk.is_a(ty, "Ljava/util/Set;") && locate(apk, mut vm, h, b, 1, 0, false)? != NONE { return .Some(truth(false)) }
             let indexed = sig.starts_with("add(I")
             if indexed {
@@ -313,7 +350,10 @@ fn list_methods(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<
         "indexOf(Ljava/lang/Object;)I" | "lastIndexOf(Ljava/lang/Object;)I" |
         "contains(Ljava/lang/Object;)Z" | "remove(Ljava/lang/Object;)Z" => {
             let version = vm.heap[i].bits
-            let pos = locate(apk, mut vm, h, b, 1, 0, sig.starts_with("last"))?
+            let pos = if ty == "Ljava/util/TreeSet;" {
+                let (idx,found) = tree_search(apk,mut vm,h,b,1)?
+                if found { idx } else { NONE }
+            } else { locate(apk, mut vm, h, b, 1, 0, sig.starts_with("last"))? }
             if sig.ends_with(")I") { return .Some(integer(pos.to_i32())) }
             if pos != NONE && sig.starts_with("remove") {
                 if version != vm.heap[i].bits { fail modified() }
@@ -402,4 +442,34 @@ fn collections(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<R
     if apk.is_a(ty, "Ljava/util/Map;") { return map_methods(apk, mut vm, ty, sig, args)? }
     if apk.is_a(ty, "Ljava/util/Collection;") { return list_methods(apk, mut vm, ty, sig, args)? }
     .None
+}
+
+test "ordered collections use compareTo equality, preserve key identity and iterate in order" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm {}
+        let map = vm.alloc("Ljava/util/TreeMap;")?
+        let set = vm.alloc("Ljava/util/TreeSet;")?
+        let a = vm.string("Alpha")?
+        let b = vm.string("Beta")?
+        let c = vm.string("Gamma")?
+        let put = "put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"
+        let add = "add(Ljava/lang/Object;)Z"
+        for k in [c,a,b] {
+            assert call(apk,mut vm,"",put,[map,k,k])?.bits == 0
+            assert call(apk,mut vm,"",add,[set,k])?.bits == 1
+        }
+        let copy = vm.string("Beta")?
+        assert call(apk,mut vm,"",put,[map,copy,0])?.bits == b
+        assert call(apk,mut vm,"",add,[set,copy])?.bits == 0
+        assert vm.get(set)?.items[1] == b && vm.get(map)?.items[2] == b
+        let keys = call(apk,mut vm,"","keySet()Ljava/util/Set;",[map])?.bits
+        for list in [set,keys] {
+            let it = call(apk,mut vm,"","iterator()Ljava/util/Iterator;",[list])?.bits
+            for key in [a,b,c] { assert call(apk,mut vm,"","next()Ljava/lang/Object;",[it])?.bits == key }
+        }
+        assert call(apk,mut vm,"","remove(Ljava/lang/Object;)Z",[set,copy])?.bits == 1
+        assert call(apk,mut vm,"","containsKey(Ljava/lang/Object;)Z",[map,b])?.bits == 1
+        assert (try call(apk,mut vm,"",add,[set,0])).is_err()
+    }
 }

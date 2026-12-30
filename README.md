@@ -57,6 +57,7 @@ Drop that same file into the [browser player](https://othmaneblial.github.io/dro
 | [Charmap and Cowsay](compatibility/README.md) | Compose Ωβ, change an ASCII balloon and expression | ✓ | ✓ |
 | [Tallyphant and DieDroid](compatibility/README.md) | Change a saved count, choose a die and roll it | ✓ | ✓ |
 | [Timesheet and MoneyBalance](compatibility/README.md) | Start and stop a task, split two expenses totaling $36.50 | ✓ | ✓ |
+| [Shopt](compatibility/README.md) | Price an item, tag it and check it off a shopping list | ✓ | ✓ |
 | [Rule of Three](compatibility/README.md) | Price 5 kg at 6 USD per 2 kg and get 15.00 USD | ✓ | ✓ |
 | [Counter](examples/counter/) · fixture | Increment and copy an edited string | ✓ | ✓ |
 

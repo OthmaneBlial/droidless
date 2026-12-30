@@ -650,9 +650,172 @@
       "origin": "third-party",
       "artifact_url": "https://f-droid.org/archive/eu.domob.shopt_10000.apk",
       "file": "Shopt.apk",
-      "status": "blocked",
-      "blocker": "unsupported API Ljava/util/TreeMap;-><init>()V",
-      "location": "Leu/domob/shopt/ShoppingListAdapter;->setData([Leu/domob/shopt/Shop;[Leu/domob/shopt/ListEntry;Ljava/util/Set;)V (DEX 1, pc 0x0004)"
+      "status": "interactive-subset",
+      "notes": "Create two shops, set Tea at $3.25, select the saved title from suggestions and tag it Breakfast. Expand Market and check the item.",
+      "actions": [
+        {
+          "menu": "Shops"
+        },
+        {
+          "focus": 0
+        },
+        {
+          "type": "Market"
+        },
+        {
+          "tap": [
+            366,
+            25
+          ]
+        },
+        {
+          "expect": "Market",
+          "checked": false
+        },
+        {
+          "focus": 0
+        },
+        {
+          "type": "Shop"
+        },
+        {
+          "tap": [
+            366,
+            25
+          ]
+        },
+        {
+          "expect": "Shop",
+          "checked": false
+        },
+        {
+          "back": true
+        },
+        {
+          "menu": "Items"
+        },
+        {
+          "focus": 0
+        },
+        {
+          "type": "Tea"
+        },
+        {
+          "tap": [
+            366,
+            25
+          ]
+        },
+        {
+          "expect": "Tea"
+        },
+        {
+          "click": "Market"
+        },
+        {
+          "expect": "Market",
+          "checked": true
+        },
+        {
+          "focus": 0
+        },
+        {
+          "type": "3.25"
+        },
+        {
+          "click": "Shop"
+        },
+        {
+          "focus": 1
+        },
+        {
+          "click": "Shop"
+        },
+        {
+          "back": true
+        },
+        {
+          "expect": "Tea",
+          "checked": false
+        },
+        {
+          "back": true
+        },
+        {
+          "focus": 0
+        },
+        {
+          "type": "Te"
+        },
+        {
+          "expect": "Tea"
+        },
+        {
+          "click": "Tea"
+        },
+        {
+          "tap": [
+            366,
+            25
+          ]
+        },
+        {
+          "expect": "$3.25"
+        },
+        {
+          "expect": "Market",
+          "checked": true
+        },
+        {
+          "focus": 0
+        },
+        {
+          "type": "Breakfast"
+        },
+        {
+          "click": "OK"
+        },
+        {
+          "expect": "Shop"
+        },
+        {
+          "click": "Market"
+        },
+        {
+          "expect": "Breakfast"
+        },
+        {
+          "expect": "Tea"
+        },
+        {
+          "expect": "$3.25"
+        },
+        {
+          "expect": "",
+          "checked": false
+        },
+        {
+          "tap": [
+            366,
+            149
+          ]
+        },
+        {
+          "expect": "",
+          "checked": true
+        }
+      ],
+      "callbacks": [
+        "Leu/domob/shopt/ListOfShops;->onAddClick(Landroid/view/View;)V",
+        "Leu/domob/shopt/ListOfItems;->onAddClick(Landroid/view/View;)V",
+        "Leu/domob/shopt/ItemDetailsAdapter$Row;->updatePriceMap()V",
+        "Leu/domob/shopt/DataAccess;->setItemShops(Leu/domob/shopt/Item;Ljava/util/Map;)V",
+        "Leu/domob/shopt/Shop;->compareTo(Ljava/lang/Object;)I",
+        "Leu/domob/shopt/ShoppingList;->onAddClick(Landroid/view/View;)V",
+        "Leu/domob/shopt/AddEntry;->onOkClick(Landroid/view/View;)V",
+        "Leu/domob/shopt/ShoppingListAdapter;->getChildView(IIZLandroid/view/View;Landroid/view/ViewGroup;)Landroid/view/View;",
+        "Leu/domob/shopt/ListEntry;->compareTo(Ljava/lang/Object;)I"
+      ]
     },
     {
       "package": "com.ciarang.tallyphant",

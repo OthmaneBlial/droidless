@@ -141,7 +141,10 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
         for (NSView *v in surface.subviews) {
             if (v.hidden) continue;
             if (action[@"checked"]) {
-                if ([v isKindOfClass:NSButton.class] && (((NSButton *)v).state == NSControlStateValueOn) == [action[@"checked"] boolValue])
+                if ([v isKindOfClass:NSButton.class] &&
+                    ([v.accessibilityRole isEqualToString:NSAccessibilityCheckBoxRole] ||
+                     [v.accessibilityRole isEqualToString:NSAccessibilityRadioButtonRole]) &&
+                    (((NSButton *)v).state == NSControlStateValueOn) == [action[@"checked"] boolValue])
                     [labels addObject:((NSButton *)v).title];
                 continue;
             }

@@ -20,6 +20,8 @@ Look for `Result 7:-1:at finish:image/png`. Replace the second click with `--bac
 - [Layout](../runtime/src/layout.blood) covers common linear, weighted, frame, relative and grid arrangements. [Custom measurement](../runtime/src/measurement.blood) calls guest overrides. Text metrics, wrapping, styles, vector paths and system controls are approximate. There is no general Android Canvas, OpenGL or native library support.
 - Horizontal and vertical `RelativeLayout` rules resolve independently. Wrapping a row accounts for siblings placed below another view. A true cycle on one axis fails with a layout diagnostic.
 
+[TreeMap and TreeSet](../runtime/src/collections.blood) compare keys through guest `compareTo` or the supplied comparator. They use a sorted array and binary search. Mutating the collection inside a comparator invalidates the search. The Shopt replay also exercises `CREATE VIEW`, SQL joins and focus callbacks that commit edited prices.
+
 [ListActivity](../runtime/src/list_activity.blood) installs a default list or finds `android.R.id.list` in a custom layout. The [Android list contract](https://developer.android.com/reference/android/app/ListActivity) connects the empty view, adapter and `onListItemClick` callback.
 - [Adapters](../runtime/src/adapters.blood) bind cells, listen for data changes and obtain guest item IDs. Materialization is bounded at 2,048 cells. The [grid fixture](../examples/grids/) checks a 64-bit ID, rebinding, image counts and collection of old cells.
 - [Bitmap handling](../runtime/src/bitmaps.blood) reads dimensions and retains original compressed bytes for platform decoding. [SwpieView](storage.md#selected-pictures) exercises JPEG, PNG and WebP files from an explicit grant.

@@ -283,7 +283,7 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
         if number_format(mut vm,owner,sig,args)? is .Some(v) { return v }
     }
     if owner == CALENDAR || owner == GREGORIAN || owner == DATE_FORMAT || owner == SIMPLE_DATE {
-        if calendar_api(mut vm,owner,sig,args)? is .Some(v) { return v }
+        if calendar_api(apk,mut vm,owner,sig,args)? is .Some(v) { return v }
     }
     if owner == CURRENCY || owner == DATE || owner == LOCALE || owner == LIST_BUNDLE || owner == RES_BUNDLE {
         if locale_call(apk, mut vm, owner, sig, args)? is .Some(v) { return v }

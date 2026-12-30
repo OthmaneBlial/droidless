@@ -20,13 +20,14 @@ These results are for the Blood runtime. Each pass requires the interaction and 
 | [DieDroid 1.3.0](https://github.com/logomancer/diedroid) | Roll a d4 → verify 1 to 4 → roll a d3 in Dice Pool → verify 1 to 3 → Back | Pass | Pass | Pass | Single die per roll |
 | [Timesheet 1.5](https://github.com/ambrice/timesheet) | Add a billable task → start Design → stop it | Pass | Pass | Pass | Widget updates stay in the guest session |
 | [MoneyBalance 1.0](https://github.com/inguin/moneybalance) | Validate a title → replace Anna → add Pizza twice using autocomplete → verify $36.50 | Pass | Pass | Pass | Basic USD split. Currency picker untested |
+| [Shopt 1.0](https://gitlab.com/shopt/shopt) | Add two shops → price Tea at $3.25 → tag Breakfast → check the item | Pass | Pass | Pass | Change fields before Back to commit the price |
 | [Rule of Three 1.0.1](https://github.com/jufickel/rdt) | 2 kg for 6 USD → request 5 kg → 15.00 USD → Reset all | Pass | Pass | Pass | Bounded decimal precision |
 
 The [Counter sample](../examples/counter/) and [other fixtures](../fixtures/generated/) are maintained here and counted separately. A pass refers to the path in that row. This is a compatibility experiment. Only use trusted APKs and isolated test data.
 
 ## Other public APKs
 
-Across 43 third-party binaries, 17 have a verified multi-action path. [SmallestAPK](https://github.com/krossovochkin/SmallestAPK/tree/c6e1063d8b6c3b3ad852db534a8ccd63b877e92e) displays **OK** headless, in AppKit and Chrome. It has no interactive path. The 25 cases below check the first failure on all three targets. A rejection during native startup happens before AppKit draws a window.
+Across 43 third-party binaries, 18 have a verified multi-action path. [SmallestAPK](https://github.com/krossovochkin/SmallestAPK/tree/c6e1063d8b6c3b3ad852db534a8ccd63b877e92e) displays **OK** headless, in AppKit and Chrome. It has no interactive path. The 24 cases below check the first failure on all three targets. A rejection during native startup happens before AppKit draws a window.
 
 The file stem in the second column is accepted by both commands. The [catalog](catalog.json) records the source, artifact URL, digest, full signature and first guest program counter when execution reached a DEX call.
 
@@ -59,7 +60,6 @@ python3 tools/check-contract.py --binary target/blood/droidless --corpus Scribbl
 | RPN 2.0.4 | `Rpn` | Open | Blocked | Blocked | Blocked | `AlertDialog$Builder.<init>` |
 | Scribbler 0.1.8 | `Scribbler` | Start | Blocked | Blocked | Blocked | `Binder.<init>` |
 | Shopping List Calculator 2.5 | `Shopping` | Open | Blocked | Blocked | Blocked | `JSONArray.<init>` |
-| Shopt 1.0 | `Shopt` | Open | Blocked | Blocked | Blocked | `TreeMap.<init>` |
 | Simple Deadlines 2.3.2 | `Deadlines` | Open | Blocked | Blocked | Blocked | `ActionBar.setNavigationMode` |
 | Trolly 1.4 | `Trolly` | Open | Blocked | Blocked | Blocked | `ListView.setOnCreateContextMenuListener` |
 

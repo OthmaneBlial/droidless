@@ -123,6 +123,7 @@ fn platform_parent(ty: str) -> str {
         | "Ljava/util/HashSet;"
         | "Ljava/util/TreeSet;" => "Ljava/util/AbstractSet;"
         "Ljava/util/HashMap;"
+        | "Ljava/util/TreeMap;"
         | "Ljava/util/WeakHashMap;" => "Ljava/util/AbstractMap;"
         "Ljava/util/Hashtable;" => "Ljava/util/Dictionary;"
         "Ljava/util/LinkedHashMap;"
@@ -208,7 +209,7 @@ fn platform_interface(ty: str, goal: str) -> bool {
         "Ljava/nio/channels/WritableByteChannel;" | "Ljava/nio/channels/ByteChannel;" |
         "Ljava/nio/channels/GatheringByteChannel;" | "Ljava/nio/channels/ScatteringByteChannel;" => ty == CHANNEL
         "Ljava/lang/CharSequence;" => ty == "Ljava/lang/String;" || ty == "Ljava/lang/StringBuilder;" || ty == "Ljava/lang/StringBuffer;"
-        "Ljava/lang/Comparable;" => ty == "Ljava/lang/String;" || ty == "Ljava/lang/Number;"
+        "Ljava/lang/Comparable;" => ty == "Ljava/lang/String;" || ty == "Ljava/lang/Number;" || ty == CALENDAR
         "Ljava/lang/Cloneable;" => ty == "Ljava/util/ArrayList;" || ty == "Ljava/util/HashMap;" || ty == "Ljava/util/HashSet;" ||
             ty == "Ljava/util/Hashtable;" || ty == "Ljava/util/concurrent/CopyOnWriteArrayList;"
         "Ljava/util/Queue;" => ty == "Ljava/util/AbstractQueue;"
@@ -217,6 +218,8 @@ fn platform_interface(ty: str, goal: str) -> bool {
             ty == "Ljava/util/concurrent/CopyOnWriteArrayList;" || ty.starts_with("Ldroidless/runtime/Unmodifiable") || ty == "Ljava/lang/String;" || ty == "Ljava/lang/Number;" || ty == "Ljava/lang/Boolean;" ||
             ty == "Ljava/util/HashMap;" || ty == "Ljava/util/ArrayList;" || ty == "Ljava/util/HashSet;"
         "Ljava/util/List;" | "Ljava/util/RandomAccess;" => ty == "Ljava/util/AbstractList;" || ty == "Ljava/util/concurrent/CopyOnWriteArrayList;"
+        "Ljava/util/SortedSet;" | "Ljava/util/NavigableSet;" => ty == "Ljava/util/TreeSet;"
+        "Ljava/util/SortedMap;" | "Ljava/util/NavigableMap;" => ty == "Ljava/util/TreeMap;"
         "Ljava/util/Set;" => ty == "Ljava/util/AbstractSet;"
         "Ljava/util/Map;" => ty == "Ljava/util/AbstractMap;" || ty == "Ljava/util/Hashtable;"
         "Ljava/util/Collection;" | "Ljava/lang/Iterable;" => ty == "Ljava/util/AbstractCollection;" || ty == "Ljava/util/concurrent/CopyOnWriteArrayList;"

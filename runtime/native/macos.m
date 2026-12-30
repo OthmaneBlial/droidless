@@ -374,6 +374,8 @@ void dl_view(void *opaque, const NativeView *node) {
             button.bezelStyle = NSBezelStyleRegularSquare;
             button.buttonType = !node->checkRole.length ? NSButtonTypeMomentaryPushIn :
                 [node->checkRole isEqualToString:@"radio"] ? NSButtonTypeRadio : NSButtonTypeSwitch;
+            if (node->checkRole.length) button.accessibilityRole = [node->checkRole isEqualToString:@"radio"]
+                ? NSAccessibilityRadioButtonRole : NSAccessibilityCheckBoxRole;
             view = button;
         } else if (node->kind == 2 || node->kind == 3) {
             NSTextField *text = [DroidlessTextField new];
