@@ -43,7 +43,7 @@ function stop(message, error = false) {
 function send(op, id, text) {
   if (!engine) return;
   if (pending >= 128) return stop('Input queue full. Please reopen the APK.', true);
-  engine.postMessage({op, id, text});
+  engine.postMessage({op, id, text, focused: document.hasFocus()});
   if (!pending++) {
     $('stage').setAttribute('aria-busy', 'true');
     arm();

@@ -38,7 +38,7 @@ fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> Result
     }
     if owner == CONFIG && s.op >= 0x52 && s.op < 0x60 {
         match f.key {
-            "orientation:I" | "screenWidthDp:I" | "screenHeightDp:I" | "smallestScreenWidthDp:I" |
+            "locale:Ljava/util/Locale;" | "orientation:I" | "screenWidthDp:I" | "screenHeightDp:I" | "smallestScreenWidthDp:I" |
             "keyboard:I" | "densityDpi:I" | "fontScale:F" | "uiMode:I" => {
                 if s.op < 0x59 { return single(vm.field(s.obj, f.name)?) }
                 vm.set(s.obj, f.name, s.value.bits)?

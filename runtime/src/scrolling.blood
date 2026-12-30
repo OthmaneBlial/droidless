@@ -1,0 +1,72 @@
+namespace droidless
+
+// Timed mode of Android OverScroller. The default curve is normalized at t = 1.
+priv fn viscous(t: f32) -> f32 {
+    let x = t * 8.0
+    if x < 1.0 { return x - (1.0 - (-x.to_f64()).exp().to_f32()) }
+    let start = (-1.0f64).exp().to_f32()
+    start + (1.0 - (1.0 - x.to_f64()).exp().to_f32()) * (1.0 - start)
+}
+
+priv fn finish_scroll(mut vm: Vm, h: u64) fails { Error } {
+    for axis in ["X","Y"] {
+        let end = vm.field(h,"getFinal${axis}()I")?
+        vm.set(h,"getCurr${axis}()I",end)?
+    }
+    vm.set(h,"finished",1)?
+}
+
+@overflow(wrap)
+fn scroll_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args,0)?
+    match sig {
+        "<init>(Landroid/content/Context;)V" | "<init>(Landroid/content/Context;Landroid/view/animation/Interpolator;)V" => {
+            if !apk.is_a(vm.get(reg(args,1)?)?.ty,"Landroid/content/Context;") { fail problem("invalid OverScroller context") }
+            let curve = reg(args,2) ?? 0
+            if curve != 0 && !apk.is_a(vm.get(curve)?.ty,"Landroid/view/animation/Interpolator;") {
+                fail problem("invalid OverScroller interpolator")
+            }
+            vm.set(h,"interpolator",curve)?
+            vm.set(h,"finished",1)?
+        }
+        "getStartX()I" | "getStartY()I" | "getCurrX()I" | "getCurrY()I" |
+        "getFinalX()I" | "getFinalY()I" | "getDuration()I" => return .Some(single(vm.field(h,sig)?))
+        "isFinished()Z" => return .Some(single(vm.field(h,"finished")?))
+        "forceFinished(Z)V" => vm.set(h,"finished",truth(reg(args,1)? != 0).bits)?
+        "abortAnimation()V" => finish_scroll(mut vm,h)?
+        "startScroll(IIII)V" | "startScroll(IIIII)V" => {
+            for axis in ["X","Y"] {
+                let i = if axis == "X" { 1u64 } else { 2u64 }
+                let x = int_at(args,i)?
+                vm.set(h,"getStart${axis}()I",integer(x).bits)?
+                vm.set(h,"getFinal${axis}()I",integer(x + int_at(args,i+2)?).bits)?
+            }
+            let now = vm.now
+            vm.set(h,"startTime",now)?
+            vm.set(h,"getDuration()I",reg(args,5) ?? 250)?
+            vm.set(h,"finished",0)?
+        }
+        "computeScrollOffset()Z" => {
+            if vm.field(h,"finished")? != 0 { return .Some(truth(false)) }
+            let elapsed = vm.now - vm.field(h,"startTime")?
+            let duration = vm.field(h,"getDuration()I")?.to_i32()
+            if duration <= 0 || elapsed >= duration.to_u64() { finish_scroll(mut vm,h)? }
+            else {
+                let curve = vm.field(h,"interpolator")?
+                let t = elapsed.to_f32()/duration.to_f32()
+                let p = if curve == 0 { viscous(t)/viscous(1.0) }
+                    else { fp(call(apk,mut vm,"","getInterpolation(F)F",[curve,float32(t).bits])?.bits) }
+                if !p.is_finite() { fail problem("invalid scroll interpolation") }
+                for axis in ["X","Y"] {
+                    let start = vm.field(h,"getStart${axis}()I")?.to_i32()
+                    let end = vm.field(h,"getFinal${axis}()I")?.to_i32()
+                    let delta = ((p * (end - start).to_f32()).to_f64() + 0.5).floor().to_i32()
+                    vm.set(h,"getCurr${axis}()I",integer(start+delta).bits)?
+                }
+            }
+            return .Some(truth(true))
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}

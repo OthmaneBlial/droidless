@@ -22,7 +22,7 @@ fn service_object(mut vm: Vm, ctx: u64, name: str) -> u64 fails { Error } {
     shared_object(mut vm, ty)?
 }
 
-fn app_service(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+fn app_service(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     let h = reg(args, 0) ?? 0
     let b = reg(args, 1) ?? 0
     if owner == "Landroid/view/KeyCharacterMap;" {
@@ -86,23 +86,9 @@ fn app_service(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Optio
             _ => {}
         }
     }
-    if owner == "Landroid/widget/OverScroller;" {
-        match sig {
-            "<init>(Landroid/content/Context;)V" | "<init>(Landroid/content/Context;Landroid/view/animation/Interpolator;)V" => {
-                let _ = vm.get(b)?
-                vm.set(h, "interpolator", reg(args, 2) ?? 0)?
-                vm.set(h, "finished", 1)?
-                return .Some(ResultWord {})
-            }
-            "abortAnimation()V" => {
-                vm.set(h, "finished", 1)?
-                return .Some(ResultWord {})
-            }
-            "getCurrX()I" | "getCurrY()I" | "getFinalX()I" | "getFinalY()I" => return .Some(single(vm.field(h, sig)?))
-            "isFinished()Z" => return .Some(single(vm.field(h, "finished")?))
-            "computeScrollOffset()Z" => return .Some(truth(vm.field(h, "finished")? == 0))
-            _ => {}
-        }
+    if owner == "Landroid/widget/OverScroller;" { return scroll_api(apk,mut vm,sig,args)? }
+    if owner == "Landroid/text/TextUtils;" && sig == "replace(Ljava/lang/CharSequence;[Ljava/lang/String;[Ljava/lang/CharSequence;)Ljava/lang/CharSequence;" {
+        return .Some(single(replace_plain(mut vm,h,b,reg(args,2)?)?))
     }
     if owner == "Landroid/text/TextUtils;" && sig == "indexOf(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)I" {
         let src = std.utf16.utf8_to_utf16(vm.get(h)?.text)

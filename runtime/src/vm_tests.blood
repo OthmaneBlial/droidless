@@ -627,3 +627,20 @@ test "Android throwable cause and message precede virtual fillInStackTrace" {
         assert err.message.contains("cause trace failed") && vm.frames.is_empty()
     }
 }
+
+test "TextUtils replaces first disjoint occurrences in the unmodified template" {
+    let vm = Vm {}
+    let h = vm.string("Café A B A")?
+    let a = vm.string("A")?
+    let b = vm.string("B")?
+    let src = vm.alloc("[Ljava/lang/String;")?
+    let dst = vm.alloc("[Ljava/lang/CharSequence;")?
+    let i = vm.id(src)?
+    let j = vm.id(dst)?
+    vm.heap[i].items = [b,a]
+    vm.heap[j].items = [a,b]
+    let text = replace_plain(mut vm,h,src,dst)?
+    assert vm.text(text)? == "Café B A A"
+    vm.heap[i].items = [a,a]
+    assert (try replace_plain(mut vm,h,src,dst)).is_err()
+}

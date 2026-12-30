@@ -21,6 +21,7 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
     if measurement(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }
     let i = vm.view_id(a)?
     match sig {
+        "setTransformationMethod(Landroid/text/method/TransformationMethod;)V" => vm.set(a,"transformation",b)?
         "getTransformationMethod()Landroid/text/method/TransformationMethod;" => return .Some(single(vm.field(a, "transformation")?))
         "getLayoutInflater()Landroid/view/LayoutInflater;" => return .Some(single(vm.field(a, "inflater")?))
         "setLayoutInflater(Landroid/view/LayoutInflater;)V" => vm.set(a, "inflater", b)?
@@ -153,6 +154,11 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
             let items = vm.get(a)?.items.clone()
             for h in items { vm.detach(a, h)? }
         }
+        "indexOfChild(Landroid/view/View;)I" => {
+            let children = vm.get(a)?.items
+            for n in 0..children.len() { if children[n] == b { return .Some(single(n)) } }
+            return .Some(integer(-1))
+        }
         "getChildCount()I" => return .Some(single(vm.get(a)?.items.len()))
         "getChildAt(I)Landroid/view/View;" => return .Some(single(vm.get(a)?.items.get(b) ?? 0))
         "requestFocus()Z" => {
@@ -166,6 +172,14 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
             if listener != 0 { let _ = call(apk, mut vm, "", "onFocusChange(Landroid/view/View;Z)V", [listener, a, b])? }
         }
         "requestApplyInsets()V" | "requestFitSystemWindows()V" | "requestLayout()V" => vm.set(a, "requested", 1)?
+        // Frames are repainted as a whole after each guest transaction.
+        "invalidate(Landroid/graphics/Rect;)V" => { let _ = vm.get(b)? }
+        "invalidate(IIII)V" => {}
+        "postInvalidateOnAnimation()V" => {
+            if vm.window_token(a)? != 0 { vm.redraw = true }
+        }
+        "hasWindowFocus()Z" => return .Some(truth(vm.window_focus && vm.window_token(a)? != 0))
+        "onAttachedToWindow()V" | "onDetachedFromWindow()V" => {}
         "onFinishInflate()V" | "invalidate()V" | "computeScroll()V" => {}
         _ => {
             if apk.is_a(owner, "Landroid/widget/TextView;") {

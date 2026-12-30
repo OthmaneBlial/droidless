@@ -54,6 +54,11 @@ fn add_view(apk: Apk, mut vm: Vm, h: u64, context: u64) -> u64 fails { Error } {
     let i = vm.id(h)?
     if vm.heap[i].view != NONE { return vm.heap[i].view }
     let base = apk.base(vm.heap[i].ty)?
+    if apk.classes.contains(vm.heap[i].ty) && (apk.resolve(vm.heap[i].ty,"onAttachedToWindow()V").is_some() ||
+       apk.resolve(vm.heap[i].ty,"onDetachedFromWindow()V").is_some()) { vm.watch_views.insert(h) }
+    if !vm.scrolling && apk.classes.contains(vm.heap[i].ty) {
+        vm.scrolling = apk.resolve(vm.heap[i].ty,"computeScroll()V").is_some()
+    }
     if !vm.custom_layout && apk.classes.contains(vm.heap[i].ty) {
         vm.custom_layout = apk.resolve(vm.heap[i].ty,"onMeasure(II)V").is_some() || apk.resolve(vm.heap[i].ty,"onLayout(ZIIII)V").is_some()
     }

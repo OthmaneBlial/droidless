@@ -83,6 +83,37 @@ async function gallery(page) {
   console.log('PASS SwpieView folder, 3 original bitmaps, full-screen swipes, taps and Back');
 }
 
+async function notepad(page) {
+  const app = resolve(__dirname, '../artifacts/apks/notepad-v1.0.0.apk');
+  assert.equal(sha(readFileSync(app)), require('../compatibility/catalog.json').apps.find(
+    a => a.package === 'ir.cafebazaar.notepad').sha256);
+  const fields = page.locator('#screen input, #screen textarea');
+  const label = text => page.locator('#screen').getByText(text, {exact: true});
+  await page.check('#persist');
+  await choose(page, app);
+  await label('You have no notes!').waitFor();
+  await label('＋').click();
+  await fields.nth(0).fill('Café');
+  await fields.nth(1).fill('Body');
+  await page.keyboard.press('Escape');
+  await label('Café').waitFor();
+  await label('Body').waitFor();
+  await page.reload();
+  await page.check('#persist');
+  await choose(page, app);
+  await label('Café').click();
+  await fields.nth(1).waitFor();
+  assert.equal(await fields.nth(0).inputValue(), 'Café');
+  assert.equal(await fields.nth(1).inputValue(), 'Body');
+  await page.keyboard.press('Escape');
+  // RecyclerView can briefly retain the outgoing row during its change animation.
+  await page.waitForFunction(() => [...document.querySelectorAll('#screen output')]
+    .filter(row => row.textContent === 'Café').length === 1);
+  await label('Body').waitFor();
+  await page.uncheck('#persist');
+  console.log('PASS Notepad create, type, Back, reload, SQLite restore and reopen');
+}
+
 async function check(browser) {
   const errors = [];
   const times = [];
@@ -186,6 +217,7 @@ async function check(browser) {
       }), ['sample.jpg', 'sample.png', 'sample.webp']);
       console.log('PASS folder denial, local selection, document query and image streams');
       await gallery(page);
+      await notepad(page);
       await choose(page, resolve(__dirname, '../fixtures/generated/results.apk'));
       await page.getByText('Open child', {exact: true}).click();
       await page.getByText('Return result', {exact: true}).click();

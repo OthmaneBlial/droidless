@@ -2,6 +2,11 @@
 // window queue, including AppKit hit testing, tracking and the field editor.
 #import <AppKit/AppKit.h>
 
+// Report a failed expectation to the test process without a macOS crash dialog.
+#define verify(condition, ...) do { if (!(condition)) { \
+    fprintf(stderr, "%s\n", [NSString stringWithFormat:__VA_ARGS__].UTF8String); _Exit(1); \
+} } while (0)
+
 static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
     NSView *surface = window.contentView;
     if (i == steps.count) {
@@ -23,19 +28,19 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
                 break;
             }
         }
-        NSCAssert(found, @"Missing control %@", action);
+        verify(found, @"Missing control %@", action);
         if (getenv("DROIDLESS_CONTROL_ACTIONS")) {
             if (input) {
-                NSCAssert([window makeFirstResponder:found], @"Cannot edit %@", action);
+                verify([window makeFirstResponder:found], @"Cannot edit %@", action);
             } else if ([found isKindOfClass:NSButton.class]) {
                 NSButton *button = (id)found;
-                NSCAssert(button.enabled && [button sendAction:button.action to:button.target], @"Disabled %@", action);
+                verify(button.enabled && [button sendAction:button.action to:button.target], @"Disabled %@", action);
             } else {
                 NSGestureRecognizer *tap = nil;
                 for (NSGestureRecognizer *recognizer in found.gestureRecognizers) {
                     if (recognizer.action == NSSelectorFromString(@"cellClicked:")) { tap = recognizer; break; }
                 }
-                NSCAssert(tap && tap.enabled && [NSApp sendAction:tap.action to:tap.target from:tap], @"Missing target %@", action);
+                verify(tap && tap.enabled && [NSApp sendAction:tap.action to:tap.target from:tap], @"Missing target %@", action);
             }
         } else {
             NSPoint point = [found convertPoint:NSMakePoint(NSMidX(found.bounds), NSMidY(found.bounds)) toView:nil];
@@ -47,7 +52,7 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
         }
     } else if (action[@"type"] && getenv("DROIDLESS_CONTROL_ACTIONS")) {
         NSTextView *editor = (id)window.firstResponder;
-        NSCAssert([editor isKindOfClass:NSTextView.class], @"Expected field editor");
+        verify([editor isKindOfClass:NSTextView.class], @"Expected field editor");
         [editor insertText:action[@"type"] replacementRange:NSMakeRange(editor.string.length, 0)];
     } else if (action[@"type"] || action[@"back"]) {
         NSString *text = action[@"type"] ?: @"\x1b";
@@ -67,17 +72,17 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
             NSImage *image = ((NSImageView *)v).image;
             if (image.valid && image.size.width > 0 && image.size.height > 0) ++count;
         }
-        NSCAssert(count == [action[@"images"] intValue], @"Expected %@ decoded images, found %d", action, count);
+        verify(count == [action[@"images"] intValue], @"Expected %@ decoded images, found %d", action, count);
     } else if (action[@"expect"]) {
         NSMutableArray *labels = [NSMutableArray array];
         for (NSView *v in surface.subviews) {
             if (v.hidden) continue;
             if ([v isKindOfClass:NSTextField.class]) [labels addObject:((NSTextField *)v).stringValue];
         }
-        NSCAssert([labels containsObject:action[@"expect"]], @"Expected %@ in %@", action, labels);
+        verify([labels containsObject:action[@"expect"]], @"Expected %@ in %@", action, labels);
         printf("PASS %s\n", [action[@"expect"] UTF8String]);
     } else {
-        NSCAssert(NO, @"Unknown test action %@", action);
+        verify(NO, @"Unknown test action %@", action);
     }
     int delay = [action[@"wait_ms"] intValue] ?: 100;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay*NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
@@ -94,11 +99,11 @@ static void start(void) {
                     NSString *json = NSProcessInfo.processInfo.environment[@"DROIDLESS_ACTIONS"];
                     NSArray *steps = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding]
                         options:0 error:NULL];
-                    NSCAssert(steps.count, @"Expected DROIDLESS_ACTIONS");
+                    verify(steps.count, @"Expected DROIDLESS_ACTIONS");
                     for (NSWindow *w in NSApp.windows) {
                         if (w.visible && [w.title hasSuffix:@" — DROIDLESS"]) { step(w, steps, 0); return; }
                     }
-                    NSCAssert(NO, @"No guest window");
+                    verify(NO, @"No guest window");
                 });
             }];
     }

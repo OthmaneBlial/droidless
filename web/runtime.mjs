@@ -57,8 +57,8 @@ function runtime(instance) {
         api.blood_free(ptr, length);
       }
     },
-    clock(elapsed) {
-      if (!api.droidless_time(handle, BigInt(Math.floor(elapsed)))) throw Error('Clock update failed.');
+    clock(elapsed, focused = false) {
+      if (!api.droidless_time(handle, BigInt(Math.floor(elapsed)), focused)) throw Error('Clock update failed.');
     },
     open(bytes, width, height, trace = false) {
       close();

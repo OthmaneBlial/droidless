@@ -28,13 +28,18 @@ fn observer_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
         "removeGlobalOnLayoutListener(Landroid/view/ViewTreeObserver$$OnGlobalLayoutListener;)V" |
         "removeOnGlobalLayoutListener(Landroid/view/ViewTreeObserver$$OnGlobalLayoutListener;)V" =>
             vm.listen(h, reg(args,1)?, sig.starts_with("add"))?
+        "addOnPreDrawListener(Landroid/view/ViewTreeObserver$$OnPreDrawListener;)V" |
+        "removeOnPreDrawListener(Landroid/view/ViewTreeObserver$$OnPreDrawListener;)V" => {
+            let group = vm.child(h,"preDraw","Ljava/util/ArrayList;")?
+            vm.listen(group,reg(args,1)?,sig.starts_with("add"))?
+        }
         "dispatchOnGlobalLayout()V" => notify_layout(apk, mut vm, h)?
         _ => return .None
     }
     .Some(ResultWord {})
 }
 
-fn view_notifications(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
+fn attachment_notifications(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
     let watch = vm.watch_views.clone()
     for h in watch.items_view() {
         if (vm.id(h) ?? NONE) == NONE { let _ = vm.watch_views.remove(h); continue }
@@ -43,6 +48,13 @@ fn view_notifications(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
         let source = vm.field(h, "attachListeners")?
         if current == previous { continue }
         vm.set(h, "attachToken", current)?
+        let ty = vm.get(h)?.ty.clone()
+        if previous != 0 && apk.resolve(ty,"onDetachedFromWindow()V").is_some() {
+            let _ = call(apk,mut vm,"","onDetachedFromWindow()V",[h])?
+        }
+        if current != 0 && apk.resolve(ty,"onAttachedToWindow()V").is_some() {
+            let _ = call(apk,mut vm,"","onAttachedToWindow()V",[h])?
+        }
         if source == 0 { continue }
         let listeners = vm.get(source)?.items.clone()
         for cb in listeners {
@@ -50,9 +62,21 @@ fn view_notifications(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
             if current != 0 { let _ = call(apk, mut vm, "", "onViewAttachedToWindow(Landroid/view/View;)V", [cb,h])? }
         }
     }
+}
+
+fn view_notifications(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
+    let watch = vm.watch_views.clone()
     for h in watch.items_view() {
         if (vm.id(h) ?? NONE) == NONE { continue }
         let observer = vm.field(h, "observer")?
-        if observer != 0 && vm.window_token(h)? != 0 { notify_layout(apk, mut vm, observer)? }
+        if observer == 0 || vm.window_token(h)? == 0 { continue }
+        notify_layout(apk, mut vm, observer)?
+        let group = vm.field(observer,"preDraw")?
+        if group != 0 {
+            let list = vm.get(group)?.items.clone()
+            for cb in list {
+                if call(apk,mut vm,"","onPreDraw()Z",[cb])?.bits == 0 { vm.redraw = true }
+            }
+        }
     }
 }

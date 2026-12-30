@@ -6,6 +6,8 @@ const METRICS: str = "Landroid/util/DisplayMetrics;"
 fn Vm.configuration(mut vm: Vm, h: u64) fails { Error } {
     let w = vm.width
     let height = vm.height
+    let locale = shared_object(mut vm,LOCALE)?
+    vm.set(h, "locale", locale)?
     vm.set(h, "orientation", if w > height { 2 } else { 1 })?
     vm.set(h, "keyboard", 2)?
     vm.set(h, "screenWidthDp", w)?
@@ -118,7 +120,7 @@ fn configuration_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fa
         }
         "equals(Landroid/content/res/Configuration;)Z" | "equals(Ljava/lang/Object;)Z" => {
             if other == 0 || vm.get(other)?.ty != CONFIG { return .Some(truth(false)) }
-            for key in ["orientation","keyboard","densityDpi","screenWidthDp","screenHeightDp","smallestScreenWidthDp","uiMode"] {
+            for key in ["orientation","keyboard","densityDpi","screenWidthDp","screenHeightDp","smallestScreenWidthDp","uiMode","locale"] {
                 if vm.field(h, key)? != vm.field(other, key)? { return .Some(truth(false)) }
             }
             let x = fp(vm.field(h, "fontScale")?)

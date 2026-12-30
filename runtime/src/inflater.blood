@@ -181,6 +181,6 @@ fn set_input(apk: Apk, mut vm: Vm, h: u64, text: str) needs { Platform } fails {
     let i = vm.view_id(h)?
     if !vm.views[i].editable || !vm.views[i].enabled { fail problem("View is not editable") }
     if text.len() > MIB { fail problem("input exceeds 1 MiB") }
+    change_focus(apk,mut vm,h)?
     change_text(apk, mut vm, h, text)?
-    vm.focus = h
 }

@@ -24,6 +24,9 @@ struct Frame {
 }
 
 struct Vm {
+    window_focus: bool = false
+    scrolling: bool = false
+    redraw: bool = false
     custom_layout: bool = false
     watch_views: Set<u64> = Set.new<u64>()
     touch: Touch = Touch {}

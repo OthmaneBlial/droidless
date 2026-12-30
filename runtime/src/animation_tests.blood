@@ -103,3 +103,49 @@ test "property animation reacts to replacement, delay, cancellation, reentry and
         } catch { failure => { std.sys.Stdio.eprintln(describe(failure)); fail failure } }
     }
 }
+
+const SCROLL_TEST: str = "Lorg/droidless/images/WidgetProbe;"
+
+fn check_scroll(apk: Apk, mut vm: Vm, method: str, expected: str) needs { Platform } fails { Error } {
+    let _ = call(apk,mut vm,SCROLL_TEST,"${method}()V",[])?
+    let word = call(apk,mut vm,SCROLL_TEST,"scrollState()Ljava/lang/String;",[])?.bits
+    let actual = vm.text(word)?
+    if actual != expected { fail problem("$method returned $actual, expected $expected") }
+}
+
+test "OverScroller supports both curves, signed distances and detached child removal in computeScroll" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/images.apk")?)?
+        let vm = Vm {}
+        try {
+            launch(apk,mut vm)?
+            check_scroll(apk,mut vm,"startScroll","true:false:10:20")?
+            vm.now += 500
+            let current = call(apk,mut vm,SCROLL_TEST,"scrollState()Ljava/lang/String;",[])?.bits
+            assert vm.text(current)? == "true:false:21:0"
+            check_scroll(apk,mut vm,"stopScroll","false:true:21:0")?
+            check_scroll(apk,mut vm,"abortScroll","false:true:31:-21")?
+            check_scroll(apk,mut vm,"startDefaultScroll","true:false:0:0")?
+            vm.now += 125
+            let mid = call(apk,mut vm,SCROLL_TEST,"scrollState()Ljava/lang/String;",[])?.bits
+            assert vm.text(mid)? == "true:false:969:-969"
+            check_scroll(apk,mut vm,"startLargeScroll","true:false:16777215:0")?
+            check_scroll(apk,mut vm,"startInstantScroll","true:true:4:6")?
+            let failed = call(apk,mut vm,SCROLL_TEST,"failedScroll()Landroid/widget/OverScroller;",[])?.bits
+            let _ = call(apk,mut vm,SCROLL_TEST,"clearScroll()V",[])?
+            let removed = call(apk,mut vm,SCROLL_TEST,"startFrame()Landroid/view/View;",[])?.bits
+            for expected in ["1:0:0","2:50:0","3:100:0"] {
+                event(apk,mut vm,"tick",0,"")?
+                let frame = call(apk,mut vm,SCROLL_TEST,"frameState()Ljava/lang/String;",[])?.bits
+                assert vm.text(frame)? == expected
+                assert vm.redraw == (expected != "3:100:0")
+                vm.now += 500
+            }
+            assert (try vm.id(removed)).is_err() && (try vm.id(failed)).is_err()
+            let _ = call(apk,mut vm,SCROLL_TEST,"failFrame()V",[])?
+            assert (try event(apk,mut vm,"tick",0,"")).is_err() && vm.frames.is_empty()
+            let _ = call(apk,mut vm,SCROLL_TEST,"recoverFrame()V",[])?
+            event(apk,mut vm,"tick",0,"")?
+        } catch { failure => { std.sys.Stdio.eprintln(describe(failure)); fail failure } }
+    }
+}

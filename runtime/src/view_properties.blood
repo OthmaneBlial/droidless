@@ -33,6 +33,8 @@ fn view_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
             if b != 0 { vm.set(h,"focusable",1)? }
         }
         "isFocusableInTouchMode()Z" => return .Some(single(vm.field(h, "focusableInTouchMode")?))
+        "setAccessibilityLiveRegion(I)V" => vm.set(h,"liveRegion",b)?
+        "getAccessibilityLiveRegion()I" => return .Some(single(vm.field(h,"liveRegion")?))
         "setImportantForAccessibility(I)V" => vm.set(h, "importantForAccessibility", b)?
         "getImportantForAccessibility()I" => return .Some(single(vm.field(h, "importantForAccessibility")?))
         "setOverScrollMode(I)V" => vm.set(h, "overScrollMode", b)?
@@ -143,6 +145,12 @@ fn view_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
                 let words = args.to_vec()
                 words[0] = handler
                 return handler_api(apk, mut vm, sig, words.view_of())?
+            }
+        }
+        "jumpDrawablesToCurrentState()V" => {
+            for key in ["background","foreground","drawable","checkmark","compound:0","compound:1","compound:2","compound:3"] {
+                let item = vm.field(h,key)?
+                if item != 0 { let _ = call(apk,mut vm,"","jumpToCurrentState()V",[item])? }
             }
         }
         "getBackground()Landroid/graphics/drawable/Drawable;" => return .Some(single(vm.field(h, "background")?))

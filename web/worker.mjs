@@ -76,7 +76,7 @@ self.onmessage = ({data}) => {
 async function receive(data) {
   try {
     const {op, id, text} = data;
-    if (op !== 'open') engine.clock(now() - origin);
+    if (op !== 'open') engine.clock(now() - origin, data.focused);
     const result = op === 'open' ? await open(data) : {frame: op === '--documents' ? select(text) : engine.event(op, id, text)};
     const current = new Set();
     result.images = [];

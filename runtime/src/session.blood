@@ -53,8 +53,9 @@ fn request(mut s: Session, op: str, id: u64, text: str) needs { Platform } fails
 }
 
 @export("droidless_time")
-pub fn sync_time(handle: u64, elapsed: u64) -> bool {
+pub fn sync_time(handle: u64, elapsed: u64, focused: bool) -> bool {
     let .Some(s) = std.hot.try_box_take<Session>(handle) else { return false }
+    s.vm.window_focus = focused
     s.vm.now = std.num.max(s.vm.now, std.num.min(elapsed, 0x7fffffffffffffff))
     !std.hot.try_box_put(handle, move s).is_some()
 }

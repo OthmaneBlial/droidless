@@ -3,7 +3,7 @@
 
 extern uint32_t droidless_directory(const uint8_t *, size_t);
 extern void droidless_release_root(uint32_t);
-extern bool droidless_time(uint64_t, uint64_t);
+extern bool droidless_time(uint64_t, uint64_t, bool);
 extern uint32_t droidless_event(uint64_t, const uint8_t *, size_t, uint64_t, const uint8_t *, size_t);
 extern uint32_t droidless_image(uint64_t, uint64_t, uint8_t *, size_t);
 extern uint32_t droidless_read(uint64_t, uint8_t *, size_t);
@@ -111,7 +111,7 @@ static int receive(void *context, uint32_t kind, size_t handle, const char *text
         default: return 1;
     }
     uint64_t elapsed = (uint64_t)(1000 * MAX(0, NSProcessInfo.processInfo.systemUptime - s->origin));
-    if (!droidless_time(s->session, elapsed)) { s->status = 1; return 0; }
+    if (!droidless_time(s->session, elapsed, dl_has_window_focus(s->window))) { s->status = 1; return 0; }
     droidless_event(s->session, (const uint8_t *)op, strlen(op), handle, (const uint8_t *)text, text ? strlen(text) : 0);
     return refresh(s) ? 2 : 0;
 }

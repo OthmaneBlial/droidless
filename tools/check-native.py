@@ -70,6 +70,12 @@ with tempfile.TemporaryDirectory() as tmp:
             {"click": "Start timer", "wait_ms": 1800}, {"expect": "Tick 1"},
             {"click": "Cancel timer"}, {"expect": "Timer cancelled"}])
     if not args.fixtures_only:
+        notepad = apk("notepad-v1.0.0.apk", "ir.cafebazaar.notepad")
+        replay(notepad, [{"expect": "You have no notes!"}, {"click": "＋"}, {"focus": 0}, {"type": "Café"},
+                         {"focus": 1}, {"type": "Body"}, {"back": True, "wait_ms": 400},
+                         {"expect": "Café"}, {"expect": "Body"}], data=tmp)
+        replay(notepad, [{"click": "Café"}, {"expect": "Café"}, {"expect": "Body"},
+                         {"back": True}, {"expect": "Notes"}], data=tmp)
         replay(apk("swpieview-1.3.2.apk", "org.voidptr.swpieview"),
                [{"images": 3}, {"image": True}, {"images": 1}, {"back": True}, {"images": 3}],
                setup=["--documents", assets])

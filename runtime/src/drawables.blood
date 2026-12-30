@@ -66,6 +66,10 @@ fn drawable_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWor
             vm.set(h, "filter", b)?
             vm.set(h, "mode", reg(args, 2)?)?
         }
+        "setTint(I)V" => {
+            let color = boxed(mut vm,COLORS,b)?
+            vm.set(h,"tint",color)?
+        }
         "setTintList(Landroid/content/res/ColorStateList;)V" => vm.set(h, "tint", b)?
         "setTintMode(Landroid/graphics/PorterDuff$$Mode;)V" => vm.set(h, "mode", b)?
         "setVisible(ZZ)Z" => {

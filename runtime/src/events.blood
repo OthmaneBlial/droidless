@@ -2,6 +2,7 @@ namespace droidless
 
 fn event(apk: Apk, mut vm: Vm, action: str, id: u64, text: str) needs { Platform } fails { Error } {
     vm.budget = 0
+    vm.redraw = false
     match action {
         "tick" => {}
         "touch" => touch_input(apk, mut vm, id, text)?
@@ -33,9 +34,12 @@ fn event(apk: Apk, mut vm: Vm, action: str, id: u64, text: str) needs { Platform
         }
         "focus" => {
             if !vm.reachable()?.contains(id) || !vm.view(id)?.editable { fail problem("inactive editor") }
-            vm.focus = id
+            change_focus(apk,mut vm,id)?
         }
-        "--focus-at" => vm.focus = edit(vm, id)?
+        "--focus-at" => {
+            let h = edit(vm,id)?
+            change_focus(apk,mut vm,h)?
+        }
         "--back" => {
             let h = vm.foreground()?
             let _ = call(apk, mut vm, "", "onBackPressed()V", [h])?
@@ -53,9 +57,18 @@ fn settle(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
     for _ in 0..32 {
         pump(apk, mut vm)?
         advance(apk, mut vm)?
+        attachment_notifications(apk,mut vm)?
         custom_layout(apk, mut vm)?
         view_notifications(apk, mut vm)?
-        // Lifecycle and layout callbacks can post zero-delay work at time zero.
+        // A callback may detach a later child during the same traversal.
+        if vm.scrolling {
+            for h in vm.reachable()? {
+                if vm.window_token(h)? != 0 && apk.resolve(vm.get(h)?.ty,"computeScroll()V").is_some() {
+                    let _ = call(apk,mut vm,"","computeScroll()V",[h])?
+                }
+            }
+        }
+        // A completed scroll can post immediate work to finalize drawer state.
         let again = !vm.starts.is_empty()
         for job in vm.jobs {
             if ready(vm, job)? { again = true; break }

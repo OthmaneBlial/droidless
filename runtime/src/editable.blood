@@ -114,3 +114,37 @@ fn sequence_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWor
     if !vm.get(a)?.items.contains(b) { return .Some(single(if key == "flags" { 0u64 } else { NONE })) }
     .Some(single(vm.field(a,"$key:$b")?))
 }
+
+// Android marks each first occurrence in the original sequence before replacing any of them.
+fn replace_plain(mut vm: Vm, template: u64, sources: u64, replacements: u64) -> u64 fails { Error } {
+    let source = vm.get(template)?
+    let from = vm.get(sources)?
+    let to = vm.get(replacements)?
+    let n = from.items.len()
+    if !source.items.is_empty() || from.ty != "[Ljava/lang/String;" || !to.ty.starts_with("[L") ||
+       n != to.items.len() || n > 16384 || source.text.len()*n > 64*MIB { fail problem("invalid, styled or oversized TextUtils.replace") }
+    let positions = Map.new<u64,u64>()
+    for i in 0..n {
+        let term = vm.get(from.items[i])?.text
+        if term.is_empty() { fail problem("empty replacement source") }
+        let pos = source.text.find(term) ?? continue
+        if positions.contains(pos) { fail problem("overlapping replacements") }
+        positions.insert(pos,i)
+    }
+    let out = ""
+    let last = 0u64
+    for pos in 0..source.text.len() {
+        let index = positions.get(pos) ?? continue
+        let dest = vm.get(to.items[index])?
+        if pos < last || !dest.items.is_empty() { fail problem("overlapping or styled replacements") }
+        if out.len() + pos - last + dest.text.len() > MIB { fail problem("text too long") }
+        out.push(source.text[last..pos])
+        out.push(dest.text)
+        last = pos + vm.get(from.items[index])?.text.len()
+    }
+    if out.len() + source.text.len() - last > MIB { fail problem("text too long") }
+    out.push(source.text[last..source.text.len()])
+    let h = vm.alloc(EDITABLE_TEXT)?
+    vm.set_text(h,move out)?
+    h
+}

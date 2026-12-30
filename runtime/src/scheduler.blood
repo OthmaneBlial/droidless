@@ -70,7 +70,7 @@ fn ready(vm: Vm, j: Job) -> bool fails { Error } {
 }
 
 fn next_wake(vm: Vm) -> i64 {
-    let next = 0x7fffffffffffffffu64
+    let next = if vm.redraw { delay(vm.now,16) } else { 0x7fffffffffffffffu64 }
     for j in vm.jobs {
         let when = if j.wait.reason.is_empty() { j.due } else { j.wait.until }
         if j.wait.reason == "wait" && when <= vm.now && !(ready(vm, j) ?? false) { continue }
