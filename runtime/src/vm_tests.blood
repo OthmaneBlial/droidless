@@ -406,3 +406,13 @@ test "themed inflater clones dispatch guest factories, include, merge and replac
         } }
     }
 }
+
+test "Android rectangle arithmetic, descendant offsets and foreign parents" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/images.apk")?)?
+        let vm = Vm {}
+        let host = vm.alloc("Landroid/app/Activity;")?
+        let ty = "Lorg/droidless/images/CoordinateContract;"
+        assert call(apk, mut vm, ty, "run(Landroid/app/Activity;)I", [host])?.bits == 1
+    }
+}

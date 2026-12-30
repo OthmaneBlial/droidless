@@ -1,0 +1,108 @@
+namespace droidless
+
+const RECT: str = "Landroid/graphics/Rect;"
+const RECT_F: str = "Landroid/graphics/RectF;"
+const MATRIX: str = "Landroid/graphics/Matrix;"
+
+fn fp(word: u64) -> f32 { std.f32.from_bits(word.to_u32()) }
+fn edge(n: u64) -> str { match n { 0 => "left", 1 => "top", 2 => "right", _ => "bottom" } }
+
+fn Vm.edges(mut vm: Vm, h: u64, xy: [u64]) fails { Error } {
+    for n in 0..4 { vm.set(h, edge(n), reg(xy, n)?)? }
+}
+
+fn Vm.copy_edges(mut vm: Vm, h: u64, source: u64, convert: bool) fails { Error } {
+    for n in 0..4 {
+        let v = vm.field(source, edge(n))?
+        vm.set(h, edge(n), if convert { float32(v.to_i32().to_f32()).bits } else { v })?
+    }
+}
+
+@overflow(wrap)
+fn Vm.offset_rect(mut vm: Vm, rect: u64, x: i32, y: i32) fails { Error } {
+    for n in 0..4 {
+        let pos = vm.field(rect, edge(n))?.to_i32()
+        vm.set(rect, edge(n), integer(pos + if n % 2 == 0 { x } else { y }).bits)?
+    }
+}
+
+@overflow(wrap)
+fn rect_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    let l = vm.field(h, "left")?
+    let t = vm.field(h, "top")?
+    let r = vm.field(h, "right")?
+    let d = vm.field(h, "bottom")?
+    match sig {
+        "<init>()V" | "setEmpty()V" => vm.edges(h, [0,0,0,0])?
+        "<init>(IIII)V" | "<init>(FFFF)V" | "set(IIII)V" | "set(FFFF)V" => vm.edges(h, args[1..args.len()])?
+        "<init>(Landroid/graphics/Rect;)V" | "set(Landroid/graphics/Rect;)V" |
+        "<init>(Landroid/graphics/RectF;)V" | "set(Landroid/graphics/RectF;)V" =>
+            vm.copy_edges(h, b, owner == RECT_F && sig.ends_with("Rect;)V"))?
+        "width()I" | "getWidth()I" => return .Some(integer(r.to_i32() - l.to_i32()))
+        "height()I" | "getHeight()I" => return .Some(integer(d.to_i32() - t.to_i32()))
+        "width()F" => return .Some(float32(fp(r) - fp(l)))
+        "height()F" => return .Some(float32(fp(d) - fp(t)))
+        "centerX()I" => return .Some(integer((l.to_i32() + r.to_i32()) >> 1))
+        "centerY()I" => return .Some(integer((t.to_i32() + d.to_i32()) >> 1))
+        "isEmpty()Z" => return .Some(truth(if owner == RECT_F { fp(l) >= fp(r) || fp(t) >= fp(d) }
+            else { l.to_i32() >= r.to_i32() || t.to_i32() >= d.to_i32() }))
+        "offset(II)V" => vm.offset_rect(h, b.to_i32(), int_at(args, 2)?)?
+        "intersects(IIII)Z" => return .Some(truth(l.to_i32() < int_at(args, 3)? && b.to_i32() < r.to_i32() &&
+            t.to_i32() < int_at(args, 4)? && int_at(args, 2)? < d.to_i32()))
+        "contains(II)Z" => return .Some(truth(l.to_i32() <= b.to_i32() && b.to_i32() < r.to_i32() &&
+            t.to_i32() <= int_at(args, 2)? && int_at(args, 2)? < d.to_i32()))
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+fn matrix_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    match sig {
+        "<init>()V" | "reset()V" => {
+            vm.set(h, "dx", 0)?
+            vm.set(h, "dy", 0)?
+        }
+        "set(Landroid/graphics/Matrix;)V" | "<init>(Landroid/graphics/Matrix;)V" => {
+            for axis in ["dx", "dy"] {
+                let v = if b == 0 { 0u64 } else { vm.field(b, axis)? }
+                vm.set(h, axis, v)?
+            }
+        }
+        "preTranslate(FF)Z" | "postTranslate(FF)Z" => {
+            let x = fp(vm.field(h, "dx")?) + fp(b)
+            let y = fp(vm.field(h, "dy")?) + fp(reg(args, 2)?)
+            vm.set(h, "dx", float32(x).bits)?
+            vm.set(h, "dy", float32(y).bits)?
+            return .Some(truth(true))
+        }
+        "mapRect(Landroid/graphics/RectF;)Z" => {
+            for n in 0..4 {
+                let v = fp(vm.field(b, edge(n))?) + fp(vm.field(h, if n % 2 == 0 { "dx" } else { "dy" })?)
+                vm.set(b, edge(n), float32(v).bits)?
+            }
+            return .Some(truth(true))
+        }
+        "isIdentity()Z" => return .Some(truth(fp(vm.field(h, "dx")?) == 0.0 && fp(vm.field(h, "dy")?) == 0.0))
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+@overflow(wrap)
+fn Vm.translate_rect(mut vm: Vm, parent: u64, child: u64, rect: u64, reverse: bool) fails { Error } {
+    let cursor = child
+    for _ in 0..129 {
+        if cursor == parent { return }
+        let next = vm.field(cursor, "parent")?
+        if next == 0 { fail thrown("IllegalArgumentException", "view is outside the subtree") }
+        let x = vm.field(cursor, "left")?.to_i32() - vm.field(cursor, "scrollX")?.to_i32()
+        let y = vm.field(cursor, "top")?.to_i32() - vm.field(cursor, "scrollY")?.to_i32()
+        if reverse { vm.offset_rect(rect, -x, -y)? } else { vm.offset_rect(rect, x, y)? }
+        cursor = next
+    }
+    fail problem("coordinate parent depth limit")
+}

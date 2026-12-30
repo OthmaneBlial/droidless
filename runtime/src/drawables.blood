@@ -1,0 +1,104 @@
+namespace droidless
+
+fn Vm.default_field(vm: Vm, h: u64, key: str, fallback: u64) -> u64 fails { Error } {
+    vm.get(h)?.fields.get(key) ?? fallback
+}
+
+fn invalidate_drawable(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Error } {
+    let owner = vm.field(h, "callback")?
+    if owner != 0 { let _ = call(apk, mut vm, "", "invalidateDrawable(Landroid/graphics/drawable/Drawable;)V", [owner, h])? }
+}
+
+fn drawable_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    let i = vm.id(h)?
+    match sig {
+        "<init>()V" | "onBoundsChange(Landroid/graphics/Rect;)V" | "jumpToCurrentState()V" => {}
+        "<init>(I)V" | "setColor(I)V" => vm.heap[i].bits = b
+        "setShape(I)V" => vm.set(h, "shape", b)?
+        "getColor()I" => return .Some(single(vm.heap[i].bits))
+        "<init>([Landroid/graphics/drawable/Drawable;)V" => {
+            let layers = vm.get(b)?.items.clone()
+            vm.heap[i].items = move layers
+        }
+        "<init>(Landroid/content/res/ColorStateList;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;)V" => {
+            vm.set(h, "ripple", b)?
+            vm.set(h, "content", reg(args, 2)?)?
+            vm.set(h, "mask", reg(args, 3)?)?
+        }
+        "getCallback()Landroid/graphics/drawable/Drawable$$Callback;" => return .Some(single(vm.field(h, "callback")?))
+        "setCallback(Landroid/graphics/drawable/Drawable$$Callback;)V" => vm.set(h, "callback", b)?
+        "invalidateSelf()V" => invalidate_drawable(apk, mut vm, h)?
+        "getConstantState()Landroid/graphics/drawable/Drawable$$ConstantState;" => return .Some(single(vm.field(h, "constant")?))
+        "getChangingConfigurations()I" => return .Some(single(vm.field(h, "configuration")?))
+        "setChangingConfigurations(I)V" => vm.set(h, "configuration", b)?
+        "getBounds()Landroid/graphics/Rect;" => return .Some(single(vm.child(h, "bounds", RECT)?))
+        "setBounds(IIII)V" | "setBounds(Landroid/graphics/Rect;)V" => {
+            let bounds = vm.child(h, "bounds", RECT)?
+            if args.len() == 2 { vm.copy_edges(bounds, b, false)? } else { vm.edges(bounds, args[1..args.len()])? }
+            let _ = call(apk, mut vm, "", "onBoundsChange(Landroid/graphics/Rect;)V", [h, bounds])?
+        }
+        "setColorFilter(ILandroid/graphics/PorterDuff$$Mode;)V" => {
+            vm.set(h, "filter", b)?
+            vm.set(h, "mode", reg(args, 2)?)?
+        }
+        "setTintList(Landroid/content/res/ColorStateList;)V" => vm.set(h, "tint", b)?
+        "setTintMode(Landroid/graphics/PorterDuff$$Mode;)V" => vm.set(h, "mode", b)?
+        "setVisible(ZZ)Z" => {
+            let changed = vm.default_field(h, "visible", 1)? != b
+            vm.set(h, "visible", b)?
+            if changed { invalidate_drawable(apk, mut vm, h)? }
+            return .Some(truth(changed))
+        }
+        "isVisible()Z" => return .Some(single(vm.default_field(h, "visible", 1)?))
+        "getLevel()I" => return .Some(single(vm.field(h, "level")?))
+        "setLevel(I)Z" => {
+            if vm.field(h, "level")? == b { return .Some(truth(false)) }
+            vm.set(h, "level", b)?
+            return .Some(call(apk, mut vm, "", "onLevelChange(I)Z", [h, b])?)
+        }
+        "isStateful()Z" | "onLevelChange(I)Z" | "onStateChange([I)Z" => return .Some(truth(false))
+        "getState()[I" => return .Some(single(vm.child(h, "state", "[I")?))
+        "setState([I)Z" => {
+            let old = vm.field(h, "state")?
+            if old == b || (old != 0 && b != 0 && vm.get(old)?.items == vm.get(b)?.items) { return .Some(truth(false)) }
+            vm.set(h, "state", b)?
+            return .Some(call(apk, mut vm, "", "onStateChange([I)Z", [h, b])?)
+        }
+        "mutate()Landroid/graphics/drawable/Drawable;" => return .Some(single(h))
+        "getIntrinsicWidth()I" => return .Some(single(vm.default_field(h, "width", NONE)?))
+        "getIntrinsicHeight()I" => return .Some(single(vm.default_field(h, "height", NONE)?))
+        "getMinimumWidth()I" | "getMinimumHeight()I" => {
+            let method = if sig.starts_with("getMinimumWidth") { "getIntrinsicWidth()I" } else { "getIntrinsicHeight()I" }
+            let n = call(apk, mut vm, "", method, [h])?.bits.to_i32()
+            return .Some(integer(std.num.max(n, 0i32)))
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+fn graphics_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    if owner == RECT || owner == RECT_F { return rect_api(mut vm, owner, sig, args)? }
+    if owner == MATRIX { return matrix_api(mut vm, sig, args)? }
+    if apk.is_a(owner, DRAWABLE) { return drawable_api(apk, mut vm, sig, args)? }
+    if (owner == "Landroid/graphics/drawable/Drawable$$ConstantState;" || owner == "Landroid/graphics/Path;") && sig == "<init>()V" {
+        return .Some(ResultWord {})
+    }
+    if owner == "Landroid/graphics/Color;" && sig == "alpha(I)I" { return .Some(single(reg(args, 0)? >> 24)) }
+    if owner == "Landroid/graphics/Paint;" || owner == "Landroid/text/TextPaint;" {
+        let h = reg(args, 0)?
+        let b = reg(args, 1) ?? 0
+        match sig {
+            "<init>()V" | "<init>(I)V" => vm.set(h, "flags", b)?
+            "setColor(I)V" => vm.set(h, "color", b)?
+            "setStrokeWidth(F)V" => vm.set(h, "strokeWidth", b)?
+            "setStyle(Landroid/graphics/Paint$$Style;)V" => vm.set(h, "style", b)?
+            "getColor()I" => return .Some(single(vm.default_field(h, "color", 0xff000000)?))
+            _ => return .None
+        }
+        return .Some(ResultWord {})
+    }
+    .None
+}

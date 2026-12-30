@@ -1,0 +1,68 @@
+namespace droidless
+
+fn view_geometry(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    let c = reg(args, 2) ?? 0
+    let i = vm.view_id(h)?
+    match sig {
+        "offsetDescendantRectToMyCoords(Landroid/view/View;Landroid/graphics/Rect;)V" |
+        "offsetRectIntoDescendantCoords(Landroid/view/View;Landroid/graphics/Rect;)V" =>
+            vm.translate_rect(h, b, c, sig.starts_with("offsetRect"))?
+        "layout(IIII)V" => {
+            let changed = false
+            for n in 0..4 {
+                if vm.field(h, edge(n))? != reg(args, n + 1)? { changed = true }
+            }
+            vm.edges(h, args[1..args.len()])?
+            vm.set(h, "laidOut", 1)?
+            if changed && apk.resolve(vm.get(h)?.ty, "onLayout(ZIIII)V").is_some() {
+                let _ = call(apk, mut vm, "", "onLayout(ZIIII)V", [h, 1, b, c, args[3], args[4]])?
+            }
+        }
+        "onLayout(ZIIII)V" => {}
+        "isLaidOut()Z" => return .Some(single(vm.field(h, "laidOut")?))
+        "getLeft()I" => return .Some(single(vm.field(h, "left")?))
+        "getTop()I" => return .Some(single(vm.field(h, "top")?))
+        "getRight()I" => return .Some(single(vm.field(h, "right")?))
+        "getBottom()I" => return .Some(single(vm.field(h, "bottom")?))
+        "getWidth()I" | "getHeight()I" => return rect_api(mut vm, RECT, sig, args)?
+        "getPaddingLeft()I" | "getPaddingStart()I" => return .Some(integer(vm.views[i].padding[0].to_i32()))
+        "getPaddingTop()I" => return .Some(integer(vm.views[i].padding[1].to_i32()))
+        "getPaddingRight()I" | "getPaddingEnd()I" => return .Some(integer(vm.views[i].padding[2].to_i32()))
+        "getPaddingBottom()I" => return .Some(integer(vm.views[i].padding[3].to_i32()))
+        "getScrollX()I" => return .Some(single(vm.field(h, "scrollX")?))
+        "getScrollY()I" => return .Some(single(vm.field(h, "scrollY")?))
+        "scrollTo(II)V" => {
+            vm.set(h, "scrollX", b)?
+            vm.set(h, "scrollY", c)?
+        }
+        "getMatrix()Landroid/graphics/Matrix;" => return .Some(single(vm.child(h, "matrix", MATRIX)?))
+        "getTranslationX()F" => return .Some(single(vm.field(h, "translationX")?))
+        "getTranslationY()F" => return .Some(single(vm.field(h, "translationY")?))
+        "setTranslationX(F)V" | "setTranslationY(F)V" => {
+            let matrix = vm.child(h, "matrix", MATRIX)?
+            let x = sig == "setTranslationX(F)V"
+            vm.set(h, if x { "translationX" } else { "translationY" }, b)?
+            vm.set(matrix, if x { "dx" } else { "dy" }, b)?
+        }
+        "getMinimumWidth()I" | "getSuggestedMinimumWidth()I" => return .Some(single(vm.field(h, "minWidth")?))
+        "getMinimumHeight()I" | "getSuggestedMinimumHeight()I" => return .Some(single(vm.field(h, "minHeight")?))
+        "setMinimumWidth(I)V" | "setMinWidth(I)V" => vm.set(h, "minWidth", b)?
+        "setMinimumHeight(I)V" | "setMinHeight(I)V" => vm.set(h, "minHeight", b)?
+        "setMeasuredDimension(II)V" => {
+            vm.set(h, "measuredWidth", b)?
+            vm.set(h, "measuredHeight", c)?
+        }
+        "getMeasuredWidth()I" => return .Some(single(vm.field(h, "measuredWidth")? & 0x00ffffff))
+        "getMeasuredHeight()I" => return .Some(single(vm.field(h, "measuredHeight")? & 0x00ffffff))
+        "getMeasuredState()I" => return .Some(single((vm.field(h, "measuredWidth")? & 0xff000000) | ((vm.field(h, "measuredHeight")? >> 16) & 0xff00)))
+        "getMeasuredWidthAndState()I" => return .Some(single(vm.field(h, "measuredWidth")?))
+        "getMeasuredHeightAndState()I" => return .Some(single(vm.field(h, "measuredHeight")?))
+        "getLayoutDirection()I" => return .Some(single(vm.field(h, "direction")?))
+        "setLayoutDirection(I)V" => vm.set(h, "direction", b)?
+        "getBaseline()I" => return .Some(integer(-1))
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}

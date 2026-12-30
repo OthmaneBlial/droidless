@@ -93,6 +93,9 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
 }
 
 fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    if owner.starts_with("Landroid/graphics/") || owner == "Landroid/text/TextPaint;" {
+        if graphics_api(apk, mut vm, owner, sig, args)? is .Some(v) { return .Some(v) }
+    }
     if owner == THEME { return style_api(apk, mut vm, owner, sig, args)? }
     if owner == RESOURCES { return resource_api(apk, mut vm, sig, args)? }
     if owner == TYPED_VALUE { return typed_value_api(mut vm, sig, args)? }
