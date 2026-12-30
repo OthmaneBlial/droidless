@@ -143,7 +143,10 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
                 [labels addObject:((NSTextField *)v).stringValue];
             }
         }
-        NSUInteger matches = [[NSCountedSet setWithArray:labels] countForObject:action[@"expect"]];
+        NSUInteger matches = 0;
+        for (NSString *label in labels) {
+            if ([action[@"contains"] boolValue] ? [label containsString:action[@"expect"]] : [label isEqualToString:action[@"expect"]]) ++matches;
+        }
         verify(action[@"count"] ? matches == [action[@"count"] unsignedIntegerValue] : matches > 0, @"Expected %@ in %@ (%@)", action, labels, window.title);
         printf("PASS %s\n", [action[@"expect"] UTF8String]);
     } else {

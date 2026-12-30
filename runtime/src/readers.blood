@@ -1,0 +1,68 @@
+namespace droidless
+
+const INPUT_READER: str = "Ljava/io/InputStreamReader;"
+const BUFFERED_READER: str = "Ljava/io/BufferedReader;"
+
+fn reader_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    if owner == INPUT_READER && sig == "<init>(Ljava/io/InputStream;)V" {
+        if vm.field(b,"opened")? == 0 || vm.field(b,"output")? != 0 { fail problem("unsupported InputStreamReader source") }
+        vm.set(h,"stream",b)?
+        return .Some(ResultWord {})
+    }
+    if owner == BUFFERED_READER && sig == "<init>(Ljava/io/Reader;)V" {
+        let stream = if vm.get(b)?.ty == STRING_READER {
+            let text = vm.text(b)?
+            let data: [u8] = text
+            vm.source_stream(data.to_vec())?
+        } else if vm.get(b)?.ty == INPUT_READER {
+            vm.field(b,"stream")?
+        } else { fail problem("unsupported BufferedReader source ${vm.get(b)?.ty}") }
+        vm.set(h,"stream",stream)?
+        return .Some(ResultWord {})
+    }
+    let stream = vm.field(h,"stream")?
+    if sig == "close()V" {
+        close_stream(mut vm,stream)?
+        return .Some(ResultWord {})
+    }
+    if owner != BUFFERED_READER || sig != "readLine()Ljava/lang/String;" { return .None }
+    if vm.field(stream,"closed")? != 0 { fail io_error("reader closed") }
+    let i = vm.id(stream)?
+    let pos = vm.heap[i].bits
+    let size = vm.heap[i].bytes.len()
+    if pos >= size { return .Some(single(0)) }
+    let end = pos
+    while end < size && vm.heap[i].bytes[end] != 10 && vm.heap[i].bytes[end] != 13 {
+        if end-pos >= MIB { fail io_error("line exceeds 1 MiB") }
+        end += 1
+    }
+    let text = utf8(vm.heap[i].bytes[pos..end]) ?? fail io_error("invalid UTF-8 reader input")
+    let next = end
+    if next < size && vm.heap[i].bytes[next] == 13 { next += 1 }
+    if next < size && vm.heap[i].bytes[next] == 10 { next += 1 }
+    vm.heap[i].bits = next
+    .Some(single(vm.string(move text)?))
+}
+
+test "BufferedReader consumes UTF-8, distinct line endings, empty lines and a final line without LF" {
+    provide { std.sys.Host, Platform } {
+        let vm = Vm {}
+        let bytes: [u8] = "Café\r\n\n1\r2"
+        let stream = vm.source_stream(bytes.to_vec())?
+        let input = vm.alloc(INPUT_READER)?
+        let reader = vm.alloc(BUFFERED_READER)?
+        let _ = reader_api(mut vm,INPUT_READER,"<init>(Ljava/io/InputStream;)V",[input,stream])?
+        let _ = reader_api(mut vm,BUFFERED_READER,"<init>(Ljava/io/Reader;)V",[reader,input])?
+        for line in ["Café","","1","2"] {
+            let .Some(s) = reader_api(mut vm,BUFFERED_READER,"readLine()Ljava/lang/String;",[reader])? else { fail problem("missing line") }
+            assert s.bits != 0 && vm.text(s.bits)? == line
+        }
+        let .Some(eof) = reader_api(mut vm,BUFFERED_READER,"readLine()Ljava/lang/String;",[reader])? else { fail problem("missing EOF") }
+        assert eof.bits == 0
+        let _ = reader_api(mut vm,BUFFERED_READER,"close()V",[reader])?
+        assert (try reader_api(mut vm,BUFFERED_READER,"readLine()Ljava/lang/String;",[reader])) is .Err(_)
+        assert vm.field(stream,"closed")? == 1
+    }
+}

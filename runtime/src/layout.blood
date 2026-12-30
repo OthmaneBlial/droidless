@@ -25,6 +25,12 @@ fn desired(vm: Vm, h: u64, depth: u64) -> Rect fails { Error } {
     if children.is_empty() {
         let font = std.num.clamp(positive(v.text_size), 10.0, 256.0)
         let size = units(v.text).to_f64()
+        if v.kind == "Spinner" && v.width == -2.0 && vm.field(h,"count")? != 0 {
+            let labels = vm.field(h,"displayed")?
+            let n = vm.field(h,"value")?
+            let idx = vm.array_pos(labels,n)?
+            size = units(vm.text(vm.heap[idx].items[n])?).to_f64()+3.0
+        }
         w = std.num.max(48.0, size * font * 0.58 + 18.0)
         height = match v.kind {
             "NumberPicker" | "Spinner" | "SeekBar" | "Button" | "EditText" | "CheckBox" | "RadioButton" | "Switch" => std.num.max(40.0, font + 20.0)
@@ -207,7 +213,7 @@ fn node_json(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64, inherited: u6
     let cell = vm.field(h, "cell")?
     let target = if v.listener != 0 || !v.xml_click.is_empty() || (cell != 0 && vm.field(cell, "itemClick")? != 0) { h } else { 0 }
     let live = vm.field(h,"liveRegion")?
-    let fallback = if (control == 1 || control == 3) && !v.has_background { 0xff20212au64 } else { inherited }
+    let fallback = if (control == 1 || control == 3 || control == 6) && !v.has_background { 0xff20212au64 } else { inherited }
     let default_color = ink(v.background,fallback)
     let foreground = if v.text_color == 0 { default_color } else { v.text_color }
     let options = if control >= 5 { "\"choice\":${std.json.encode(choice(vm,h)?)}, " } else { "" }

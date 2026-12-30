@@ -15,6 +15,7 @@ These results are for the Blood runtime. Each pass requires the interaction and 
 | [Page 1.2](https://github.com/8izzle/page) | Type a draft → Font size → 28 → Save | Pass | Pass | Pass | Sharing and clipboard untested |
 | [Bodha Converter 1.0](https://github.com/dillbyrne/Bodha-Converter) | Enter 255 → Hex → ff → Binary → 11111111 | Pass | Pass | Pass | ASCII table untested |
 | [Charmap 1.0.1](https://github.com/kkinder/Charmap) | Greek and Coptic → Show Editor → Ω then β → Ωβ | Pass | Pass | Pass | Clipboard is private to the VM. Long grids can extend past the viewport |
+| [Cowsay 1.4](https://github.com/rorist/Cowsay-android) | Type Droidless → Say → Think → Paranoid eyes | Pass | Pass | Pass | Image export and sharing untested |
 
 The [Counter sample](../examples/counter/) and [other fixtures](../fixtures/generated/) are maintained here and counted separately. A pass refers to the path in that row. This is a compatibility experiment. Only use trusted APKs and isolated test data.
 

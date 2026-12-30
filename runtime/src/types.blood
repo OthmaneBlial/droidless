@@ -64,7 +64,8 @@ fn platform_parent(ty: str) -> str {
         "Landroid/text/Spannable;"
         | "Landroid/text/SpannedString;" => "Landroid/text/Spanned;"
         "Landroid/text/Spanned;" => "Ljava/lang/CharSequence;"
-        "Ljava/io/StringReader;" => "Ljava/io/Reader;"
+        "Ljava/io/InputStreamReader;" | "Ljava/io/BufferedReader;" | "Ljava/io/StringReader;" => "Ljava/io/Reader;"
+        "Ljava/io/Reader;" => "Ljava/io/Closeable;"
         "Ljava/util/ListResourceBundle;" => "Ljava/util/ResourceBundle;"
         "Landroid/widget/ImageView$$ScaleType;" | "Landroid/graphics/PorterDuff$$Mode;" | "Landroid/graphics/Paint$$Cap;" |
         "Landroid/graphics/Paint$$Join;" | "Landroid/graphics/Paint$$Style;" | "Landroid/graphics/Path$$FillType;" |

@@ -47,12 +47,16 @@ fn text_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<R
         vm.set_text(a, move text)?
         return .Some(ResultWord {})
     }
-    if sig == "<init>([BII)V" || sig == "<init>([CII)V" {
+    if sig == "<init>([BII)V" || sig == "<init>([CII)V" || sig == "<init>([B)V" || sig == "<init>([C)V" {
+        let bytes_input = sig.starts_with("<init>([B")
+        let kind = if bytes_input { "[B" } else { "[C" }
+        if vm.get(b)?.ty != kind { fail problem("expected $kind string input") }
         let src = vm.get(b)?.items
-        let end = c + args[3]
-        if end > src.len() { fail thrown("StringIndexOutOfBoundsException", "buffer range") }
+        let length = if args.len() == 2 { src.len() } else { reg(args,3)? }
+        if c > src.len() || length > src.len()-c { fail thrown("StringIndexOutOfBoundsException", "buffer range") }
+        let end = c + length
         let text = ""
-        if sig == "<init>([BII)V" {
+        if bytes_input {
             let bytes: Vec<u8> = []
             for j in c..end { bytes.push(src[j].to_u8()) }
             text = utf8(bytes)?

@@ -28,6 +28,7 @@ static void drawNode(Surface *s, NSDictionary *node, size_t parentTarget, double
         .choice = node[@"choice"], .radius = [v[@"radius"] floatValue],
         .x = [r[@"x"] floatValue], .y = [r[@"y"] floatValue],
         .width = [r[@"width"] floatValue], .height = [r[@"height"] floatValue],
+        .font_family = [v[@"font_family"] unsignedIntValue], .font_style = [v[@"font_style"] unsignedIntValue],
         .text_size = [v[@"text_size"] floatValue], .alpha = alpha * [v[@"alpha"] floatValue],
         .text = [v[@"text"] UTF8String],
         .description = description.length ? description.UTF8String : NULL,

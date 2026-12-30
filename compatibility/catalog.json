@@ -705,6 +705,55 @@
         "Lcom/kkinder/charmap/Charmap;->onOptionsItemSelected(Landroid/view/MenuItem;)Z",
         "Lcom/kkinder/charmap/ButtonMapAdapter$1;->onClick(Landroid/view/View;)V"
       ]
+    },
+    {
+      "package": "ch.fixme.cowsay",
+      "title": "Cowsay",
+      "version": "1.4",
+      "license": "GPL-3.0-only",
+      "source": "https://github.com/rorist/Cowsay-android",
+      "sha256": "e32225d820ae4af3fa7712576ce44fbe82cb37594b0bf022af3f06af2f9dd45b",
+      "origin": "third-party",
+      "artifact_url": "https://f-droid.org/archive/ch.fixme.cowsay_5.apk",
+      "file": "Cowsay.apk",
+      "status": "interactive-subset",
+      "notes": "Type Droidless. Toggle Say to Think and select Paranoid. Match the balloon and expression generated from the APK's own cow asset.",
+      "actions": [
+        {
+          "focus": 0
+        },
+        {
+          "type": "Droidless"
+        },
+        {
+          "expect": "< Droidless >",
+          "contains": true
+        },
+        {
+          "click": "Say"
+        },
+        {
+          "expect": "( Droidless )",
+          "contains": true
+        },
+        {
+          "choose": [
+            1,
+            4
+          ]
+        },
+        {
+          "expect": "(@@)",
+          "contains": true
+        }
+      ],
+      "callbacks": [
+        "Lch/fixme/cowsay/Main$1;->onClick(Landroid/view/View;)V",
+        "Lch/fixme/cowsay/Main$2;->onTextChanged(Ljava/lang/CharSequence;III)V",
+        "Lch/fixme/cowsay/Main$4;->onItemSelected(Landroid/widget/AdapterView;Landroid/view/View;IJ)V",
+        "Lch/fixme/cowsay/Cow;->getCowFile()V",
+        "Lch/fixme/cowsay/Cow;->getFinalCow()Ljava/lang/String;"
+      ]
     }
   ]
 }

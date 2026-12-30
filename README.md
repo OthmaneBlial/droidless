@@ -49,6 +49,8 @@ Drop that same file into the [browser player](https://othmaneblial.github.io/dro
 | [Notepad](tools/fetch-notepad.sh) | Write, reopen, back up and restore a note | ✓ | ✓ |
 | [SwpieView](tools/fetch-swpieview.sh) | Choose a folder, open an image and go back | ✓ | ✓ |
 | [Holo Counter, Bad Pixel Detector and Simple Chess Clock](compatibility/README.md) | Reset a count, swipe through colors, switch and pause clocks | ✓ | ✓ |
+| [ND Filter, Page and Bodha Converter](compatibility/README.md) | Recalculate exposure, change the note font, convert 255 to ff | ✓ | ✓ |
+| [Charmap and Cowsay](compatibility/README.md) | Compose Ωβ, change an ASCII balloon and expression | ✓ | ✓ |
 | [Counter](examples/counter/) · fixture | Increment and copy an edited string | ✓ | ✓ |
 
 Compatibility is per interaction. Use trusted APKs. Droidless implements a small subset of Android and does not provide an Android security sandbox. [Check the version, evidence and first blocker for each app →](compatibility/README.md)

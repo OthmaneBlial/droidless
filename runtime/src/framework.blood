@@ -206,6 +206,9 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     if owner == FILE {
         if file_api(apk, mut vm, sig, args)? is .Some(v) { return v }
     }
+    if owner == INPUT_READER || owner == BUFFERED_READER {
+        if reader_api(mut vm,owner,sig,args)? is .Some(v) { return v }
+    }
     if owner == FILE_IN || owner == FILE_OUT || owner == "Ljava/io/InputStream;" || owner == "Ljava/io/OutputStream;" {
         if stream_api(apk, mut vm, owner, sig, args)? is .Some(v) { return v }
     }

@@ -216,9 +216,9 @@ async function corpus(browser) {
     const point = (x, y) => [box.x + x * box.width / 390, box.y + y * box.height / 620];
     for (const step of app.actions) {
       if ('expect' in step) {
-        await page.waitForFunction(({expect, count = 1, font}) =>
+        await page.waitForFunction(({expect, count = 1, font, contains}) =>
           Array.from(document.querySelectorAll('#screen output, #screen input:not([type=range]), #screen textarea, #screen button'))
-            .filter(el => (el.value || el.textContent) === expect &&
+            .filter(el => (contains ? (el.value || el.textContent).includes(expect) : (el.value || el.textContent) === expect) &&
               (!font || parseFloat(getComputedStyle(el).fontSize) === font)).length === count, step);
       } else if (step.icons) {
         const icons = await screen.locator('button').evaluateAll(async buttons => {

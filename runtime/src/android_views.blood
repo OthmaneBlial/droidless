@@ -25,6 +25,13 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
     if measurement(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }
     let i = vm.view_id(a)?
     match sig {
+        "setMovementMethod(Landroid/text/method/MovementMethod;)V" => {
+            if b != 0 && vm.get(b)?.ty != "Landroid/text/method/ScrollingMovementMethod;" { fail problem("unsupported text movement method") }
+            vm.set(a,"movement",b)?
+            vm.views[i].scroll_text = b != 0
+        }
+        "getMovementMethod()Landroid/text/method/MovementMethod;" => return .Some(single(vm.field(a,"movement")?))
+        "getLineHeight()I" => return .Some(single((vm.views[i].text_size*1.2 + 0.5).to_u64()))
         "setTransformationMethod(Landroid/text/method/TransformationMethod;)V" => vm.set(a,"transformation",b)?
         "getTransformationMethod()Landroid/text/method/TransformationMethod;" => return .Some(single(vm.field(a, "transformation")?))
         "getLayoutInflater()Landroid/view/LayoutInflater;" => return .Some(single(vm.field(a, "inflater")?))

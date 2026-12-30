@@ -411,7 +411,10 @@ void dl_view(void *opaque, const NativeView *node) {
         [surface.inputClips removeObjectForKey:view];
         [surface.paintClips removeObjectForKey:view];
     }
-    view.layer.backgroundColor = node->has_background ? color(node->background).CGColor : NULL;
+    BOOL surfaceControl = node->kind == 1 || node->kind == 3 || node->kind == 6;
+    NSColor *backing = node->has_background ? color(node->background) :
+        (surfaceControl ? color(0xfff6f7fa) : NSColor.clearColor);
+    view.layer.backgroundColor = backing.CGColor;
     NSString *text = [NSString stringWithUTF8String:node->text];
     NSString *description = node->description ? [NSString stringWithUTF8String:node->description] : nil;
     view.accessibilityLabel = description;
@@ -463,7 +466,7 @@ void dl_view(void *opaque, const NativeView *node) {
         field.selectable = node->editable != 0;
         field.font = viewFont(node);
         field.textColor = color(node->foreground);
-        field.backgroundColor = node->has_background ? color(node->background) : NSColor.clearColor;
+        field.backgroundColor = backing;
         field.alignment = (node->gravity&7)==5 ? NSTextAlignmentRight : ((node->gravity&7)==1 ? NSTextAlignmentCenter : NSTextAlignmentLeft);
         if (![field.stringValue isEqualToString:text]) field.stringValue = text;
         field.accessibilityLabel = description ?: text;

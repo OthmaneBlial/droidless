@@ -140,7 +140,8 @@ def replay_public(name):
             else:
                 labels = [v["text"] for v in views(tree) if v["kind"] in ("TextView", "EditText", "Button", "CheckedTextView")
                           and ("font" not in action or v["text_size"] == action["font"])]
-                if labels.count(action["expect"]) != action.get("count", 1):
+                matches = sum(action["expect"] in text for text in labels) if action.get("contains") else labels.count(action["expect"])
+                if matches != action.get("count", 1):
                     raise ValueError(f"step {step} expected {action}, saw {labels[:16]}")
             print("PASS", name, step, action, flush=True)
         else:

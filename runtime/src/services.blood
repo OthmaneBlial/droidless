@@ -42,6 +42,9 @@ fn app_service(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Optio
             _ => return .None
         }
     }
+    if owner == "Landroid/text/method/ScrollingMovementMethod;" && sig == "getInstance()Landroid/text/method/MovementMethod;" {
+        return .Some(single(shared_object(mut vm,owner)?))
+    }
     if owner == "Landroid/view/KeyCharacterMap;" {
         match sig {
             "load(I)Landroid/view/KeyCharacterMap;" => {

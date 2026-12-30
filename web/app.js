@@ -90,6 +90,10 @@ function draw(node, active, parent = main, inherited = 0, alpha = 1) {
   el.style.color = color(node.foreground);
   el.style.borderRadius = v.radius ? v.radius + 'px' : '';
   el.style.backgroundColor = v.has_background || v.background ? color(v.background) : '';
+  el.style.fontFamily = ['', 'serif', 'monospace'][v.font_family] || '';
+  el.style.fontWeight = v.font_style & 1 ? 'bold' : '';
+  el.style.fontStyle = v.font_style & 2 ? 'italic' : '';
+  el.classList.toggle('scroll-text', v.scroll_text);
   el.style.fontSize = Math.min(256, Math.max(1, v.text_size)) + 'px';
   el.style.textAlign = (v.gravity & 7) === 5 ? 'right' : (v.gravity & 7) === 1 ? 'center' : '';
   el.style.justifyContent = el.style.textAlign === 'right' ? 'flex-end' : el.style.textAlign;

@@ -58,6 +58,11 @@ fn resource_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWor
             vm.configuration(cfg)?
             return .Some(single(cfg))
         }
+        "openRawResource(I)Ljava/io/InputStream;" => {
+            let path = apk.resources.string(b)?
+            let .Some(data) = apk.files.get_view(path) else { fail resource_fault(b) }
+            return .Some(single(vm.source_stream(data.to_owned())?))
+        }
         "newTheme()Landroid/content/res/Resources$$Theme;" => return .Some(single(vm.alloc(THEME)?))
         "obtainAttributes(Landroid/util/AttributeSet;[I)Landroid/content/res/TypedArray;" =>
             return .Some(single(obtain(apk, mut vm, 0, sig, args)?))
