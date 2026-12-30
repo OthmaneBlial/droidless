@@ -1,0 +1,88 @@
+namespace droidless
+
+fn view_animator(mut vm: Vm, h: u64) -> u64 fails { Error } {
+    let a = vm.child(h,"animator",VIEW_ANIMATOR)?
+    if vm.field(a,"target")? == 0 {
+        vm.set(a,"target",h)?
+        vm.set(a,"duration",300)?
+        let _ = vm.child(a,"interpolator",EASE)?
+    }
+    a
+}
+
+fn start_pending(apk: Apk, mut vm: Vm, controller: u64) needs { Platform } fails { Error } {
+    clear_frame(mut vm,controller)?
+    let a = vm.field(controller,"pending")?
+    if a == 0 { return }
+    vm.set(controller,"pending",0)?
+    let h = vm.field(controller,"target")?
+    vm.set(a,"target",h)?
+    vm.set(a,"controller",controller)?
+    for name in ["duration","delay","interpolator"] {
+        let v = vm.field(controller,name)?
+        vm.set(a,name,v)?
+    }
+    vm.listen(controller,a,true)?
+    let count = vm.field(h,"transient")?
+    vm.set(h,"transient",count+1)?
+    start_animation(apk,mut vm,a)?
+}
+
+fn animate_property(apk: Apk, mut vm: Vm, a: u64, name: str, goal: u64) needs { Platform } fails { Error } {
+    if !fp(goal).is_finite() { fail problem("invalid property target") }
+    let running = vm.get(a)?.items.clone()
+    for prev in running {
+        if vm.field(prev,name)? == 0 { continue }
+        vm.set(prev,name,0)?
+        let left = vm.field(prev,"properties")?-1
+        vm.set(prev,"properties",left)?
+        if left == 0 { finish_animation(apk,mut vm,prev,true)? }
+    }
+    let h = vm.field(a,"target")?
+    let start = call(apk,mut vm,"","get${name}()F",[h])?.bits
+    let fresh = vm.field(a,"pending")? == 0
+    let next = vm.child(a,"pending",VALUE_ANIMATOR)?
+    if vm.field(next,name)? == 0 {
+        let count = vm.field(next,"properties")?
+        vm.set(next,"properties",count+1)?
+    }
+    vm.set(next,name,1)?
+    vm.set(next,"from:$name",start)?
+    vm.set(next,"to:$name",goal)?
+    if fresh {
+        let now = vm.now
+        queue_frame(mut vm,a,now)?
+    }
+}
+
+fn property_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let a = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    match sig {
+        "setDuration(J)Landroid/view/ViewPropertyAnimator;" => vm.set(a,"duration",nonnegative_millis(args,1)?)?
+        "setStartDelay(J)Landroid/view/ViewPropertyAnimator;" => vm.set(a,"delay",nonnegative_millis(args,1)?)?
+        "getDuration()J" => return .Some(wide(vm.field(a,"duration")?))
+        "getStartDelay()J" => return .Some(wide(vm.field(a,"delay")?))
+        "setListener(Landroid/animation/Animator$$AnimatorListener;)Landroid/view/ViewPropertyAnimator;" => vm.set(a,"listeners",b)?
+        "setUpdateListener(Landroid/animation/ValueAnimator$$AnimatorUpdateListener;)Landroid/view/ViewPropertyAnimator;" => vm.set(a,"updates",b)?
+        "setInterpolator(Landroid/animation/TimeInterpolator;)Landroid/view/ViewPropertyAnimator;" => vm.set(a,"interpolator",b)?
+        "getInterpolator()Landroid/animation/TimeInterpolator;" => return .Some(single(vm.field(a,"interpolator")?))
+        "alpha(F)Landroid/view/ViewPropertyAnimator;" => animate_property(apk,mut vm,a,"Alpha",b)?
+        "translationX(F)Landroid/view/ViewPropertyAnimator;" => animate_property(apk,mut vm,a,"TranslationX",b)?
+        "translationY(F)Landroid/view/ViewPropertyAnimator;" => animate_property(apk,mut vm,a,"TranslationY",b)?
+        "translationZ(F)Landroid/view/ViewPropertyAnimator;" => animate_property(apk,mut vm,a,"TranslationZ",b)?
+        "start()V" => {
+            start_pending(apk,mut vm,a)?
+            return .Some(ResultWord {})
+        }
+        "cancel()V" => {
+            clear_frame(mut vm,a)?
+            vm.set(a,"pending",0)?
+            let list = vm.get(a)?.items.clone()
+            for running in list { finish_animation(apk,mut vm,running,true)? }
+            return .Some(ResultWord {})
+        }
+        _ => return .None
+    }
+    .Some(single(a))
+}

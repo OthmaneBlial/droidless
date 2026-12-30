@@ -14,7 +14,16 @@ fn drawable_states(apk: Apk, mut vm: Vm, h: u64, extra: u64) -> u64 needs { Plat
     if extra > 100000 { fail problem("drawable state capacity limit") }
     let parent = vm.field(h, "parent")?
     if vm.field(h, "duplicate")? != 0 && parent != 0 {
-        return call(apk, mut vm, "", "onCreateDrawableState(I)[I", [parent, extra])?.bits
+        let checked = vm.view(h)?.checked
+        let capacity = if checked { extra+1 } else { extra }
+        let state = call(apk, mut vm,"","onCreateDrawableState(I)[I",[parent,capacity])?.bits
+        if checked {
+            let i = vm.id(state)?
+            for n in 0..vm.heap[i].items.len() {
+                if vm.heap[i].items[n] == 0 { vm.heap[i].items[n] = 16842912; break }
+            }
+        }
+        return state
     }
     let v = vm.view(h)?
     let base: Vec<u64> = []
@@ -44,8 +53,8 @@ fn drawable_states(apk: Apk, mut vm: Vm, h: u64, extra: u64) -> u64 needs { Plat
 fn refresh_state(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Error } {
     let _ = call(apk, mut vm, "", "drawableStateChanged()V", [h])?
     let parent = vm.field(h, "parent")?
-    if parent != 0 && vm.field(parent, "aggregate")? != 0 {
-        let _ = call(apk, mut vm, "", "refreshDrawableState()V", [parent])?
+    if parent != 0 {
+        let _ = call(apk, mut vm, "", "childDrawableStateChanged(Landroid/view/View;)V", [parent,h])?
     }
 }
 
@@ -67,6 +76,16 @@ fn state_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> 
             if bg != 0 && call(apk, mut vm, "", "isStateful()Z", [bg])?.bits != 0 {
                 let states = call(apk, mut vm, "", "getDrawableState()[I", [h])?.bits
                 let _ = call(apk, mut vm, "", "setState([I)Z", [bg, states])?
+                let item = bg
+                for _ in 0..32 {
+                    if item == 0 || !apk.is_a(vm.get(item)?.ty,SELECTOR) { break }
+                    item = vm.field(item,"current")?
+                }
+                if item != bg {
+                    let color = if item != 0 && apk.is_a(vm.get(item)?.ty,COLOR_DRAWABLE) { vm.get(item)?.bits } else { 0u64 }
+                    let idx = vm.view_id(h)?
+                    vm.views[idx].background = color
+                }
             }
         }
         "setAddStatesFromChildren(Z)V" => {

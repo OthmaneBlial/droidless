@@ -24,6 +24,7 @@ struct Frame {
 }
 
 struct Vm {
+    custom_layout: bool = false
     watch_views: Set<u64> = Set.new<u64>()
     touch: Touch = Touch {}
     motions: Map<u64, Motion> = Map.new<u64, Motion>()

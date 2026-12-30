@@ -54,6 +54,9 @@ fn add_view(apk: Apk, mut vm: Vm, h: u64, context: u64) -> u64 fails { Error } {
     let i = vm.id(h)?
     if vm.heap[i].view != NONE { return vm.heap[i].view }
     let base = apk.base(vm.heap[i].ty)?
+    if !vm.custom_layout && apk.classes.contains(vm.heap[i].ty) {
+        vm.custom_layout = apk.resolve(vm.heap[i].ty,"onMeasure(II)V").is_some() || apk.resolve(vm.heap[i].ty,"onLayout(ZIIII)V").is_some()
+    }
     if !apk.is_a(base, "Landroid/view/View;") { fail problem("unsupported widget $base") }
     if vm.views.len() >= 100000 { fail problem("view limit reached") }
     let parts = base.split("/")
@@ -92,6 +95,7 @@ fn Vm.detach(mut vm: Vm, parent: u64, h: u64) fails { Error } {
         if vm.heap[id].items[i] == h {
             let _ = vm.heap[id].items.remove(i) ?? 0
             vm.set(h, "parent", 0)?
+            vm.set(h, "explicit", 0)?
             return
         }
     }

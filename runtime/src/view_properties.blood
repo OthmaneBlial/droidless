@@ -23,9 +23,15 @@ fn view_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
         "getTranslationZ()F" => return .Some(single(vm.field(h, "translationZ")?))
         "setFitsSystemWindows(Z)V" => vm.set(h, "fitsSystemWindows", b)?
         "getFitsSystemWindows()Z" => return .Some(single(vm.field(h, "fitsSystemWindows")?))
-        "setFocusable(Z)V" => vm.set(h, "focusable", b)?
+        "setFocusable(Z)V" => {
+            vm.set(h, "focusable", b)?
+            if b == 0 { vm.set(h,"focusableInTouchMode",0)? }
+        }
         "isFocusable()Z" => return .Some(single(vm.field(h, "focusable")?))
-        "setFocusableInTouchMode(Z)V" => vm.set(h, "focusableInTouchMode", b)?
+        "setFocusableInTouchMode(Z)V" => {
+            vm.set(h, "focusableInTouchMode", b)?
+            if b != 0 { vm.set(h,"focusable",1)? }
+        }
         "isFocusableInTouchMode()Z" => return .Some(single(vm.field(h, "focusableInTouchMode")?))
         "setImportantForAccessibility(I)V" => vm.set(h, "importantForAccessibility", b)?
         "getImportantForAccessibility()I" => return .Some(single(vm.field(h, "importantForAccessibility")?))
@@ -96,7 +102,16 @@ fn view_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
         "isInEditMode()Z" => return .Some(truth(false))
         "isLayoutRequested()Z" => return .Some(single(vm.default_field(h, "requested", 1)?))
         "hasOnClickListeners()Z" => return .Some(truth(vm.view(h)?.listener != 0))
-        "hasTransientState()Z" => return .Some(truth(vm.field(h, "transient")? > 0))
+        "animate()Landroid/view/ViewPropertyAnimator;" => return .Some(single(view_animator(mut vm,h)?))
+        "hasTransientState()Z" => {
+            let pending: Vec<u64> = [h]
+            while !pending.is_empty() {
+                let item = pending.pop() ?? break
+                if vm.field(item,"transient")? != 0 { return .Some(truth(true)) }
+                for child in vm.get(item)?.items { pending.push(child) }
+            }
+            return .Some(truth(false))
+        }
         "setHasTransientState(Z)V" => {
             let count = vm.field(h, "transient")?
             let n = if b != 0 { count + 1 } else if count == 0 { 0u64 } else { count - 1 }
@@ -167,6 +182,9 @@ fn view_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
                 if bg != 0 { let _ = call(apk, mut vm, "", "setCallback(Landroid/graphics/drawable/Drawable$$Callback;)V", [bg, h])? }
                 let i = vm.view_id(h)?
                 vm.views[i].background = if bg != 0 && apk.is_a(vm.get(bg)?.ty, COLOR_DRAWABLE) { vm.get(bg)?.bits } else { 0 }
+                if bg != 0 && apk.is_a(vm.get(bg)?.ty,SELECTOR) {
+                    let _ = call(apk,mut vm,"","refreshDrawableState()V",[h])?
+                }
             }
         }
         "invalidateDrawable(Landroid/graphics/drawable/Drawable;)V" => vm.set(h, "dirty", 1)?

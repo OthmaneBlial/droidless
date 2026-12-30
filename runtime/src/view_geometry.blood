@@ -17,14 +17,26 @@ fn view_geometry(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
             vm.edges(h, args[1..args.len()])?
             vm.set(h, "laidOut", 1)?
             vm.set(h, "requested", 0)?
-            if changed && apk.resolve(vm.get(h)?.ty, "onLayout(ZIIII)V").is_some() {
-                let _ = call(apk, mut vm, "", "onLayout(ZIIII)V", [h, 1, b, c, args[3], args[4]])?
+            if !vm.frames.is_empty() { vm.set(h, "explicit", 1)? }
+            let required = vm.field(h,"needsLayout")? != 0
+            vm.set(h,"needsLayout",0)?
+            if (changed || required) && apk.resolve(vm.get(h)?.ty, "onLayout(ZIIII)V").is_some() {
+                let _ = call(apk, mut vm, "", "onLayout(ZIIII)V", [h, truth(changed).bits, b, c, args[3], args[4]])?
             }
         }
         "onLayout(ZIIII)V" => {}
         "computeFitSystemWindows(Landroid/graphics/Rect;Landroid/graphics/Rect;)V" => {
             vm.copy_edges(c, b, false)?
             vm.edges(b, [0,0,0,0])?
+        }
+        "fitSystemWindows(Landroid/graphics/Rect;)Z" => {
+            if b == 0 || vm.field(h,"fitsSystemWindows")? == 0 { return .Some(truth(false)) }
+            for n in 0..4 {
+                let value = vm.field(b,edge(n))?.to_i32().to_f64()
+                vm.views[i].padding[n] = value
+            }
+            vm.edges(b,[0,0,0,0])?
+            return .Some(truth(true))
         }
         "makeOptionalFitsSystemWindows()V" => vm.set(h, "optionalFits", 1)?
         "isLaidOut()Z" => return .Some(single(vm.field(h, "laidOut")?))
@@ -75,7 +87,12 @@ fn view_geometry(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
         "getMeasuredHeightAndState()I" => return .Some(single(vm.field(h, "measuredHeight")?))
         "getLayoutDirection()I" => return .Some(single(vm.field(h, "direction")?))
         "setLayoutDirection(I)V" => vm.set(h, "direction", b)?
-        "getBaseline()I" => return .Some(integer(-1))
+        "getBaseline()I" => {
+            let height = vm.field(h,"measuredHeight")? & 0x00ffffff
+            if height == 0 || !apk.is_a(vm.get(h)?.ty,"Landroid/widget/TextView;") { return .Some(integer(-1)) }
+            let y = vm.views[i].padding[1] + vm.views[i].text_size
+            return .Some(single(std.num.min(positive(y).to_u64(),height-1)))
+        }
         _ => return .None
     }
     .Some(ResultWord {})

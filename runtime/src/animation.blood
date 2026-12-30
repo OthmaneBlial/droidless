@@ -26,6 +26,13 @@ fn animation_api(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option
         vm.set(h, "resource", b)?
         return .Some(single(h))
     }
+    if ty == EASE {
+        if sig == "<init>()V" { return .Some(ResultWord {}) }
+        if sig == "getInterpolation(F)F" {
+            let t = fp(b).to_f64()
+            return .Some(float32((0.5-(t*3.141592653589793).cos()*0.5).to_f32()))
+        }
+    }
     if ty == LINEAR_INTERPOLATOR && sig == "getInterpolation(F)F" { return .Some(single(b)) }
     if ty == ANIMATION {
         match sig {
@@ -84,6 +91,17 @@ fn animation_api(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option
         "setInterpolator(Landroid/animation/TimeInterpolator;)V" => vm.set(a,"interpolator",b)?
         "getInterpolator()Landroid/animation/TimeInterpolator;" => return .Some(single(vm.field(a,"interpolator")?))
         "setIntValues([I)V" | "setFloatValues([F)V" => vm.set(a,"values",b)?
+        "getAnimatedValue()Ljava/lang/Object;" => return .Some(single(vm.field(a,"value")?))
+        "getAnimatedFraction()F" => return .Some(single(vm.field(a,"fraction")?))
+        "addListener(Landroid/animation/Animator$$AnimatorListener;)V" | "removeListener(Landroid/animation/Animator$$AnimatorListener;)V" |
+        "addUpdateListener(Landroid/animation/ValueAnimator$$AnimatorUpdateListener;)V" | "removeUpdateListener(Landroid/animation/ValueAnimator$$AnimatorUpdateListener;)V" => {
+            let key = if sig.contains("UpdateListener") { "updates" } else { "listeners" }
+            let source = vm.child(a,key,"Ljava/util/ArrayList;")?
+            vm.listen(source,b,sig.starts_with("add"))?
+        }
+        "start()V" => start_animation(apk,mut vm,a)?
+        "end()V" => animate_frame(apk,mut vm,a,false,true)?
+        "cancel()V" => finish_animation(apk,mut vm,a,true)?
         "isStarted()Z" => return .Some(truth(vm.field(a,"started")? != 0))
         "isRunning()Z" => return .Some(truth(vm.field(a,"running")? != 0))
         _ => return .None

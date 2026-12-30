@@ -9,6 +9,25 @@ fn invalidate_drawable(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { 
     if owner != 0 { let _ = call(apk, mut vm, "", "invalidateDrawable(Landroid/graphics/drawable/Drawable;)V", [owner, h])? }
 }
 
+const SELECTOR: str = "Landroid/graphics/drawable/StateListDrawable;"
+
+fn select_drawable(apk: Apk, mut vm: Vm, h: u64, states: u64) -> bool needs { Platform } fails { Error } {
+    let list = vm.get(h)?.items
+    let current = 0u64
+    for i in 0..(list.len()/2) {
+        let rule = list[i*2]
+        if rule == 0 || matches_state(vm.get(rule)?.items.view_of(),vm.get(states)?.items.view_of()) {
+            current = list[i*2+1]
+            break
+        }
+    }
+    let changed = vm.field(h,"current")? != current
+    vm.set(h,"current",current)?
+    if current == 0 { return changed }
+    let update = call(apk,mut vm,"","setState([I)Z",[current,states])?.bits
+    changed || update != 0
+}
+
 fn drawable_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     let h = reg(args, 0)?
     let b = reg(args, 1) ?? 0
@@ -33,6 +52,10 @@ fn drawable_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWor
         "getConstantState()Landroid/graphics/drawable/Drawable$$ConstantState;" => return .Some(single(vm.field(h, "constant")?))
         "getChangingConfigurations()I" => return .Some(single(vm.field(h, "configuration")?))
         "setChangingConfigurations(I)V" => vm.set(h, "configuration", b)?
+        "getPadding(Landroid/graphics/Rect;)Z" => {
+            vm.edges(b,[0,0,0,0])?
+            return .Some(truth(false))
+        }
         "getBounds()Landroid/graphics/Rect;" => return .Some(single(vm.child(h, "bounds", RECT)?))
         "setBounds(IIII)V" | "setBounds(Landroid/graphics/Rect;)V" => {
             let bounds = vm.child(h, "bounds", RECT)?
@@ -58,7 +81,26 @@ fn drawable_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWor
             vm.set(h, "level", b)?
             return .Some(call(apk, mut vm, "", "onLevelChange(I)Z", [h, b])?)
         }
-        "isStateful()Z" | "onLevelChange(I)Z" | "onStateChange([I)Z" => return .Some(truth(false))
+        "addState([ILandroid/graphics/drawable/Drawable;)V" => {
+            let item = reg(args,2)?
+            if item == 0 { return .Some(ResultWord {}) }
+            if vm.heap[i].items.len() >= 8192 { fail problem("drawable state limit") }
+            vm.heap[i].items.push(b)
+            vm.heap[i].items.push(item)
+            let states = vm.child(h,"state","[I")?
+            let _ = call(apk,mut vm,"","onStateChange([I)Z",[h,states])?
+        }
+        "getCurrent()Landroid/graphics/drawable/Drawable;" => {
+            if apk.is_a(vm.heap[i].ty,SELECTOR) { return .Some(single(vm.field(h,"current")?)) }
+            return .Some(single(h))
+        }
+        "isStateful()Z" => return .Some(truth(apk.is_a(vm.heap[i].ty,SELECTOR)))
+        "onLevelChange(I)Z" => return .Some(truth(false))
+        "onStateChange([I)Z" => {
+            if !apk.is_a(vm.heap[i].ty,SELECTOR) { return .Some(truth(false)) }
+            let states = if b == 0 { vm.child(h,"state","[I")? } else { b }
+            return .Some(truth(select_drawable(apk,mut vm,h,states)?))
+        }
         "getState()[I" => return .Some(single(vm.child(h, "state", "[I")?))
         "setState([I)Z" => {
             let old = vm.field(h, "state")?
@@ -87,6 +129,23 @@ fn graphics_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     if owner == MATRIX { return matrix_api(mut vm, sig, args)? }
     if apk.is_a(owner, DRAWABLE) { return drawable_api(apk, mut vm, sig, args)? }
     if (owner == "Landroid/graphics/drawable/Drawable$$ConstantState;" || owner == "Landroid/graphics/Path;") && sig == "<init>()V" {
+        return .Some(ResultWord {})
+    }
+    if owner == "Landroid/graphics/Color;" && sig == "colorToHSV(I[F)V" {
+        let color = reg(args,0)?
+        let i = vm.id(reg(args,1)?)?
+        if vm.heap[i].ty != "[F" || vm.heap[i].items.len() < 3 { fail thrown("RuntimeException","HSV array needs three elements") }
+        let r = ((color >> 16) & 255).to_f32()
+        let g = ((color >> 8) & 255).to_f32()
+        let b = (color & 255).to_f32()
+        let max = std.num.max(r,std.num.max(g,b))
+        let delta = max - std.num.min(r,std.num.min(g,b))
+        let hue = if delta == 0.0 { 0.0f32 } else if r == max { (g-b)/delta }
+            else if g == max { (b-r)/delta+2.0 } else { (r-g)/delta+4.0 }
+        if hue < 0.0 { hue += 6.0 }
+        vm.heap[i].items[0] = float32(hue*60.0).bits
+        vm.heap[i].items[1] = float32(if max == 0.0 { 0.0f32 } else { delta/max }).bits
+        vm.heap[i].items[2] = float32(max/255.0).bits
         return .Some(ResultWord {})
     }
     if owner == "Landroid/graphics/Color;" && sig == "alpha(I)I" { return .Some(single(reg(args, 0)? >> 24)) }

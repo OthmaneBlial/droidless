@@ -1,0 +1,156 @@
+namespace droidless
+
+const VIEW_ANIMATOR: str = "Landroid/view/ViewPropertyAnimator;"
+const FRAME_TICK: str = "Ldroidless/runtime/AnimationFrame;"
+const EASE: str = "Landroid/view/animation/AccelerateDecelerateInterpolator;"
+
+fn queue_frame(mut vm: Vm, a: u64, due: u64) fails { Error } {
+    let task = vm.child(a,"frame",FRAME_TICK)?
+    vm.set(task,"owner",a)?
+    let thread = vm.main_thread
+    enqueue(mut vm, Job { thread, task, due })?
+}
+
+fn clear_frame(mut vm: Vm, a: u64) fails { Error } {
+    let task = vm.field(a,"frame")?
+    if task == 0 { return }
+    let i = vm.jobs.len()
+    while i != 0 {
+        i -= 1
+        if vm.jobs[i].task == task { let _ = vm.jobs.remove(i) ?? break }
+    }
+}
+
+fn notify_animation(apk: Apk, mut vm: Vm, a: u64, event: str) needs { Platform } fails { Error } {
+    let controller = vm.field(a,"controller")?
+    let update = event == "Update"
+    let sig = if update { "onAnimationUpdate(Landroid/animation/ValueAnimator;)V" }
+        else { "onAnimation${event}(Landroid/animation/Animator;)V" }
+    let key = if update { "updates" } else { "listeners" }
+    if controller != 0 {
+        let cb = vm.field(controller,key)?
+        if cb != 0 { let _ = call(apk,mut vm,"",sig,[cb,a])? }
+    } else {
+        let source = vm.field(a,key)?
+        if source == 0 { return }
+        let list = vm.get(source)?.items.clone()
+        for cb in list { let _ = call(apk,mut vm,"",sig,[cb,a])? }
+    }
+}
+
+fn drop_animation(mut vm: Vm, a: u64) fails { Error } {
+    clear_frame(mut vm,a)?
+    vm.set(a,"running",0)?
+    vm.set(a,"started",0)?
+    let controller = vm.field(a,"controller")?
+    if controller != 0 && vm.get(controller)?.items.contains(a) {
+        vm.listen(controller,a,false)?
+        let target = vm.field(controller,"target")?
+        let n = vm.field(target,"transient")?
+        if n > 0 { vm.set(target,"transient",n-1)? }
+    }
+}
+
+fn finish_animation(apk: Apk, mut vm: Vm, a: u64, cancel: bool) needs { Platform } fails { Error } {
+    if vm.field(a,"started")? == 0 || vm.field(a,"ending")? != 0 { return }
+    vm.set(a,"ending",1)?
+    let result = try {
+        if vm.field(a,"running")? == 0 {
+            vm.set(a,"running",1)?
+            notify_animation(apk,mut vm,a,"Start")?
+        }
+        if cancel { notify_animation(apk,mut vm,a,"Cancel")? }
+    }
+    drop_animation(mut vm,a)?
+    vm.set(a,"ending",0)?
+    if result is .Err(err) { fail err }
+    notify_animation(apk,mut vm,a,"End")?
+}
+
+fn fraction_value(mut vm: Vm, a: u64, values: u64, t: f32) fails { Error } {
+    let array = vm.get(values)?
+    let count = array.items.len()
+    if count == 0 || (array.ty != "[I" && array.ty != "[F") { fail problem("invalid scalar animation values") }
+    let scaled = t * (if count == 1 { 1u64 } else { count-1 }).to_f32()
+    let index = if count == 1 { 0u64 } else { std.num.min(std.num.max(scaled,0.0).to_u64(),count-2) }
+    let x = if count == 1 { 0u64 } else { array.items[index] }
+    let y = if count == 1 { array.items[0] } else { array.items[index+1] }
+    let fraction = scaled - index.to_f32()
+    let value = if array.ty == "[I" {
+        let from = x.to_i32().to_f32()
+        boxed(mut vm,"Ljava/lang/Integer;",integer((from+(y.to_i32().to_f32()-from)*fraction).to_i32()).bits)?
+    } else {
+        boxed(mut vm,"Ljava/lang/Float;",float32(fp(x)+(fp(y)-fp(x))*fraction).bits)?
+    }
+    vm.set(a,"value",value)?
+}
+
+fn apply_animation(apk: Apk, mut vm: Vm, a: u64, raw: f32) needs { Platform } fails { Error } {
+    let curve = vm.field(a,"interpolator")?
+    let t = if curve == 0 { raw } else { fp(call(apk,mut vm,"","getInterpolation(F)F",[curve,float32(raw).bits])?.bits) }
+    if !t.is_finite() { fail problem("invalid interpolated fraction") }
+    vm.set(a,"fraction",float32(t).bits)?
+    let values = vm.field(a,"values")?
+    if values != 0 { fraction_value(mut vm,a,values,t)? }
+    let target = vm.field(a,"target")?
+    if target != 0 {
+        if vm.get(a)?.ty == OBJECT_ANIMATOR {
+            let property = vm.text(vm.field(a,"property")?)?
+            let setter = match property {
+                "alpha" => "setAlpha(F)V", "translationX" => "setTranslationX(F)V"
+                "translationY" => "setTranslationY(F)V", "translationZ" => "setTranslationZ(F)V"
+                "elevation" => "setElevation(F)V"
+                _ => fail problem("unsupported ObjectAnimator property $property")
+            }
+            let value = vm.get(vm.field(a,"value")?)?.bits
+            let _ = call(apk,mut vm,"",setter,[target,value])?
+        } else {
+            for name in ["Alpha","TranslationX","TranslationY","TranslationZ"] {
+                if vm.field(a,name)? == 0 { continue }
+                let x = fp(vm.field(a,"from:$name")?)
+                let y = fp(vm.field(a,"to:$name")?)
+                let value = float32(x + (y-x)*t).bits
+                let _ = call(apk,mut vm,"","set${name}(F)V",[target,value])?
+            }
+        }
+    }
+    notify_animation(apk,mut vm,a,"Update")?
+}
+
+priv fn animation_step(apk: Apk, mut vm: Vm, a: u64, first: bool, finish: bool) needs { Platform } fails { Error } {
+    if vm.field(a,"started")? == 0 { return }
+    let start = vm.field(a,"startTime")?
+    let duration = vm.field(a,"duration")?
+    if !finish && vm.now < start { queue_frame(mut vm,a,start)?; return }
+    let elapsed = if finish { duration } else { std.num.min(vm.now - start,duration) }
+    let raw = if duration == 0 { 1.0f32 } else { elapsed.to_f32()/duration.to_f32() }
+    let start_after = first && vm.field(a,"controller")? == 0
+    if vm.field(a,"running")? == 0 {
+        vm.set(a,"running",1)?
+        if !start_after { notify_animation(apk,mut vm,a,"Start")? }
+        if vm.field(a,"started")? == 0 { return }
+    }
+    apply_animation(apk,mut vm,a,raw)?
+    if start_after && vm.field(a,"started")? != 0 { notify_animation(apk,mut vm,a,"Start")? }
+    if vm.field(a,"started")? == 0 { return }
+    if elapsed == duration { finish_animation(apk,mut vm,a,false)? }
+    else {
+        let due = delay(vm.now,std.num.min(duration-elapsed,16u64))
+        queue_frame(mut vm,a,due)?
+    }
+}
+
+priv fn animate_frame(apk: Apk, mut vm: Vm, a: u64, initial: bool, finish: bool) needs { Platform } fails { Error } {
+    try { animation_step(apk,mut vm,a,initial,finish)? } catch { e => {
+        drop_animation(mut vm,a)?
+        fail e
+    } }
+}
+
+fn start_animation(apk: Apk, mut vm: Vm, a: u64) needs { Platform } fails { Error } {
+    if vm.field(a,"started")? != 0 { finish_animation(apk,mut vm,a,true)? }
+    let start = delay(vm.now,vm.field(a,"delay")?)
+    vm.set(a,"startTime",start)?
+    vm.set(a,"started",1)?
+    animate_frame(apk,mut vm,a,true,false)?
+}

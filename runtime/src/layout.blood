@@ -132,10 +132,51 @@ fn placement(vm: Vm, h: u64, rect: Rect) -> Vec<Rect> fails { Error } {
         let tx = fp(vm.field(children[i], "translationX")?)
         let ty = fp(vm.field(children[i], "translationY")?)
         if !valid_point(tx) || !valid_point(ty) { fail problem("invalid view translation") }
+        if vm.field(children[i],"explicit")? != 0 {
+            let child = children[i]
+            let left = vm.field(child,"left")?.to_i32().to_f64()
+            let top = vm.field(child,"top")?.to_i32().to_f64()
+            rows[i] = Rect { x: rect.x+left+tx.to_f64(), y: rect.y+top+ty.to_f64(),
+                width: positive(vm.field(child,"right")?.to_i32().to_f64()-left),
+                height: positive(vm.field(child,"bottom")?.to_i32().to_f64()-top) }
+            continue
+        }
         rows[i] = Rect { x: dx + pad[0] + tx.to_f64(), y: dy + pad[1] + ty.to_f64(), width: positive(cw - pad[0] - pad[2]),
             height: positive(ch - pad[1] - pad[3]) }
     }
+    if v.kind == "RelativeLayout" { relative_positions(vm,children.view_of(),mut rows)? }
     rows
+}
+
+fn relative_positions(vm: Vm, children: [u64], mut boxes: Vec<Rect>) fails { Error } {
+    let ids = Map.new<u64,u64>()
+    for i in 0..children.len() {
+        let v = vm.view(children[i])?
+        if v.id != 0 && v.visible != 8 { ids.insert(v.id,i) }
+    }
+    let pending = Set.new<u64>()
+    for i in 0..children.len() {
+        let h = children[i]
+        if vm.field(h,"layout_above")? != 0 || vm.field(h,"layout_below")? != 0 { pending.insert(i) }
+    }
+    for _ in 0..128 {
+        if pending.is_empty() { return }
+        let left = pending.clone()
+        for i in left.items_view() {
+            let h = children[i]
+            let above = vm.field(h,"layout_above")?
+            let target = if above != 0 { above } else { vm.field(h,"layout_below")? }
+            if ids.lookup(target) is .Some(n) {
+                if pending.contains(n) { continue }
+                let y = if above != 0 { boxes[n].y - boxes[i].height - vm.view(h)?.margins[3] }
+                    else { boxes[n].y + boxes[n].height + vm.view(h)?.margins[1] }
+                boxes[i].y = y
+            }
+            let _ = pending.remove(i)
+        }
+        if left.len() == pending.len() { break }
+    }
+    if !pending.is_empty() { fail problem("cyclic or deep RelativeLayout rules") }
 }
 
 fn node_json(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64) fails { Error } {

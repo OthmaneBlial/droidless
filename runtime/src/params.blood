@@ -47,6 +47,8 @@ fn Vm.params(mut vm: Vm, h: u64) -> u64 fails { Error } {
 fn Vm.params_for(mut vm: Vm, h: u64, parent: u64) -> u64 fails { Error } {
     if parent == 0 { return 0 }
     let ty = match vm.view(parent)?.kind {
+        "TableLayout" => "Landroid/widget/TableLayout$$LayoutParams;"
+        "TableRow" => "Landroid/widget/TableRow$$LayoutParams;"
         "LinearLayout" => "Landroid/widget/LinearLayout$$LayoutParams;"
         "FrameLayout" => "Landroid/widget/FrameLayout$$LayoutParams;"
         _ => MARGIN_PARAMS

@@ -104,3 +104,61 @@ test "gesture callbacks, timer boundaries, cancellation and error unwind through
         } catch { failure => { std.sys.Stdio.eprintln(describe(failure)); fail failure } }
     }
 }
+
+fn layout_state(apk: Apk, mut vm: Vm) -> str needs { Platform } fails { Error } {
+    let h = call(apk, mut vm,TOUCH_TEST,"layoutState()Ljava/lang/String;",[])?.bits
+    vm.text(h)?
+}
+
+test "guest LayoutParams, custom measurement, overlap order, invalidation and layout exception" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/touch.apk")?)?
+        let vm = Vm {}
+        try {
+            launch(apk, mut vm)?
+            let _ = call(apk,mut vm,TOUCH_TEST,"installLayout()V",[])?
+            settle(apk,mut vm)?
+            assert layout_state(apk,mut vm)? == "2:1:1:0:0"
+            guest_tap(apk,mut vm,"55,43")?
+            assert layout_state(apk,mut vm)? == "2:1:1:1:0"
+            let _ = call(apk,mut vm,TOUCH_TEST,"configureLayout(I)V",[1])?
+            settle(apk,mut vm)?
+            guest_tap(apk,mut vm,"55,43")?
+            assert layout_state(apk,mut vm)? == "2:2:2:1:1"
+            let _ = call(apk,mut vm,TOUCH_TEST,"configureLayout(I)V",[2])?
+            let result = try settle(apk,mut vm)
+            let .Err(err) = result else { fail problem("ignored guest layout fault") }
+            assert err.message.contains("custom layout failed") && vm.frames.is_empty()
+        } catch { failure => { std.sys.Stdio.eprintln(describe(failure)); fail failure } }
+    }
+}
+
+test "View coordinate, sparse metadata and drawable state contracts" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/touch.apk")?)?
+        let vm = Vm {}
+        try {
+            launch(apk,mut vm)?
+            assert call(apk,mut vm,TOUCH_TEST,"metadataContract()I",[])?.bits == 1
+        } catch { failure => { std.sys.Stdio.eprintln(describe(failure)); fail failure } }
+    }
+}
+
+test "nested state selectors retain child callbacks across GC and exceptions" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/images.apk")?)?
+        let vm = Vm {}
+        try {
+            launch(apk, mut vm)?
+            let owner = vm.foreground()?
+            let ty = "Lorg/droidless/images/SelectorDrawableContract;"
+            let view = call(apk,mut vm,ty,"run(Landroid/app/Activity;)Landroid/view/View;",[owner])?.bits
+            vm.collect()
+            assert vm.view(view)?.background == 0xff112233
+            let fault = try call(apk,mut vm,ty,"fault(Landroid/view/View;Z)V",[view,1])
+            assert fault is .Err(_) && vm.frames.is_empty()
+            let _ = call(apk,mut vm,ty,"fault(Landroid/view/View;Z)V",[view,0])?
+            assert vm.view(view)?.background == 0xff112233
+        } catch { failure => { std.sys.Stdio.eprintln(describe(failure)); fail failure } }
+    }
+}

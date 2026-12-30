@@ -84,7 +84,19 @@ fn array_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> 
             vm.heap[dest].items = vm.heap[i].items.clone()
             return .Some(single(copy))
         }
-        "fill([II)V" | "fill([ZZ)V" | "fill([BB)V" | "fill([Ljava/lang/Object;Ljava/lang/Object;)V" => {
+        "fill([IIII)V" | "fill([FIIF)V" | "fill([ZIIZ)V" | "fill([BIIB)V" | "fill([CIIC)V" | "fill([SIIS)V" |
+        "fill([JIIJ)V" | "fill([DIID)V" | "fill([Ljava/lang/Object;IILjava/lang/Object;)V" => {
+            let end = reg(args,2)?
+            if b.to_i32() > end.to_i32() { fail thrown("IllegalArgumentException","reversed range") }
+            if b > n || end > n { fail thrown("ArrayIndexOutOfBoundsException","fill range") }
+            let item = if args.len() == 5 { pair(args,3)? } else { reg(args,3)? }
+            for j in b..end { array_set(apk,mut vm,h,j,item)? }
+        }
+        "fill([JJ)V" | "fill([DD)V" => {
+            let item = pair(args,1)?
+            for j in 0..n { array_set(apk, mut vm,h,j,item)? }
+        }
+        "fill([FF)V" | "fill([CC)V" | "fill([SS)V" | "fill([II)V" | "fill([ZZ)V" | "fill([BB)V" | "fill([Ljava/lang/Object;Ljava/lang/Object;)V" => {
             for j in 0..n { array_set(apk, mut vm, h, j, b)? }
         }
         "asList([Ljava/lang/Object;)Ljava/util/List;" => {

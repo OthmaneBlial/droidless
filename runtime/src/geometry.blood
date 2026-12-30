@@ -49,8 +49,17 @@ fn rect_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord>
         "isEmpty()Z" => return .Some(truth(if owner == RECT_F { fp(l) >= fp(r) || fp(t) >= fp(d) }
             else { l.to_i32() >= r.to_i32() || t.to_i32() >= d.to_i32() }))
         "offset(II)V" => vm.offset_rect(h, b.to_i32(), int_at(args, 2)?)?
-        "intersects(IIII)Z" => return .Some(truth(l.to_i32() < int_at(args, 3)? && b.to_i32() < r.to_i32() &&
-            t.to_i32() < int_at(args, 4)? && int_at(args, 2)? < d.to_i32()))
+        "intersects(IIII)Z" | "intersect(IIII)Z" => {
+            let left = std.num.max(l.to_i32(),b.to_i32())
+            let top = std.num.max(t.to_i32(),int_at(args,2)?)
+            let right = std.num.min(r.to_i32(),int_at(args,3)?)
+            let bottom = std.num.min(d.to_i32(),int_at(args,4)?)
+            let hit = left < right && top < bottom
+            if hit && sig == "intersect(IIII)Z" {
+                vm.edges(h,[integer(left).bits,integer(top).bits,integer(right).bits,integer(bottom).bits])?
+            }
+            return .Some(truth(hit))
+        }
         "contains(II)Z" => return .Some(truth(l.to_i32() <= b.to_i32() && b.to_i32() < r.to_i32() &&
             t.to_i32() <= int_at(args, 2)? && int_at(args, 2)? < d.to_i32()))
         _ => return .None
@@ -62,13 +71,17 @@ fn matrix_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { E
     let h = reg(args, 0)?
     let b = reg(args, 1) ?? 0
     match sig {
-        "<init>()V" | "reset()V" => {
+        "<init>()V" | "reset()V" | "setScale(FF)V" => {
+            let scale = sig == "setScale(FF)V"
+            vm.set(h,"sx",if scale { b } else { 0x3f800000u64 })?
+            vm.set(h,"sy",if scale { reg(args,2)? } else { 0x3f800000u64 })?
             vm.set(h, "dx", 0)?
             vm.set(h, "dy", 0)?
         }
         "set(Landroid/graphics/Matrix;)V" | "<init>(Landroid/graphics/Matrix;)V" => {
-            for axis in ["dx", "dy"] {
-                let v = if b == 0 { 0u64 } else { vm.field(b, axis)? }
+            for axis in ["dx", "dy","sx","sy"] {
+                let default = if axis.starts_with("s") { 0x3f800000u64 } else { 0u64 }
+                let v = if b == 0 { default } else { vm.default_field(b, axis,default)? }
                 vm.set(h, axis, v)?
             }
         }
@@ -80,13 +93,18 @@ fn matrix_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { E
             return .Some(truth(true))
         }
         "mapRect(Landroid/graphics/RectF;)Z" => {
-            for n in 0..4 {
-                let v = fp(vm.field(b, edge(n))?) + fp(vm.field(h, if n % 2 == 0 { "dx" } else { "dy" })?)
-                vm.set(b, edge(n), float32(v).bits)?
+            for n in 0..2 {
+                let scale = fp(vm.default_field(h, if n == 0 { "sx" } else { "sy" },0x3f800000)?)
+                let offset = fp(vm.field(h, if n == 0 { "dx" } else { "dy" })?)
+                let first = fp(vm.field(b,edge(n))?) * scale + offset
+                let last = fp(vm.field(b,edge(n+2))?) * scale + offset
+                vm.set(b,edge(n),float32(std.num.min(first,last)).bits)?
+                vm.set(b,edge(n+2),float32(std.num.max(first,last)).bits)?
             }
             return .Some(truth(true))
         }
-        "isIdentity()Z" => return .Some(truth(fp(vm.field(h, "dx")?) == 0.0 && fp(vm.field(h, "dy")?) == 0.0))
+        "isIdentity()Z" => return .Some(truth(fp(vm.field(h, "dx")?) == 0.0 && fp(vm.field(h, "dy")?) == 0.0 &&
+            vm.default_field(h,"sx",0x3f800000)? == 0x3f800000 && vm.default_field(h,"sy",0x3f800000)? == 0x3f800000))
         _ => return .None
     }
     .Some(ResultWord {})

@@ -92,9 +92,21 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
         "setGravity(I)V" => vm.views[i].gravity = b
         "setOrientation(I)V" => vm.views[i].orientation = b.to_i32()
         "getOrientation()I" => return .Some(integer(vm.views[i].orientation))
-        "setVisibility(I)V" => vm.views[i].visible = b
+        "setVisibility(I)V" => {
+            let inflated = vm.field(a,"inflated")?
+            if inflated != 0 { let _ = call(apk,mut vm,"",sig,[inflated,b])? }
+            else {
+                vm.views[i].visible = b
+                if b != 8 && vm.views[i].kind == "ViewStub" { let _ = stub_inflate(apk,mut vm,a)? }
+            }
+        }
         "getVisibility()I" => return .Some(single(vm.views[i].visible))
-        "setEnabled(Z)V" => vm.views[i].enabled = b != 0
+        "setEnabled(Z)V" => {
+            if vm.views[i].enabled != (b != 0) {
+                vm.views[i].enabled = b != 0
+                refresh_state(apk,mut vm,a)?
+            }
+        }
         "isEnabled()Z" => return .Some(truth(vm.views[i].enabled))
         "isChecked()Z" => return .Some(truth(vm.views[i].checked))
         "setPadding(IIII)V" => { for n in 0..4 { vm.views[i].padding[n] = args[n + 1].to_i32().to_f64() } }
@@ -123,13 +135,21 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
             vm.views[child].height = args[3].to_i32().to_f64()
             vm.attach(a, b, -1)?
         }
+        "attachViewToParent(Landroid/view/View;ILandroid/view/ViewGroup$$LayoutParams;)V" => {
+            vm.set_params(b,reg(args,3)?)?
+            vm.attach(a,b,c.to_i32())?
+        }
+        "removeDetachedView(Landroid/view/View;Z)V" | "detachViewFromParent(Landroid/view/View;)V" |
         "removeView(Landroid/view/View;)V" | "removeViewInLayout(Landroid/view/View;)V" => vm.detach(a,b)?
-        "removeViewAt(I)V" => {
+        "detachViewFromParent(I)V" | "removeViewAt(I)V" => {
             let item = vm.get(a)?.items.get(b) ?? fail thrown("IndexOutOfBoundsException", "child $b")
             vm.detach(a,item)?
         }
-        "onScrollChanged(IIII)V" | "onTextChanged(Ljava/lang/CharSequence;III)V" | "childDrawableStateChanged(Landroid/view/View;)V" => {}
-        "removeAllViews()V" => {
+        "onScrollChanged(IIII)V" | "onTextChanged(Ljava/lang/CharSequence;III)V" => {}
+        "childDrawableStateChanged(Landroid/view/View;)V" => {
+            if vm.field(a,"aggregate")? != 0 { let _ = call(apk,mut vm,"","refreshDrawableState()V",[a])? }
+        }
+        "removeAllViews()V" | "removeAllViewsInLayout()V" | "detachAllViewsFromParent()V" => {
             let items = vm.get(a)?.items.clone()
             for h in items { vm.detach(a, h)? }
         }

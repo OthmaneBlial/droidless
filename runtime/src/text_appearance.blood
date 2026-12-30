@@ -60,7 +60,23 @@ fn text_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
         "getCheckMarkDrawable()Landroid/graphics/drawable/Drawable;" => return .Some(single(vm.field(h, "checkmark")?))
         "setCompoundDrawablesRelative(Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;)V" |
         "setCompoundDrawables(Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;)V" => {
+            vm.set(h,"relativeCompound",truth(sig.starts_with("setCompoundDrawablesRelative")).bits)?
             for n in 0..4 { vm.set(h, "compound:$n", reg(args, n + 1)?)? }
+        }
+        "getCompoundDrawables()[Landroid/graphics/drawable/Drawable;" |
+        "getCompoundDrawablesRelative()[Landroid/graphics/drawable/Drawable;" => {
+            let relative = sig.starts_with("getCompoundDrawablesRelative")
+            let from_relative = vm.field(h,"relativeCompound")? != 0
+            let rtl = vm.field(h,"direction")? == 1
+            let array = vm.array("[Landroid/graphics/drawable/Drawable;",4)?
+            let j = vm.id(array)?
+            for n in 0..4 {
+                if n%2 == 0 && relative && !from_relative { continue }
+                let index = if n%2 == 0 && !relative && from_relative && rtl { 2-n } else { n }
+                let item = vm.field(h,"compound:$index")?
+                vm.heap[j].items[n] = item
+            }
+            return .Some(single(array))
         }
         _ => return .None
     }

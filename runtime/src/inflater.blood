@@ -62,6 +62,15 @@ fn inflate_element(apk: Apk, mut vm: Vm, inflater: u64, parent: u64, tree: [Elem
         let id = vm.view_id(h)?
         apply_xml(apk, mut vm.views[id], e)?
     }
+    let color = e.attr("textColor")
+    if color.kind == 2 && apk.is_a(vm.get(h)?.ty,"Landroid/widget/TextView;") {
+        let theme = call(apk,mut vm,"",GET_THEME,[context])?.bits
+        let resolved = apk.resources.resolved(vm.get(theme)?.items.view_of(),color,true)?
+        if resolved.value.kind != 0 && resolved.value.kind != 2 {
+            let list = color_list(apk,mut vm,resolved.value)?
+            let _ = call(apk,mut vm,"","setTextColor(Landroid/content/res/ColorStateList;)V",[h,list])?
+        }
+    }
     if vm.view(h)?.kind == "ImageView" || vm.view(h)?.kind == "ImageButton" {
         let src = if e.attr("src").kind == 1 { e.attr("src") } else { e.attr("srcCompat") }
         // A text fallback lets keyboard and headless hosts address icon-only add actions.
@@ -86,6 +95,23 @@ fn inflate_element(apk: Apk, mut vm: Vm, inflater: u64, parent: u64, tree: [Elem
         vm.views[i].visible = 8
     }
     if parent != 0 {
+        let kind = vm.view(parent)?.kind.clone()
+        if kind == "RelativeLayout" {
+            let i = vm.view_id(h)?
+            let centered = e.attr("layout_centerInParent").data != 0
+            if centered || e.attr("layout_centerHorizontal").data != 0 { vm.views[i].layout_gravity |= 1 }
+            if centered || e.attr("layout_centerVertical").data != 0 { vm.views[i].layout_gravity |= 16 }
+            if e.attr("layout_alignParentRight").data != 0 || e.attr("layout_alignParentEnd").data != 0 { vm.views[i].layout_gravity |= 5 }
+            if e.attr("layout_alignParentBottom").data != 0 { vm.views[i].layout_gravity |= 80 }
+            for key in ["layout_above","layout_below"] {
+                let rule = e.attr(key)
+                if rule.kind == 1 { vm.set(h,key,rule.data)? }
+            }
+        }
+        if (kind == "TableLayout" || kind == "TableRow") && e.attr("layout_width").kind == 0 {
+            let i = vm.view_id(h)?
+            vm.views[i].width = -1.0
+        }
         let generate = "generateLayoutParams(Landroid/util/AttributeSet;)Landroid/view/ViewGroup$$LayoutParams;"
         if apk.resolve(vm.get(parent)?.ty, generate).is_some() {
             let params = call(apk, mut vm, "", generate, [parent,attrs])?.bits

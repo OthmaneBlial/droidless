@@ -169,7 +169,9 @@ def gallery(actions, expected, app=swpie, error=None):
     images = [node for node in nodes if node["view"]["kind"] == "ImageView"]
     assert len(images) == len(expected) and all(img["view"]["image"] for img in images)
     if len(images) == 1:
-        assert images[0]["rect"]["width"] == 390 and images[0]["rect"]["height"] == 844
+        # AppCompat lays out its action bar above the viewer.
+        top = 56 if any(node["view"]["kind"] == "Button" for node in nodes) else 0
+        assert images[0]["rect"] == {"x": 0, "y": top, "width": 390, "height": 844 - top}
     elif app == swpie:
         assert all(img["view"]["image_scale"] == 6 for img in images)
     return [node["view"]["text"] for node in nodes]

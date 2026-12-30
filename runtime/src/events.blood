@@ -53,6 +53,7 @@ fn settle(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
     for _ in 0..32 {
         pump(apk, mut vm)?
         advance(apk, mut vm)?
+        custom_layout(apk, mut vm)?
         view_notifications(apk, mut vm)?
         // Lifecycle and layout callbacks can post zero-delay work at time zero.
         let again = !vm.starts.is_empty()

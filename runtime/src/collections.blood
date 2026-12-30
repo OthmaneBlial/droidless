@@ -345,6 +345,17 @@ fn collections(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<R
     if ty.starts_with("Ldroidless/runtime/Unmodifiable") { return readonly(apk, mut vm, sig, args)? }
     if ty == "Ljava/util/Collections;" {
         match sig {
+            "reverse(Ljava/util/List;)V" => {
+                let n = call(apk, mut vm,"","size()I",[h])?.bits
+                if n > 1000000 { fail problem("list size limit") }
+                let set = "set(ILjava/lang/Object;)Ljava/lang/Object;"
+                for i in 0..(n/2) {
+                    let x = call(apk,mut vm,"","get(I)Ljava/lang/Object;",[h,i])?.bits
+                    let y = call(apk,mut vm,"",set,[h,n-1-i,x])?.bits
+                    let _ = call(apk,mut vm,"",set,[h,i,y])?
+                }
+                return .Some(ResultWord {})
+            }
             "unmodifiableSet(Ljava/util/Set;)Ljava/util/Set;" | "unmodifiableList(Ljava/util/List;)Ljava/util/List;" => {
                 let base = vm.get(h)?.ty.clone()
                 if base.starts_with("Ldroidless/runtime/Unmodifiable") { return .Some(single(h)) }

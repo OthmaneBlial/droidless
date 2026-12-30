@@ -1,0 +1,105 @@
+namespace droidless
+
+const ANIM_TEST: str = "Lorg/droidless/counter/PropertyAnimationContract;"
+
+fn exercise(apk: Apk, mut vm: Vm, method: str) needs { Platform } fails { Error } {
+    let _ = call(apk,mut vm,ANIM_TEST,"${method}()V",[])?
+}
+
+fn animation_value(apk: Apk, mut vm: Vm, method: str) -> f32 needs { Platform } fails { Error } {
+    fp(call(apk,mut vm,ANIM_TEST,"${method}()F",[])?.bits)
+}
+
+fn history_is(apk: Apk, mut vm: Vm, expect: str, alive: bool) needs { Platform } fails { Error } {
+    let events = call(apk,mut vm,ANIM_TEST,"events()Ljava/lang/String;",[])?.bits
+    let history = vm.text(events)?
+    let active = call(apk,mut vm,ANIM_TEST,"transientState()Z",[])?.bits != 0
+    if history != expect || alive != active { fail problem("animation history $history ($active), expected $expect ($alive)") }
+}
+
+test "scalar animation frames preserve interpolated values, delays, callback ordering and cleanup" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/images.apk")?)?
+        let vm = Vm {}
+        let name = "Lorg/droidless/images/ValueAnimatorContract;"
+        try {
+            vm.prepare_main()?
+            let _ = call(apk,mut vm,name,"start()Landroid/animation/ValueAnimator;",[])?
+            vm.collect()
+            event(apk,mut vm,"--advance-ms",0,"500")?
+            let _ = call(apk,mut vm,name,"halfway()V",[])?
+            event(apk,mut vm,"--advance-ms",0,"100")?
+            let _ = call(apk,mut vm,name,"delayed()V",[])?
+            assert vm.jobs.is_empty() && vm.frames.is_empty()
+        } catch { failure => { std.sys.Stdio.eprintln(describe(failure)); fail failure } }
+    }
+}
+
+test "property animation reacts to replacement, delay, cancellation, reentry and callback failure" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm {}
+        try {
+            vm.prepare_main()?
+            let activity = vm.alloc("Landroid/app/Activity;")?
+            let root = call(apk,mut vm,ANIM_TEST,"setup(Landroid/app/Activity;)Landroid/view/View;",[activity])?.bits
+            exercise(apk,mut vm,"reset")?
+            exercise(apk,mut vm,"basic")?
+            vm.collect()
+            history_is(apk,mut vm,"S",true)?
+            event(apk,mut vm,"--advance-ms",0,"50")?
+            assert animation_value(apk,mut vm,"x")? == 50.0 && animation_value(apk,mut vm,"alpha")? == 0.5
+            exercise(apk,mut vm,"replaceX")?
+            history_is(apk,mut vm,"SS",true)?
+            event(apk,mut vm,"--advance-ms",0,"50")?
+            assert animation_value(apk,mut vm,"x")? == 125.0 && animation_value(apk,mut vm,"alpha")? == 0.0
+            event(apk,mut vm,"--advance-ms",0,"50")?
+            history_is(apk,mut vm,"SSEE",false)?
+            exercise(apk,mut vm,"reset")?
+            exercise(apk,mut vm,"automatic")?
+            history_is(apk,mut vm,"",false)?
+            pump(apk,mut vm)?
+            event(apk,mut vm,"--advance-ms",0,"60")?
+            assert animation_value(apk,mut vm,"y")? == 30.0
+            exercise(apk,mut vm,"reset")?
+            exercise(apk,mut vm,"delayed")?
+            event(apk,mut vm,"--advance-ms",0,"49")?
+            history_is(apk,mut vm,"",true)?
+            event(apk,mut vm,"--advance-ms",0,"1")?
+            history_is(apk,mut vm,"S",true)?
+            exercise(apk,mut vm,"cancel")?
+            history_is(apk,mut vm,"SCE",false)?
+            exercise(apk,mut vm,"reset")?
+            exercise(apk,mut vm,"cancelPending")?
+            history_is(apk,mut vm,"",false)?
+            exercise(apk,mut vm,"cancelReentrantly")?
+            history_is(apk,mut vm,"SCE",false)?
+            exercise(apk,mut vm,"reset")?
+            exercise(apk,mut vm,"restartOnEnd")?
+            event(apk,mut vm,"--advance-ms",0,"50")?
+            history_is(apk,mut vm,"SES",true)?
+            event(apk,mut vm,"--advance-ms",0,"50")?
+            history_is(apk,mut vm,"SESE",false)?
+            exercise(apk,mut vm,"reset")?
+            exercise(apk,mut vm,"basic")?
+            event(apk,mut vm,"--advance-ms",0,"25")?
+            exercise(apk,mut vm,"recurve")?
+            event(apk,mut vm,"--advance-ms",0,"25")?
+            assert animation_value(apk,mut vm,"x")? == 25.0 && animation_value(apk,mut vm,"alpha")? == 0.75
+            for kind in 1..6 {
+                exercise(apk,mut vm,"reset")?
+                let failure = try {
+                    let _ = call(apk,mut vm,ANIM_TEST,"fail(I)V",[kind])?
+                    if kind == 4 { exercise(apk,mut vm,"failAtCancel")? }
+                    if kind == 3 { event(apk,mut vm,"--advance-ms",0,"100")? }
+                }
+                let .Err(err) = failure else { fail problem("ignored property callback failure $kind") }
+                assert err.message.contains("property ") && vm.frames.is_empty() && vm.jobs.is_empty()
+                assert call(apk,mut vm,ANIM_TEST,"transientState()Z",[])?.bits == 0
+            }
+            exercise(apk,mut vm,"release")?
+            vm.collect()
+            assert (try vm.id(root)).is_err()
+        } catch { failure => { std.sys.Stdio.eprintln(describe(failure)); fail failure } }
+    }
+}

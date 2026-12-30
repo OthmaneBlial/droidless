@@ -35,6 +35,8 @@ fn child_spec(spec: u64, used: i64, param: i32) -> u64 {
 }
 
 fn measure_child(apk: Apk, mut vm: Vm, h: u64, child: u64, w: u64, used_w: i32, height: u64, used_h: i32, margins: bool) needs { Platform } fails { Error } {
+    let params = vm.field(child,"params")?
+    if params != 0 { vm.set_params(child,params)? }
     let p = vm.view(h)?
     let v = vm.view(child)?
     let dx = p.padding[0]+p.padding[2]+if margins { v.margins[0]+v.margins[2] } else { 0.0 }
@@ -101,4 +103,43 @@ fn measurement(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord
         _ => return .None
     }
     .Some(ResultWord {})
+}
+
+fn layout_dirty(vm: Vm, h: u64, bounds: [u64]) -> bool fails { Error } {
+    if vm.field(h,"laidOut")? == 0 || vm.field(h,"requested")? != 0 || vm.field(h,"needsLayout")? != 0 { return true }
+    for i in 0..4 { if vm.field(h,edge(i))? != bounds[i] { return true } }
+    false
+}
+
+fn layout_subtree(apk: Apk, mut vm: Vm, h: u64, rect: Rect, depth: u64) needs { Platform } fails { Error } {
+    if depth > 128 { fail problem("custom layout depth limit") }
+    if vm.view(h)?.visible == 8 { return }
+    let ty = vm.get(h)?.ty.clone()
+    if apk.classes.contains(ty) && (apk.resolve(ty,"onMeasure(II)V").is_some() || apk.resolve(ty,"onLayout(ZIIII)V").is_some()) {
+        let x = rect.x - if depth == 0 { 0.0 } else { fp(vm.field(h,"translationX")?).to_f64() }
+        let y = rect.y - if depth == 0 { 0.0 } else { fp(vm.field(h,"translationY")?).to_f64() }
+        let bounds: [u64;4] = [integer(x.to_i32()).bits, integer(y.to_i32()).bits,
+            integer((x+rect.width).to_i32()).bits, integer((y+rect.height).to_i32()).bits]
+        if layout_dirty(vm,h,bounds)? {
+            let w = positive(rect.width).to_u64() | EXACTLY
+            let height = positive(rect.height).to_u64() | EXACTLY
+            let _ = call(apk, mut vm,"","measure(II)V",[h,w,height])?
+            let _ = call(apk, mut vm,"","layout(IIII)V",[h,bounds[0],bounds[1],bounds[2],bounds[3]])?
+        }
+    }
+    let children = vm.get(h)?.items.clone()
+    if children.is_empty() { return }
+    let rows = placement(vm, h, Rect { width: rect.width, height: rect.height })?
+    for i in 0..children.len() {
+        let child = children[i]
+        if vm.field(child,"parent")? == h { layout_subtree(apk,mut vm,child,rows[i],depth+1)? }
+    }
+}
+
+fn custom_layout(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
+    if !vm.custom_layout { return }
+    let root = vm.content()?
+    if root == 0 { return }
+    let viewport = Rect { width: vm.width.to_f64(), height: vm.height.to_f64() }
+    layout_subtree(apk,mut vm,root,viewport,0)?
 }

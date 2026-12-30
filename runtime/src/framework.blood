@@ -197,6 +197,15 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     if owner == TIMER || owner == TIMER_TASK {
         if timer_api(mut vm, owner, sig, args)? is .Some(v) { return v }
     }
+    if owner == VIEW_ANIMATOR {
+        if property_api(apk,mut vm,sig,args)? is .Some(v) { return v }
+    }
+    if owner == FRAME_TICK && sig == "run()V" {
+        let animator = vm.field(a,"owner")?
+        if vm.get(animator)?.ty == VIEW_ANIMATOR { start_pending(apk,mut vm,animator)? }
+        else { animate_frame(apk,mut vm,animator,false,false)? }
+        return ResultWord {}
+    }
     if owner == GESTURE_TIMER && sig == "run()V" {
         gesture_timeout(apk, mut vm, a)?
         return ResultWord {}
@@ -268,6 +277,13 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     }
     if owner == "Ljava/lang/Object;" && sig == "<init>()V" { return ResultWord {} }
     if owner == "Ljava/lang/System;" && sig == "gc()V" { return ResultWord {} }
+    if owner == "Ljava/lang/AssertionError;" && sig == "<init>(Ljava/lang/Object;)V" {
+        let item = reg(args,1)?
+        let text = object_text(apk,mut vm,item)?
+        vm.set_text(a, move text)?
+        if item != 0 && apk.is_a(vm.get(item)?.ty,"Ljava/lang/Throwable;") { vm.set(a,"cause",item)? }
+        return ResultWord {}
+    }
     if apk.is_a(owner, "Ljava/lang/Throwable;") {
         if sig == "<init>()V" || sig == "<init>(Ljava/lang/String;)V" || sig == "<init>(Ljava/lang/String;Ljava/lang/Throwable;)V" ||
             sig == "<init>(Ljava/lang/Throwable;)V" {
