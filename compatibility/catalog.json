@@ -664,8 +664,36 @@
       "origin": "third-party",
       "artifact_url": "https://f-droid.org/archive/com.ciarang.tallyphant_5.apk",
       "file": "Tallyphant.apk",
-      "status": "blocked",
-      "blocker": "unsupported Activity Lcom/ciarang/tallyphant/TallyphantActivity;"
+      "status": "interactive-subset",
+      "notes": "Press + twice and − once to update the stored count from 1 to 3 to 2. Other tally settings are untested.",
+      "actions": [
+        {
+          "expect": "1 Elephant"
+        },
+        {
+          "click": "+"
+        },
+        {
+          "expect": "2 Elephant"
+        },
+        {
+          "click": "+"
+        },
+        {
+          "expect": "3 Elephant"
+        },
+        {
+          "click": "-"
+        },
+        {
+          "expect": "2 Elephant"
+        }
+      ],
+      "callbacks": [
+        "Lcom/ciarang/tallyphant/TallyphantActivity$ItemListAdapter$4;->onClick(Landroid/view/View;)V",
+        "Lcom/ciarang/tallyphant/TallyphantActivity$ItemListAdapter$2;->onClick(Landroid/view/View;)V",
+        "Lcom/ciarang/tallyphant/DB;->updateCount(Ljava/lang/String;I)I"
+      ]
     },
     {
       "package": "edu.killerud.kitchentimer",
@@ -706,7 +734,8 @@
       "artifact_url": "https://f-droid.org/archive/ivl.android.moneybalance_1.apk",
       "file": "MoneyBalance.apk",
       "status": "blocked",
-      "blocker": "unsupported Activity Livl/android/moneybalance/CalculationListActivity;"
+      "blocker": "unsupported API Landroid/widget/CursorAdapter;-><init>(Landroid/content/Context;Landroid/database/Cursor;I)V",
+      "location": "Livl/android/moneybalance/CalculationListActivity$CalculationAdapter;-><init>(Livl/android/moneybalance/CalculationListActivity;Landroid/content/Context;)V (DEX 1, pc 0x0004)"
     },
     {
       "package": "com.nauj27.android.colorpicker",
@@ -761,7 +790,8 @@
       "artifact_url": "https://f-droid.org/archive/bander.notepad_12.apk",
       "file": "Note.apk",
       "status": "blocked",
-      "blocker": "unsupported Activity Lbander/notepad/NoteList;"
+      "blocker": "unsupported API Landroid/app/ListActivity;->registerForContextMenu(Landroid/view/View;)V",
+      "location": "Lbander/notepad/NoteList;->onCreate(Landroid/os/Bundle;)V (DEX 1, pc 0x001c)"
     },
     {
       "package": "org.jessies.mathdroid",
@@ -802,7 +832,8 @@
       "artifact_url": "https://f-droid.org/archive/com.tastycactus.timesheet_6.apk",
       "file": "Timesheet.apk",
       "status": "blocked",
-      "blocker": "unsupported Activity Lcom/tastycactus/timesheet/TimesheetActivity;"
+      "blocker": "unsupported API Landroid/database/sqlite/SQLiteDatabase;->query(Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;",
+      "location": "Lcom/tastycactus/timesheet/TimesheetDatabase;->getTasks(Z)Landroid/database/Cursor; (DEX 1, pc 0x0023)"
     },
     {
       "package": "de.steinpfeffer.rdt",
@@ -882,7 +913,8 @@
       "artifact_url": "https://f-droid.org/archive/caldwell.ben.trolly_6.apk",
       "file": "Trolly.apk",
       "status": "blocked",
-      "blocker": "unsupported Activity Lcaldwell/ben/trolly/Trolly;"
+      "blocker": "unsupported widget Landroid/widget/AutoCompleteTextView;",
+      "location": "Lcaldwell/ben/trolly/Trolly;->onCreate(Landroid/os/Bundle;)V (DEX 1, pc 0x0015)"
     },
     {
       "package": "net.xenotropic.quizznworldcap",
@@ -938,8 +970,45 @@
       "origin": "third-party",
       "artifact_url": "https://f-droid.org/archive/net.logomancy.diedroid_8.apk",
       "file": "DieDroid.apk",
-      "status": "blocked",
-      "blocker": "unsupported Activity Lnet/logomancy/diedroid/DieDroidMain;"
+      "status": "interactive-subset",
+      "notes": "Choose Dice Roller, select d4 and roll. The result must be between 1 and 4. Go Back to the list.",
+      "actions": [
+        {
+          "click": "Dice Roller"
+        },
+        {
+          "expect": "Result:"
+        },
+        {
+          "choose": [
+            0,
+            2
+          ]
+        },
+        {
+          "click": "Roll"
+        },
+        {
+          "expect": [
+            "1",
+            "2",
+            "3",
+            "4"
+          ]
+        },
+        {
+          "back": true
+        },
+        {
+          "expect": "Dice Roller"
+        }
+      ],
+      "callbacks": [
+        "Lnet/logomancy/diedroid/DieDroidMain;->onListItemClick(Landroid/widget/ListView;Landroid/view/View;IJ)V",
+        "Lnet/logomancy/diedroid/DiceSpinListener;->onItemSelected(Landroid/widget/AdapterView;Landroid/view/View;IJ)V",
+        "Lnet/logomancy/diedroid/RollActivity;->onClick(Landroid/view/View;)V",
+        "Lnet/logomancy/diedroid/DieGroup;->roll()I"
+      ]
     },
     {
       "package": "com.casimirlab.simpleDeadlines",
@@ -952,7 +1021,8 @@
       "artifact_url": "https://f-droid.org/archive/com.casimirlab.simpleDeadlines_10.apk",
       "file": "Deadlines.apk",
       "status": "blocked",
-      "blocker": "unsupported Activity Lcom/casimirlab/simpleDeadlines/Deadlines;"
+      "blocker": "unsupported API Landroid/app/ActionBar;->setNavigationMode(I)V",
+      "location": "Lcom/casimirlab/simpleDeadlines/Deadlines;->onCreate(Landroid/os/Bundle;)V (DEX 1, pc 0x0018)"
     }
   ]
 }

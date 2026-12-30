@@ -22,6 +22,12 @@ fn grid_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> n
     match sig {
         "setAdapter(Landroid/widget/ListAdapter;)V" | "setAdapter(Landroid/widget/Adapter;)V" => install_adapter(apk, mut vm, h, b)?
         "getAdapter()Landroid/widget/ListAdapter;" | "getAdapter()Landroid/widget/Adapter;" => return .Some(single(vm.field(h, "adapter")?))
+        "setEmptyView(Landroid/view/View;)V" => {
+            if b != 0 { let _ = vm.view_id(b)? }
+            vm.set(h,"emptyView",b)?
+            empty_state(apk,mut vm,h)?
+        }
+        "getEmptyView()Landroid/view/View;" => return .Some(single(vm.field(h,"emptyView")?))
         "getCount()I" => return .Some(single(vm.get(h)?.items.len()))
         "setOnItemClickListener(Landroid/widget/AdapterView$$OnItemClickListener;)V" => vm.set(h, "itemClick", b)?
         "getOnItemClickListener()Landroid/widget/AdapterView$$OnItemClickListener;" => return .Some(single(vm.field(h, "itemClick")?))

@@ -40,7 +40,7 @@ fn Vm.sql_cursor(mut vm: Vm, table: SqlResult) -> u64 fails { Error } {
     h
 }
 
-fn cursor_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+fn cursor_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     let h = reg(args, 0)?
     let b = reg(args, 1) ?? 0
     let i = vm.id(h)?
@@ -48,10 +48,19 @@ fn cursor_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { E
     if sig == "isClosed()Z" { return .Some(truth(closed)) }
     if sig == "close()V" {
         vm.set(h, "closed", 1)?
+        vm.set(h, "updateDb", 0)?
         vm.heap[i].items.clear()
         return .Some(ResultWord {})
     }
     if closed { fail thrown("IllegalStateException", "cursor closed") }
+    let update = vm.field(h,"updateDb")?
+    if update != 0 && (sig == "getCount()I" || sig.starts_with("moveTo") || sig == "isAfterLast()Z" || sig == "isBeforeFirst()Z") {
+        let sql = vm.get(h)?.text.clone()
+        let binds = vm.sql_args(h)?
+        let _ = run_sql(mut vm,update,sql,binds,false)?
+        vm.set(h,"updateDb",0)?
+        vm.heap[i].items.clear()
+    }
     let count = vm.field(h, "count")?
     let width = vm.field(h, "width")?
     let pos = vm.heap[i].bits
@@ -81,6 +90,8 @@ fn cursor_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { E
         }
         _ => {}
     }
+    if sig != "getBlob(I)[B" && sig != "getLong(I)J" && sig != "getInt(I)I" && sig != "getShort(I)S" &&
+        sig != "getString(I)Ljava/lang/String;" && sig != "isNull(I)Z" { return .None }
     if pos >= count || b >= width || pos*width+b >= vm.heap[i].items.len() { fail thrown("IndexOutOfBoundsException", "cursor position $pos column $b") }
     let value = vm.heap[i].items[pos*width+b]
     if sig == "isNull(I)Z" { return .Some(truth(value == 0)) }

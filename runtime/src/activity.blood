@@ -205,7 +205,8 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     if owner == INTENT || owner == BUNDLE || owner == "Landroid/os/BaseBundle;" || owner == COMPONENT {
         return intent_api(apk, mut vm, owner, sig, args)?
     }
-    if owner == "Landroid/app/Activity;" {
+    if owner == LIST_ACTIVITY && list_activity(apk,mut vm,sig,args)? is .Some(v) { return .Some(v) }
+    if owner == "Landroid/app/Activity;" || owner == LIST_ACTIVITY {
         if activity_call(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }
     }
     if owner == WINDOW_PARAMS && sig == "getTitle()Ljava/lang/CharSequence;" {

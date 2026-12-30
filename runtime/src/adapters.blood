@@ -104,6 +104,7 @@ fn bind_cells(apk: Apk, mut vm: Vm, grid: u64, adapter: u64, invalidate: bool) n
         vm.set(view, "cell", grid)?
         vm.set(view, "position", n)?
     }
+    empty_state(apk,mut vm,grid)?
 }
 
 fn install_adapter(apk: Apk, mut vm: Vm, grid: u64, adapter: u64) needs { Platform } fails { Error } {

@@ -137,8 +137,22 @@ fn database_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs {
         "execSQL(Ljava/lang/String;)V" | "execSQL(Ljava/lang/String;[Ljava/lang/Object;)V" |
         "rawQuery(Ljava/lang/String;[Ljava/lang/String;)Landroid/database/Cursor;" => {
             let sql = vm.get(b)?.text.clone()
-            let params = vm.sql_args(c)?
             let query = sig.starts_with("rawQuery")
+            if query && std.text.ascii_lower_str(sql.trim()).starts_with("update ") {
+                // A raw UPDATE runs when the APK first fills the cursor window.
+                let cursor = vm.alloc(DB_CURSOR)?
+                vm.set(cursor,"updateDb",h)?
+                vm.set_text(cursor,move sql)?
+                let i = vm.id(cursor)?
+                vm.heap[i].bits = NONE
+                if c != 0 {
+                    let bindings = vm.get(c)?.items.clone()
+                    if bindings.len() > 1024 { fail problem("SQL parameter limit") }
+                    vm.heap[i].items = move bindings
+                }
+                return .Some(single(cursor))
+            }
+            let params = vm.sql_args(c)?
             let table = run_sql(mut vm, h, sql, params, query)?
             if query { return .Some(single(vm.sql_cursor(table)?)) }
         }
@@ -172,4 +186,31 @@ test "ContentValues identifiers normalize SQLite quoting before binding" {
     assert sql_ident("[group]") == "\"group\""
     assert sql_ident("\"two\"\"quotes\"") == "\"two\"\"quotes\""
     assert sql_ident("`a\"b`") == "\"a\"\"b\""
+}
+
+test "raw UPDATE executes on first cursor fill exactly once with the original bindings" {
+    provide { std.sys.Host, Platform } {
+        let vm = Vm {}
+        let db = vm.alloc(DB)?
+        let _ = run_sql(mut vm,db,"CREATE TABLE t(name TEXT, count INT)",[],false)?
+        let _ = run_sql(mut vm,db,"INSERT INTO t VALUES ('A', 1)",[],false)?
+        let sql = vm.intern("UPDATE t SET count = count + 1 WHERE name = ?")?
+        let raw = "rawQuery(Ljava/lang/String;[Ljava/lang/String;)Landroid/database/Cursor;"
+        let binds = vm.array("[Ljava/lang/String;",1)?
+        let i = vm.id(binds)?
+        let key = vm.intern("A")?
+        vm.heap[i].items[0] = key
+        let .Some(unused) = database_api(mut vm,raw,[db,sql,binds])? else { fail problem("missing cursor") }
+        let _ = cursor_api(mut vm,"close()V",[unused.bits])?
+        let .Some(cur) = database_api(mut vm,raw,[db,sql,binds])? else { fail problem("missing update") }
+        vm.heap[i].items[0] = 0
+        let before = run_sql(mut vm,db,"SELECT count FROM t",[],true)?
+        assert sql_long(before.rows[0][0])? == 1
+        for _ in 0..2 {
+            let .Some(row) = cursor_api(mut vm,"moveToFirst()Z",[cur.bits])? else { fail problem("missing move") }
+            assert row.bits == 0
+        }
+        let after = run_sql(mut vm,db,"SELECT count FROM t",[],true)?
+        assert sql_long(after.rows[0][0])? == 2
+    }
 }

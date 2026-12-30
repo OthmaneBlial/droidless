@@ -124,6 +124,8 @@ def replay_public(name):
                 if i:
                     cmd.extend(["--advance-ms", "25"])
                 cmd.extend(["--touch", phase, str(x + (end_x - x) * i // 3), str(y + (end_y - y) * i // 3)])
+        elif "back" in action:
+            cmd.append("--back")
         elif "click" in action:
             cmd.extend(["--click", action["click"]])
         elif "menu" in action:
@@ -144,7 +146,10 @@ def replay_public(name):
             else:
                 labels = [v["text"] for v in views(tree) if v["kind"] in ("TextView", "EditText", "Button", "CheckedTextView")
                           and ("font" not in action or v["text_size"] == action["font"])]
-                matches = sum(action["expect"] in text for text in labels) if action.get("contains") else labels.count(action["expect"])
+                if isinstance(action["expect"], list):
+                    matches = sum(v["kind"] == "TextView" and v["text"] in action["expect"] for v in views(tree))
+                else:
+                    matches = sum(action["expect"] in text for text in labels) if action.get("contains") else labels.count(action["expect"])
                 if matches != action.get("count", 1):
                     raise ValueError(f"step {step} expected {action}, saw {labels[:16]}")
             print("PASS", name, step, action, flush=True)

@@ -135,20 +135,24 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
         }
         verify(count == [action[@"images"] intValue], @"Expected %@ decoded images, found %d", action, count);
     } else if (action[@"expect"]) {
+        NSArray *allowed = [action[@"expect"] isKindOfClass:NSArray.class] ? action[@"expect"] : nil;
         NSMutableArray *labels = [NSMutableArray array];
         for (NSView *v in surface.subviews) {
             if (v.hidden) continue;
             if ([v isKindOfClass:NSTextField.class] &&
+                (!allowed || !((NSTextField *)v).editable) &&
                 (!action[@"font"] || ((NSTextField *)v).font.pointSize == [action[@"font"] doubleValue])) {
                 [labels addObject:((NSTextField *)v).stringValue];
             }
         }
         NSUInteger matches = 0;
         for (NSString *label in labels) {
-            if ([action[@"contains"] boolValue] ? [label containsString:action[@"expect"]] : [label isEqualToString:action[@"expect"]]) ++matches;
+            if (allowed) {
+                if ([allowed containsObject:label]) ++matches;
+            } else if ([action[@"contains"] boolValue] ? [label containsString:action[@"expect"]] : [label isEqualToString:action[@"expect"]]) ++matches;
         }
         verify(action[@"count"] ? matches == [action[@"count"] unsignedIntegerValue] : matches > 0, @"Expected %@ in %@ (%@)", action, labels, window.title);
-        printf("PASS %s\n", [action[@"expect"] UTF8String]);
+        printf("PASS %s\n", [[action[@"expect"] description] UTF8String]);
     } else {
         verify(NO, @"Unknown test action %@", action);
     }

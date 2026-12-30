@@ -1,0 +1,107 @@
+namespace droidless
+
+const LIST_ACTIVITY: str = "Landroid/app/ListActivity;"
+const LIST_CALLBACK: str = "Ldroidless/runtime/ListItemClick;"
+const LIST_VIEW: str = "Landroid/widget/ListView;"
+const ANDROID_LIST: u64 = 0x0102000a
+const ANDROID_EMPTY: u64 = 0x01020004
+
+fn empty_state(apk: Apk, mut vm: Vm, list: u64) needs { Platform } fails { Error } {
+    let empty = vm.field(list, "emptyView")?
+    if empty == 0 { return }
+    let none = vm.get(list)?.items.is_empty()
+    let _ = call(apk, mut vm, "", "setVisibility(I)V", [empty, if none { 0u64 } else { 8u64 }])?
+    let _ = call(apk, mut vm, "", "setVisibility(I)V", [list, if none { 8u64 } else { 0u64 }])?
+}
+
+fn mount_list(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Error } {
+    let content = vm.field(h,"content")?
+    let list = vm.find(content,ANDROID_LIST)?
+    if list == 0 || !apk.is_a(vm.get(list)?.ty,LIST_VIEW) {
+        fail thrown("RuntimeException","ListActivity layout requires a ListView with android.R.id.list")
+    }
+    let prev = vm.field(h,"list")?
+    if prev != 0 && prev != list { install_adapter(apk,mut vm,prev,0)? }
+    vm.set(h,"list",list)?
+    let empty = vm.find(content,ANDROID_EMPTY)?
+    vm.set(list,"emptyView",empty)?
+    let listener = vm.child(h,"listClick",LIST_CALLBACK)?
+    vm.set(listener,"activity",h)?
+    vm.set(list,"itemClick",listener)?
+    let adapter = vm.field(h,"listAdapter")?
+    if adapter != 0 { install_adapter(apk,mut vm,list,adapter)? }
+    else { empty_state(apk,mut vm,list)? }
+}
+
+fn ensure_list(apk: Apk, mut vm: Vm, h: u64) -> u64 needs { Platform } fails { Error } {
+    if vm.field(h,"list")? == 0 {
+        let view = vm.alloc(LIST_VIEW)?
+        let i = add_view(apk,mut vm,view,h)?
+        vm.views[i].id = ANDROID_LIST
+        vm.views[i].width = -1.0
+        vm.views[i].height = -1.0
+        let _ = call(apk,mut vm,"","setContentView(Landroid/view/View;)V",[h,view])?
+    }
+    let list = vm.field(h,"list")?
+    if list == 0 { fail problem("ListActivity.onContentChanged did not install a list") }
+    list
+}
+
+fn list_activity(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args,0)?
+    match sig {
+        "onContentChanged()V" => mount_list(apk,mut vm,h)?
+        "getListView()Landroid/widget/ListView;" => return .Some(single(ensure_list(apk,mut vm,h)?))
+        "getListAdapter()Landroid/widget/ListAdapter;" => return .Some(single(vm.field(h,"listAdapter")?))
+        "setListAdapter(Landroid/widget/ListAdapter;)V" => {
+            let list = ensure_list(apk,mut vm,h)?
+            let adapter = reg(args,1)?
+            install_adapter(apk,mut vm,list,adapter)?
+            vm.set(h,"listAdapter",adapter)?
+        }
+        "onListItemClick(Landroid/widget/ListView;Landroid/view/View;IJ)V" => {}
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+test "ListActivity accepts the system list and empty IDs and keeps the adapter through replacement" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm {}
+        let host = vm.alloc(LIST_ACTIVITY)?
+        vm.roots.push(host)
+        let list = call(apk,mut vm,"","getListView()Landroid/widget/ListView;",[host])?.bits
+        assert list == vm.find(vm.field(host,"content")?,ANDROID_LIST)?
+        let adapter = vm.alloc(ARRAY_ADAPTER)?
+        let entries = vm.array("[Ljava/lang/String;",1)?
+        let text = vm.string("First")?
+        let i = vm.id(entries)?
+        vm.heap[i].items[0] = text
+        let _ = call(apk,mut vm,"","<init>(Landroid/content/Context;I[Ljava/lang/Object;)V",[adapter,host,0x01090003,entries])?
+        let set = "setListAdapter(Landroid/widget/ListAdapter;)V"
+        let _ = call(apk,mut vm,"",set,[host,adapter])?
+        let row = vm.get(list)?.items[0]
+        assert vm.view(row)?.text == "First"
+        assert click_cell(apk,mut vm,list,row)?
+        let content = vm.alloc("Landroid/widget/FrameLayout;")?
+        let _ = add_view(apk,mut vm,content,host)?
+        let other = vm.alloc(LIST_VIEW)?
+        let empty = vm.alloc("Landroid/widget/TextView;")?
+        let j = add_view(apk,mut vm,other,host)?
+        vm.views[j].id = ANDROID_LIST
+        let k = add_view(apk,mut vm,empty,host)?
+        vm.views[k].id = ANDROID_EMPTY
+        vm.attach(apk,content,other,-1)?
+        vm.attach(apk,content,empty,-1)?
+        let _ = call(apk,mut vm,"","setContentView(Landroid/view/View;)V",[host,content])?
+        assert vm.view(empty)?.visible == 8
+        assert vm.get(other)?.items.len() == 1
+        vm.collect()
+        assert (try vm.get(row)) is .Err(_)
+        let _ = call(apk,mut vm,"",set,[host,0])?
+        assert vm.view(empty)?.visible == 0
+        assert vm.view(other)?.visible == 8
+        assert (try call(apk,mut vm,"","setContentView(Landroid/view/View;)V",[host,empty])) is .Err(_)
+    }
+}

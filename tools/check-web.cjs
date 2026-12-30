@@ -226,7 +226,11 @@ async function corpus(browser) {
     const box = await screen.boundingBox();
     const point = (x, y) => [box.x + x * box.width / 390, box.y + y * box.height / 620];
     for (const step of app.actions) {
-      if ('expect' in step) {
+      if (Array.isArray(step.expect)) {
+        await page.waitForFunction(allowed =>
+          Array.from(document.querySelectorAll('#screen output')).filter(el => allowed.includes(el.textContent)).length === 1,
+          step.expect);
+      } else if ('expect' in step) {
         await page.waitForFunction(({expect, count = 1, font, contains}) =>
           Array.from(document.querySelectorAll('#screen output, #screen input:not([type=range]), #screen textarea, #screen button'))
             .filter(el => (contains ? (el.value || el.textContent).includes(expect) : (el.value || el.textContent) === expect) &&
@@ -270,6 +274,8 @@ async function corpus(browser) {
       } else if (step.menu) {
         await page.locator('#options summary').click();
         await page.locator('#choices').getByRole('button', {name: step.menu, exact: true}).click();
+      } else if (step.back) {
+        await page.keyboard.press('Escape');
       } else if (step.click) {
         await screen.getByText(step.click, {exact: true}).click();
       } else throw Error('Unsupported step ' + JSON.stringify(step));

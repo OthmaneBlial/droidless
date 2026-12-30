@@ -161,6 +161,11 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
             return truth(space || a == 0xa0 || a == 0x2007 || a == 0x202f)
         }
     }
+    if owner == LIST_CALLBACK && sig == "onItemClick(Landroid/widget/AdapterView;Landroid/view/View;IJ)V" {
+        let host = vm.field(reg(args,0)?,"activity")?
+        return call(apk,mut vm,"","onListItemClick(Landroid/widget/ListView;Landroid/view/View;IJ)V",
+            [host,reg(args,1)?,reg(args,2)?,reg(args,3)?,reg(args,4)?,reg(args,5)?])?
+    }
     if owner == ARRAY_ADAPTER {
         if array_adapter(apk,mut vm,sig,args)? is .Some(v) { return v }
     }
