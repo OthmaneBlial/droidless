@@ -130,3 +130,43 @@ test "handler timing, FIFO dispatch, token cancellation and suspended workers" {
         } }
     }
 }
+
+test "real Activity results are copied at finish and delivered after restart before resume" {
+    provide { std.sys.Host } {
+        let data = std.sys.Fs.read("../fixtures/generated/results.apk")?
+        let apk = load_apk(data)?
+        let vm = Vm {}
+        let name = descriptor(apk.manifest.main_activity)
+        try {
+            launch(apk, mut vm)?
+            let _ = call(apk, mut vm, name, "checkAttachment()V", [])?
+            event(apk, mut vm, "--click", 0, "Open child")?
+            event(apk, mut vm, "--click", 0, "Return result")?
+            let log = call(apk, mut vm, name, "eventLog()Ljava/lang/String;", [])?.bits
+            assert vm.text(log)? == "start;resume;pause;start;result;resume;"
+            let result = call(apk, mut vm, name, "resultData()Landroid/content/Intent;", [])?.bits
+            let _ = call(apk, mut vm, name, "dropResult()V", [])?
+            vm.collect()
+            assert vm.slots[result - REF - 1] == NONE
+            event(apk, mut vm, "--click", 0, "Open child")?
+            event(apk, mut vm, "--click", 0, "Open overlay")?
+            event(apk, mut vm, "--click", 0, "Finish stopped child")?
+            assert vm.activities.len() == 2
+            assert call(apk, mut vm, name, "resultCount()I", [])?.bits == 1
+            event(apk, mut vm, "--back", 0, "")?
+            assert call(apk, mut vm, name, "resultCount()I", [])?.bits == 2
+            event(apk, mut vm, "--click", 0, "Open child")?
+            let _ = call(apk, mut vm, name, "failResult()V", [])?
+            let failed = false
+            try { event(apk, mut vm, "--click", 0, "Return result")? } catch { e => {
+                if !e.message.contains("result callback failed") { fail e }
+                failed = true
+            } }
+            assert failed && vm.frames.is_empty() && vm.activities.len() == 1
+            assert call(apk, mut vm, name, "childObject()Lorg/droidless/results/MainActivity$$Child;", [])?.bits == 0
+        } catch { e => {
+            std.sys.Stdio.eprintln(e.message)
+            fail e
+        } }
+    }
+}

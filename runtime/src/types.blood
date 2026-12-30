@@ -16,6 +16,7 @@ fn platform_parent(ty: str) -> str {
         | "Ljava/util/ConcurrentModificationException;"
         | "Ljava/lang/IndexOutOfBoundsException;"
         | "Ljava/util/MissingResourceException;"
+        | "Landroid/content/ActivityNotFoundException;"
         | "Landroid/content/res/Resources$$NotFoundException;"
         | "Landroid/database/sqlite/SQLiteException;" => "Ljava/lang/RuntimeException;"
         "Ljava/lang/NumberFormatException;"

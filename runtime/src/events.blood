@@ -1,16 +1,5 @@
 namespace droidless
 
-fn advance(apk: Apk, mut vm: Vm) fails { Error } {
-    while !vm.activities.is_empty() {
-        let h = vm.foreground()?
-        if vm.field(h, "finishing")? == 0 { break }
-        let _ = call(apk, mut vm, "", "onPause()V", [h])?
-        let _ = call(apk, mut vm, "", "onStop()V", [h])?
-        let _ = call(apk, mut vm, "", "onDestroy()V", [h])?
-        vm.activities.truncate(vm.activities.len() - 1)
-    }
-}
-
 fn event(apk: Apk, mut vm: Vm, action: str, id: u64, text: str) fails { Error } {
     vm.budget = 0
     match action {

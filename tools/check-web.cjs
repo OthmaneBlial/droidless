@@ -91,6 +91,15 @@ async function check(browser) {
       assert.match(await page.locator('#trace').textContent(), /->onClick/);
       await page.keyboard.press('Escape');
       await page.locator('#status').filter({hasText: 'closed'}).waitFor();
+      await choose(page, resolve(__dirname, '../fixtures/generated/results.apk'));
+      await page.getByText('Open child', {exact: true}).click();
+      await page.getByText('Return result', {exact: true}).click();
+      await page.getByText('Result 7:-1:at finish:image/png', {exact: true}).waitFor();
+      await page.getByText('Open child', {exact: true}).click();
+      await page.getByText('Cancel result', {exact: true}).waitFor();
+      await page.keyboard.press('Escape');
+      await page.getByText('Result 7:0:none', {exact: true}).waitFor();
+      console.log('PASS Activity intents, results and cancellation via Back');
       await choose(page, resolve(__dirname, '../fixtures/generated/scheduling.apk'));
       await page.getByText('Start worker', {exact: true}).click();
       await page.getByText('Worker result: kept-consumer:payload', {exact: true}).waitFor();

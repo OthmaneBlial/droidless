@@ -31,6 +31,7 @@ struct Vm {
     waiting: Wait = Wait {}
     views: Vec<View> = []
     activities: Vec<u64> = []
+    starts: Vec<u64> = []
     application: u64 = 0
     focus: u64 = 0
     width: u64 = 420
@@ -146,6 +147,7 @@ fn Vm.collect(mut vm: Vm) {
     let work: Vec<u64> = []
     vm.mark(mut marked, mut work, vm.application)
     for h in vm.activities { vm.mark(mut marked, mut work, h) }
+    for h in vm.starts { vm.mark(mut marked, mut work, h) }
     for h in vm.roots { vm.mark(mut marked, mut work, h) }
     for h in vm.statics.values_view() { vm.mark(mut marked, mut work, h) }
     for h in vm.interned.values_view() { vm.mark(mut marked, mut work, h) }

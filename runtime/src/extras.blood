@@ -1,0 +1,121 @@
+namespace droidless
+
+const INTENT: str = "Landroid/content/Intent;"
+const BUNDLE: str = "Landroid/os/Bundle;"
+const URI: str = "Landroid/net/Uri;"
+const COMPONENT: str = "Landroid/content/ComponentName;"
+
+fn Vm.child(mut vm: Vm, h: u64, key: str, ty: str) -> u64 fails { Error } {
+    let old = vm.field(h, key)?
+    if old != 0 { return old }
+    let fresh = vm.alloc(ty)?
+    vm.set(h, key, fresh)?
+    fresh
+}
+
+fn wrapper_class(ty: str) -> str {
+    match ty {
+        "Z" => "Ljava/lang/Boolean;", "B" => "Ljava/lang/Byte;", "C" => "Ljava/lang/Character;"
+        "S" => "Ljava/lang/Short;", "I" => "Ljava/lang/Integer;", "J" => "Ljava/lang/Long;"
+        "F" => "Ljava/lang/Float;", "D" => "Ljava/lang/Double;", "V" => "Ljava/lang/Void;"
+        _ => ty.clone()
+    }
+}
+
+fn extra_type(sig: str) -> str {
+    match sig {
+        "putInt(Ljava/lang/String;I)V" | "putExtra(Ljava/lang/String;I)Landroid/content/Intent;" |
+        "getInt(Ljava/lang/String;)I" | "getInt(Ljava/lang/String;I)I" | "getIntExtra(Ljava/lang/String;I)I" => "I"
+        "putLong(Ljava/lang/String;J)V" | "putExtra(Ljava/lang/String;J)Landroid/content/Intent;" |
+        "getLong(Ljava/lang/String;)J" | "getLong(Ljava/lang/String;J)J" | "getLongExtra(Ljava/lang/String;J)J" => "J"
+        "putBoolean(Ljava/lang/String;Z)V" | "putExtra(Ljava/lang/String;Z)Landroid/content/Intent;" |
+        "getBoolean(Ljava/lang/String;)Z" | "getBoolean(Ljava/lang/String;Z)Z" | "getBooleanExtra(Ljava/lang/String;Z)Z" => "Z"
+        "putDouble(Ljava/lang/String;D)V" | "putExtra(Ljava/lang/String;D)Landroid/content/Intent;" |
+        "getDouble(Ljava/lang/String;)D" | "getDouble(Ljava/lang/String;D)D" | "getDoubleExtra(Ljava/lang/String;D)D" => "D"
+        "putFloat(Ljava/lang/String;F)V" | "putExtra(Ljava/lang/String;F)Landroid/content/Intent;" |
+        "getFloat(Ljava/lang/String;)F" | "getFloat(Ljava/lang/String;F)F" | "getFloatExtra(Ljava/lang/String;F)F" => "F"
+        "putString(Ljava/lang/String;Ljava/lang/String;)V" | "putExtra(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;" |
+        "getString(Ljava/lang/String;)Ljava/lang/String;" | "getString(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" |
+        "getStringExtra(Ljava/lang/String;)Ljava/lang/String;" => "Ljava/lang/String;"
+        "putBundle(Ljava/lang/String;Landroid/os/Bundle;)V" | "putExtra(Ljava/lang/String;Landroid/os/Bundle;)Landroid/content/Intent;" |
+        "getBundle(Ljava/lang/String;)Landroid/os/Bundle;" | "getBundleExtra(Ljava/lang/String;)Landroid/os/Bundle;" => BUNDLE
+        "putParcelableArrayList(Ljava/lang/String;Ljava/util/ArrayList;)V" |
+        "getParcelableArrayList(Ljava/lang/String;)Ljava/util/ArrayList;" => "Ljava/util/ArrayList;"
+        "putParcelable(Ljava/lang/String;Landroid/os/Parcelable;)V" | "putExtra(Ljava/lang/String;Landroid/os/Parcelable;)Landroid/content/Intent;" |
+        "getParcelable(Ljava/lang/String;)Landroid/os/Parcelable;" | "getParcelableExtra(Ljava/lang/String;)Landroid/os/Parcelable;" => "Landroid/os/Parcelable;"
+        "putSerializable(Ljava/lang/String;Ljava/io/Serializable;)V" | "putExtra(Ljava/lang/String;Ljava/io/Serializable;)Landroid/content/Intent;" |
+        "getSerializable(Ljava/lang/String;)Ljava/io/Serializable;" | "getSerializableExtra(Ljava/lang/String;)Ljava/io/Serializable;" => "Ljava/io/Serializable;"
+        "get(Ljava/lang/String;)Ljava/lang/Object;" => "Ljava/lang/Object;"
+        _ => ""
+    }
+}
+
+fn merge_bundle(mut vm: Vm, dst: u64, src: u64) fails { Error } {
+    if dst == src { return }
+    let fields = vm.get(src)?.fields.clone()
+    for key in fields.keys_view() { vm.set(dst, key, fields.get(key) ?? 0)? }
+}
+
+fn copy_bundle(mut vm: Vm, h: u64) -> u64 fails { Error } {
+    if h == 0 { return 0 }
+    let fresh = vm.alloc(BUNDLE)?
+    merge_bundle(mut vm, fresh, h)?
+    fresh
+}
+
+fn extras(apk: Apk, mut vm: Vm, intent: bool, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    let bundle = if intent { vm.field(h, "extras")? } else { h }
+    if intent {
+        match sig {
+            "getExtras()Landroid/os/Bundle;" => return .Some(single(copy_bundle(mut vm, bundle)?))
+            "putExtras(Landroid/os/Bundle;)Landroid/content/Intent;" => {
+                let into = vm.child(h, "extras", BUNDLE)?
+                merge_bundle(mut vm, into, b)?
+                return .Some(single(h))
+            }
+            _ => {}
+        }
+    } else {
+        let i = vm.id(h)?
+        match sig {
+            "<init>()V" | "<init>(I)V" => return .Some(ResultWord {})
+            "<init>(Landroid/os/Bundle;)V" | "putAll(Landroid/os/Bundle;)V" => {
+                merge_bundle(mut vm, h, b)?
+                return .Some(ResultWord {})
+            }
+            "clear()V" => {
+                vm.heap[i].fields = Map.new<str, u64>()
+                return .Some(ResultWord {})
+            }
+            "isEmpty()Z" => return .Some(truth(vm.heap[i].fields.len() == 0))
+            "size()I" => return .Some(single(vm.heap[i].fields.len()))
+            _ => {}
+        }
+    }
+    let ty = extra_type(sig)
+    let contains = sig == "hasExtra(Ljava/lang/String;)Z" || sig == "containsKey(Ljava/lang/String;)Z"
+    let remove = sig == "removeExtra(Ljava/lang/String;)V" || sig == "remove(Ljava/lang/String;)V"
+    if ty.is_empty() && !contains && !remove { return .None }
+    let key = if b == 0 { "" } else { ".${vm.text(b)?}" }
+    if contains { return .Some(truth(bundle != 0 && vm.get(bundle)?.fields.contains(key))) }
+    if remove {
+        if bundle != 0 {
+            let i = vm.id(bundle)?
+            let _ = vm.heap[i].fields.remove(key)
+        }
+        return .Some(ResultWord {})
+    }
+    let fallback = if args.len() < 3 { 0u64 } else if is_wide(ty) { pair(args, 2)? } else { args[2] }
+    if sig.starts_with("put") {
+        let into = if intent { vm.child(h, "extras", BUNDLE)? } else { h }
+        let value = if ty.len() == 1 { boxed(mut vm, wrapper_class(ty), fallback)? } else { reference(fallback)? }
+        vm.set(into, key, value)?
+        return .Some(if intent { single(h) } else { ResultWord {} })
+    }
+    let value = if bundle == 0 { 0u64 } else { vm.field(bundle, key)? }
+    if value == 0 || !apk.is_a(vm.get(value)?.ty, wrapper_class(ty)) { return .Some(as_kind(ty, fallback)) }
+    if ty.len() == 1 { return .Some(as_kind(ty, vm.get(value)?.bits)) }
+    .Some(single(value))
+}

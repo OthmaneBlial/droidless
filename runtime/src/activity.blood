@@ -1,15 +1,25 @@
 namespace droidless
 
-fn enter(apk: Apk, mut vm: Vm, ty: str) fails { Error } {
+fn enter(apk: Apk, mut vm: Vm, ty: str, intent: u64) fails { Error } {
     if !apk.classes.contains(ty) || !apk.is_a(ty, "Landroid/app/Activity;") { fail problem("unsupported Activity $ty") }
     if vm.activities.len() >= 64 { fail problem("Activity stack limit") }
     init_class(apk, mut vm, ty)?
     let h = vm.alloc(ty)?
     vm.activities.push(h)
+    vm.focus = 0
+    vm.set(h, "intent", intent)?
+    let request = vm.field(intent, "request")?
+    if request.to_i32() >= 0 {
+        let caller = vm.field(intent, "caller")?
+        vm.set(h, "caller", caller)?
+        vm.set(h, "request", request)?
+    }
+    vm.set(intent, "caller", 0)?
     let _ = call(apk, mut vm, ty, "<init>()V", [h])?
     let _ = call(apk, mut vm, "", "onCreate(Landroid/os/Bundle;)V", [h, 0])?
-    let _ = call(apk, mut vm, "", "onStart()V", [h])?
-    let _ = call(apk, mut vm, "", "onResume()V", [h])?
+    let _ = vm.child(h, "token", "Landroid/os/Binder;")?
+    phase(apk, mut vm, h, "Start")?
+    phase(apk, mut vm, h, "Resume")?
 }
 
 fn launch(apk: Apk, mut vm: Vm) fails { Error } {
@@ -22,7 +32,13 @@ fn launch(apk: Apk, mut vm: Vm) fails { Error } {
     vm.application = object
     let _ = call(apk, mut vm, app, "<init>()V", [object])?
     let _ = call(apk, mut vm, "", "onCreate()V", [object])?
-    enter(apk, mut vm, descriptor(apk.manifest.main_activity))?
+    let intent = vm.alloc(INTENT)?
+    let action = vm.intern("android.intent.action.MAIN")?
+    let comp = vm.component_name(apk.manifest.package, apk.manifest.main_activity)?
+    vm.set(intent, "component", comp)?
+    vm.set(intent, "action", action)?
+    vm.set(intent, "request", NONE)?
+    enter(apk, mut vm, descriptor(apk.manifest.main_activity), intent)?
     pump(apk, mut vm)?
     advance(apk, mut vm)?
     vm.collect()
@@ -32,8 +48,18 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
     let h = reg(args, 0)?
     let b = reg(args, 1) ?? 0
     match sig {
-        "<init>()V" | "onCreate(Landroid/os/Bundle;)V" | "onRestart()V" | "onStart()V" |
-        "onResume()V" | "onPause()V" | "onStop()V" | "onDestroy()V" | "onContentChanged()V" => {}
+        "<init>()V" | "onRestart()V" | "onContentChanged()V" | "onActivityResult(IILandroid/content/Intent;)V" => {}
+        "onCreate(Landroid/os/Bundle;)V" | "onStart()V" | "onResume()V" | "onPause()V" |
+        "onStop()V" | "onDestroy()V" => observers(apk, mut vm, sig, h, b)?
+        "getIntent()Landroid/content/Intent;" => return .Some(single(vm.field(h, "intent")?))
+        "setIntent(Landroid/content/Intent;)V" => vm.set(h, "intent", b)?
+        "startActivity(Landroid/content/Intent;)V" => start_activity(apk, mut vm, h, b, NONE)?
+        "startActivityForResult(Landroid/content/Intent;I)V" |
+        "startActivityForResult(Landroid/content/Intent;ILandroid/os/Bundle;)V" => start_activity(apk, mut vm, h, b, reg(args, 2)?)?
+        "setResult(I)V" | "setResult(ILandroid/content/Intent;)V" => {
+            vm.set(h, "result", reg(args, 2) ?? 0)?
+            vm.set(h, "code", b)?
+        }
         "setContentView(I)V" | "setContentView(Landroid/view/View;)V" => {
             let content = if sig == "setContentView(I)V" { inflate(apk, mut vm, h, b, 0)? } else { b }
             let _ = vm.view_id(content)?
@@ -45,7 +71,7 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
         "getTitle()Ljava/lang/CharSequence;" => return .Some(single(vm.field(h, "title")?))
         "getApplication()Landroid/app/Application;" => return .Some(single(vm.application))
         "getWindowManager()Landroid/view/WindowManager;" => return .Some(single(vm.alloc("Landroid/view/WindowManager;")?))
-        "finish()V" | "onBackPressed()V" => vm.set(h, "finishing", 1)?
+        "finish()V" | "onBackPressed()V" => finish_activity(mut vm, h)?
         "isFinishing()Z" => return .Some(single(vm.field(h, "finishing")?))
         _ => return .None
     }
@@ -53,10 +79,16 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
 }
 
 fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
-    if owner == "Landroid/app/Application;" && (sig == "<init>()V" || sig == "onCreate()V") { return .Some(ResultWord {}) }
+    if owner == "Landroid/app/Application;" {
+        if application_call(mut vm, sig, args)? is .Some(v) { return .Some(v) }
+    }
+    if owner == INTENT || owner == BUNDLE || owner == "Landroid/os/BaseBundle;" || owner == URI || owner == COMPONENT {
+        return intent_api(apk, mut vm, owner, sig, args)?
+    }
     if owner == "Landroid/app/Activity;" {
         if activity_call(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }
     }
+    if apk.is_a(owner, LAYOUT_PARAMS) { return layout_api(mut vm, sig, args)? }
     if apk.is_a(owner, "Landroid/view/View;") {
         if view_call(apk, mut vm, owner, sig, args)? is .Some(v) { return .Some(v) }
     }

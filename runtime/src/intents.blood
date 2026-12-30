@@ -1,0 +1,113 @@
+namespace droidless
+
+fn Vm.component_name(mut vm: Vm, package: str, name: str) -> u64 fails { Error } {
+    let h = vm.alloc(COMPONENT)?
+    let pkg = vm.intern(package)?
+    vm.set(h, "package", pkg)?
+    vm.set_text(h, qualify(package, name))?
+    h
+}
+
+fn copy_intent(mut vm: Vm, dst: u64, src: u64) fails { Error } {
+    for key in ["component", "action", "type", "data", "flags", "package"] {
+        let v = vm.field(src, key)?
+        vm.set(dst, key, v)?
+    }
+    let old = vm.field(src, "extras")?
+    let extras = copy_bundle(mut vm, old)?
+    vm.set(dst, "extras", extras)?
+}
+
+fn transfer_intent(mut vm: Vm, src: u64) -> u64 fails { Error } {
+    if src == 0 { return 0 }
+    let h = vm.alloc(INTENT)?
+    copy_intent(mut vm, h, src)?
+    h
+}
+
+fn intent_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    let c = reg(args, 2) ?? 0
+    if owner == BUNDLE || owner == "Landroid/os/BaseBundle;" { return extras(apk, mut vm, false, sig, args)? }
+    if owner == URI {
+        match sig {
+            "parse(Ljava/lang/String;)Landroid/net/Uri;" => {
+                let text = vm.get(h)?.text.clone()
+                let uri = vm.alloc(URI)?
+                vm.set_text(uri, move text)?
+                return .Some(single(uri))
+            }
+            "equals(Ljava/lang/Object;)Z" => return .Some(truth(b != 0 && vm.get(b)?.ty == URI && vm.text(b)? == vm.text(h)?))
+            "hashCode()I" => return .Some(integer(string_hash(vm.get(h)?.text)))
+            _ => return .None
+        }
+    }
+    if owner == COMPONENT {
+        match sig {
+            "getClassName()Ljava/lang/String;" => {
+                let name = vm.text(h)?
+                return vm_reply(mut vm, move name)?
+            }
+            "getPackageName()Ljava/lang/String;" => return .Some(single(vm.field(h, "package")?))
+            "<init>(Ljava/lang/String;Ljava/lang/String;)V" | "<init>(Landroid/content/Context;Ljava/lang/Class;)V" => {
+                let pkg = if sig.starts_with("<init>(Landroid/") { vm.intern(apk.manifest.package)? } else { b }
+                let name = if pkg == b { vm.text(c)? } else { java_name(vm.get(c)?.text) }
+                vm.set(h, "package", pkg)?
+                vm.set_text(h, move name)?
+                return .Some(ResultWord {})
+            }
+            _ => return .None
+        }
+    }
+    match sig {
+        "<init>()V" => {}
+        "<init>(Landroid/content/Intent;)V" => copy_intent(mut vm, h, b)?
+        "<init>(Ljava/lang/String;)V" | "<init>(Ljava/lang/String;Landroid/net/Uri;)V" => {
+            let _ = call(apk, mut vm, "", "setAction(Ljava/lang/String;)Landroid/content/Intent;", [h, b])?
+            vm.set(h, "data", c)?
+        }
+        "<init>(Landroid/content/Context;Ljava/lang/Class;)V" | "setClass(Landroid/content/Context;Ljava/lang/Class;)Landroid/content/Intent;" => {
+            let name = java_name(vm.get(c)?.text)
+            let comp = vm.component_name(apk.manifest.package, name)?
+            vm.set(h, "component", comp)?
+        }
+        "setClassName(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;" |
+        "setClassName(Landroid/content/Context;Ljava/lang/String;)Landroid/content/Intent;" => {
+            let pkg = if sig.starts_with("setClassName(Landroid/") { apk.manifest.package.clone() } else { vm.text(b)? }
+            let name = vm.text(c)?
+            let comp = vm.component_name(pkg, name)?
+            vm.set(h, "component", comp)?
+        }
+        "setComponent(Landroid/content/ComponentName;)Landroid/content/Intent;" => vm.set(h, "component", b)?
+        "getComponent()Landroid/content/ComponentName;" => return .Some(single(vm.field(h, "component")?))
+        "setAction(Ljava/lang/String;)Landroid/content/Intent;" => {
+            let text = vm.text(b)?
+            let action = if b == 0 { 0u64 } else { vm.intern(text)? }
+            vm.set(h, "action", action)?
+        }
+        "setData(Landroid/net/Uri;)Landroid/content/Intent;" => {
+            vm.set(h, "data", b)?
+            vm.set(h, "type", 0)?
+        }
+        "setType(Ljava/lang/String;)Landroid/content/Intent;" => {
+            vm.set(h, "type", b)?
+            vm.set(h, "data", 0)?
+        }
+        "setDataAndType(Landroid/net/Uri;Ljava/lang/String;)Landroid/content/Intent;" => {
+            vm.set(h, "data", b)?
+            vm.set(h, "type", c)?
+        }
+        "setFlags(I)Landroid/content/Intent;" => vm.set(h, "flags", b)?
+        "addFlags(I)Landroid/content/Intent;" => {
+            let old = vm.field(h, "flags")?
+            vm.set(h, "flags", old | b)?
+        }
+        "getFlags()I" => return .Some(single(vm.field(h, "flags")?))
+        "getType()Ljava/lang/String;" => return .Some(single(vm.field(h, "type")?))
+        "getData()Landroid/net/Uri;" => return .Some(single(vm.field(h, "data")?))
+        "getAction()Ljava/lang/String;" => return .Some(single(vm.field(h, "action")?))
+        _ => return extras(apk, mut vm, true, sig, args)?
+    }
+    .Some(if sig.starts_with("<init>") { ResultWord {} } else { single(h) })
+}

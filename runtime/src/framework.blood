@@ -1,6 +1,16 @@
 namespace droidless
 
 fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> ResultWord fails { Error } {
+    if s.op >= 0x52 && s.op < 0x60 && apk.is_a(owner, LAYOUT_PARAMS) {
+        match f.key {
+            "width:I" | "height:I" | "weight:F" | "gravity:I" | "leftMargin:I" | "topMargin:I" | "rightMargin:I" | "bottomMargin:I" => {
+                if s.op < 0x59 { return single(vm.field(s.obj, f.name)?) }
+                vm.set(s.obj, f.name, s.value.bits)?
+                return ResultWord {}
+            }
+            _ => {}
+        }
+    }
     if owner == MESSAGE && s.op >= 0x52 && s.op < 0x60 &&
         (f.key == "what:I" || f.key == "arg1:I" || f.key == "arg2:I" || f.key == "obj:Ljava/lang/Object;") {
         if s.op < 0x59 { return single(vm.field(s.obj, f.name)?) }

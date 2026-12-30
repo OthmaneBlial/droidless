@@ -45,6 +45,9 @@ with tempfile.TemporaryDirectory() as tmp:
     replay(root / "fixtures/generated/counter.apk",
            [{"click": "Increment"}, {"expect": "1"}, {"focus": 0}, {"type": "test"},
             {"click": "Copy input"}, {"expect": "Type heretest"}])
+    replay(root / "fixtures/generated/results.apk",
+           [{"click": "Open child"}, {"click": "Return result"}, {"expect": "Result 7:-1:at finish:image/png"},
+            {"click": "Open child"}, {"back": True}, {"expect": "Result 7:0:none"}])
     replay(root / "fixtures/generated/scheduling.apk",
            [{"click": "Start worker"}, {"expect": "Worker result: kept-consumer:payload"},
             {"click": "Start timer", "wait_ms": 1800}, {"expect": "Tick 1"},

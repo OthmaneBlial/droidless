@@ -1,0 +1,131 @@
+namespace droidless
+
+fn application_call(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let i = vm.id(reg(args, 0)?)?
+    match sig {
+        "<init>()V" | "onCreate()V" => {}
+        "registerActivityLifecycleCallbacks(Landroid/app/Application$$ActivityLifecycleCallbacks;)V" => {
+            vm.heap[i].items.push(reg(args, 1)?)
+        }
+        "unregisterActivityLifecycleCallbacks(Landroid/app/Application$$ActivityLifecycleCallbacks;)V" => {
+            for j in 0..vm.heap[i].items.len() {
+                if vm.heap[i].items[j] == reg(args, 1)? {
+                    let _ = vm.heap[i].items.remove(j) ?? 0
+                    break
+                }
+            }
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+fn observers(apk: Apk, mut vm: Vm, sig: str, h: u64, state: u64) fails { Error } {
+    let stage = match sig {
+        "onCreate(Landroid/os/Bundle;)V" => "Created"
+        "onStart()V" => "Started", "onResume()V" => "Resumed", "onPause()V" => "Paused"
+        "onStop()V" => "Stopped", "onDestroy()V" => "Destroyed"
+        _ => return
+    }
+    let listeners = vm.get(vm.application)?.items.clone()
+    for listener in listeners {
+        if stage == "Created" {
+            let _ = call(apk, mut vm, "", "onActivityCreated(Landroid/app/Activity;Landroid/os/Bundle;)V", [listener, h, state])?
+        } else {
+            let _ = call(apk, mut vm, "", "onActivity$stage(Landroid/app/Activity;)V", [listener, h])?
+        }
+    }
+}
+
+fn start_activity(apk: Apk, mut vm: Vm, h: u64, intent: u64, request: u64) fails { Error } {
+    let comp = vm.field(intent, "component")?
+    if comp == 0 { fail problem("unsupported implicit intent ${vm.text(vm.field(intent, "action")?)?}") }
+    let name = vm.text(comp)?
+    if vm.text(vm.field(comp, "package")?)? != apk.manifest.package || !apk.manifest.activities.contains(name) {
+        fail Error { exception: "Landroid/content/ActivityNotFoundException;", message: "undeclared Activity $name" }
+    }
+    if vm.starts.len() >= 64 { fail problem("pending Activity limit") }
+    let snapshot = transfer_intent(mut vm, intent)?
+    vm.set(snapshot, "caller", h)?
+    vm.set(snapshot, "request", request)?
+    vm.starts.insert(0, snapshot) ?? fail problem("failed to queue Activity")
+}
+
+fn finish_activity(mut vm: Vm, h: u64) fails { Error } {
+    if vm.field(h, "finishing")? != 0 { return }
+    let caller = vm.field(h, "caller")?
+    if caller != 0 && vm.activities.contains(caller) && vm.field(caller, "finishing")? == 0 {
+        let data = vm.field(h, "result")?
+        let snapshot = transfer_intent(mut vm, data)?
+        let code = vm.field(h, "code")?
+        let request = vm.field(h, "request")?
+        let dest = vm.id(caller)?
+        vm.heap[dest].items.push(request)
+        vm.heap[dest].items.push(code)
+        vm.heap[dest].items.push(snapshot)
+    }
+    vm.set(h, "finishing", 1)?
+}
+
+fn deliver_results(apk: Apk, mut vm: Vm, h: u64) fails { Error } {
+    let i = vm.id(h)?
+    let pending = vm.heap[i].items.clone()
+    vm.heap[i].items.clear()
+    for n in 0..pending.len()/3 {
+        let p = n * 3
+        let _ = call(apk, mut vm, "", "onActivityResult(IILandroid/content/Intent;)V",
+            [h, pending[p], pending[p+1], pending[p+2]])?
+    }
+}
+
+fn phase(apk: Apk, mut vm: Vm, h: u64, stage: str) fails { Error } {
+    let _ = call(apk, mut vm, "", "on$stage()V", [h])?
+    if stage == "Destroy" { vm.set(h, "token", 0)? }
+}
+
+fn uncover(apk: Apk, mut vm: Vm, h: u64) fails { Error } {
+    phase(apk, mut vm, h, "Restart")?
+    phase(apk, mut vm, h, "Start")?
+    deliver_results(apk, mut vm, h)?
+    phase(apk, mut vm, h, "Resume")?
+}
+
+fn advance(apk: Apk, mut vm: Vm) fails { Error } {
+    for _ in 0..256 {
+        let i = 0u64
+        while i + 1 < vm.activities.len() {
+            let stopped = vm.activities[i]
+            if vm.field(stopped, "finishing")? == 0 {
+                i += 1
+                continue
+            }
+            let _ = vm.activities.remove(i) ?? break
+            phase(apk, mut vm, stopped, "Destroy")?
+        }
+        if vm.activities.is_empty() { return }
+        let h = vm.foreground()?
+        if !vm.starts.is_empty() {
+            let intent = vm.starts.pop() ?? break
+            phase(apk, mut vm, h, "Pause")?
+            let name = vm.text(vm.field(intent, "component")?)?
+            enter(apk, mut vm, descriptor(name), intent)?
+            phase(apk, mut vm, h, "Stop")?
+            continue
+        }
+        if vm.field(h, "finishing")? == 0 { return }
+        phase(apk, mut vm, h, "Pause")?
+        let _ = vm.activities.pop() ?? break
+        vm.focus = 0
+        if !vm.activities.is_empty() {
+            let parent = vm.foreground()?
+            try { uncover(apk, mut vm, parent)? } catch { e => {
+                phase(apk, mut vm, h, "Stop")?
+                phase(apk, mut vm, h, "Destroy")?
+                fail e
+            } }
+        }
+        phase(apk, mut vm, h, "Stop")?
+        phase(apk, mut vm, h, "Destroy")?
+    }
+    fail problem("activity transition limit")
+}

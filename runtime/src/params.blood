@@ -1,0 +1,88 @@
+namespace droidless
+
+const LAYOUT_PARAMS: str = "Landroid/view/ViewGroup$$LayoutParams;"
+const MARGIN_PARAMS: str = "Landroid/view/ViewGroup$$MarginLayoutParams;"
+
+fn Vm.window_token(vm: Vm, h: u64) -> u64 fails { Error } {
+    let v = h
+    for _ in 0..129 {
+        let p = vm.field(v, "parent")?
+        if p == 0 {
+            for a in vm.activities {
+                if vm.field(a, "content")? == v { return vm.field(a, "token")? }
+            }
+            return 0
+        }
+        v = p
+    }
+    fail problem("window token parent depth limit")
+}
+
+fn param_key(index: u64) -> str {
+    match index {
+        0 => "leftMargin", 1 => "topMargin", 2 => "rightMargin", _ => "bottomMargin"
+    }
+}
+
+fn Vm.set_params(mut vm: Vm, h: u64, p: u64) fails { Error } {
+    let i = vm.view_id(h)?
+    let o = vm.id(p)?
+    vm.set(h, "params", p)?
+    vm.views[i].width = (vm.heap[o].fields.get("width") ?? 0xfffffffe).to_i32().to_f64()
+    vm.views[i].height = (vm.heap[o].fields.get("height") ?? 0xfffffffe).to_i32().to_f64()
+    vm.views[i].weight = std.f32.from_bits(vm.field(p, "weight")?.to_u32()).to_f64()
+    for n in 0..4 {
+        vm.views[i].margins[n] = vm.field(p, param_key(n))?.to_i32().to_f64()
+    }
+}
+
+fn Vm.params(mut vm: Vm, h: u64) -> u64 fails { Error } {
+    let p = vm.field(h, "params")?
+    if p != 0 { return p }
+    let parent = vm.field(h, "parent")?
+    if parent == 0 { return 0 }
+    let ty = match vm.view(parent)?.kind {
+        "LinearLayout" => "Landroid/widget/LinearLayout$$LayoutParams;"
+        "FrameLayout" => "Landroid/widget/FrameLayout$$LayoutParams;"
+        _ => MARGIN_PARAMS
+    }
+    let fresh = vm.child(h, "params", ty)?
+    let i = vm.view_id(h)?
+    let w = vm.views[i].width.to_i32().to_u32().to_u64()
+    let height = vm.views[i].height.to_i32().to_u32().to_u64()
+    let weight = vm.views[i].weight.to_f32().to_bits().to_u64()
+    vm.set(fresh, "width", w)?
+    vm.set(fresh, "height", height)?
+    vm.set(fresh, "weight", weight)?
+    for n in 0..4 {
+        let value = vm.views[i].margins[n].to_i32().to_u32().to_u64()
+        vm.set(fresh, param_key(n), value)?
+    }
+    fresh
+}
+
+fn layout_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    match sig {
+        "<init>(II)V" | "<init>(IIF)V" | "<init>(III)V" => {
+            vm.set(h, "width", b)?
+            vm.set(h, "height", reg(args, 2)?)?
+            if sig == "<init>(IIF)V" { vm.set(h, "weight", reg(args, 3)?)? }
+            if sig == "<init>(III)V" { vm.set(h, "gravity", reg(args, 3)?)? }
+        }
+        "<init>(Landroid/view/ViewGroup$$LayoutParams;)V" | "<init>(Landroid/view/ViewGroup$$MarginLayoutParams;)V" => {
+            for key in ["width", "height", "weight", "gravity", "leftMargin", "topMargin", "rightMargin", "bottomMargin"] {
+                let v = vm.field(b, key)?
+                vm.set(h, key, v)?
+            }
+        }
+        "setMargins(IIII)V" => { for n in 0..4 { vm.set(h, param_key(n), reg(args, n+1)?)? } }
+        "getMarginStart()I" => return .Some(single(vm.field(h, "leftMargin")?))
+        "getMarginEnd()I" => return .Some(single(vm.field(h, "rightMargin")?))
+        "setMarginStart(I)V" => vm.set(h, "leftMargin", b)?
+        "setMarginEnd(I)V" => vm.set(h, "rightMargin", b)?
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
