@@ -77,6 +77,24 @@ fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> Result
             if names[n] == f.name { return single(enum_member(mut vm, owner, f.name, n)?) }
         }
     }
+    if s.op == 0x62 && f.ty == "[I" && apk.is_a(owner, "Landroid/view/View;") {
+        let state = match f.name {
+            "EMPTY_STATE_SET" => 0u64
+            "PRESSED_STATE_SET" => 16842919u64
+            "CHECKED_STATE_SET" => 16842912u64
+            "ENABLED_STATE_SET" => 16842910u64
+            "FOCUSED_STATE_SET" => 16842908u64
+            "SELECTED_STATE_SET" => 16842913u64
+            _ => fail problem("unsupported field $owner->${f.key}")
+        }
+        let key = "view:${f.key}"
+        if vm.statics.lookup(key) is .Some(h) { return single(h) }
+        let h = vm.alloc("[I")?
+        let i = vm.id(h)?
+        if state != 0 { vm.heap[i].items.push(state) }
+        vm.statics.insert(move key, h)
+        return single(h)
+    }
     if owner == TIME_UNIT && f.ty == owner && s.op == 0x62 {
         let factor = time_nanos(f.name)?
         let units: [i64; 7] = [1, 1000, 1000000, 1000000000, 60000000000, 3600000000000, 86400000000000]
@@ -103,6 +121,9 @@ fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> Result
 
 fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultWord needs { Platform } fails { Error } {
     let a = if args.len() > 0 { args[0] } else { 0u64 }
+    if owner == DATA_OBSERVER || owner == GRID_OBSERVER || owner == DATA_OBSERVABLE || owner == OBSERVABLE || owner == ADAPTER {
+        if observer_api(apk, mut vm, owner, sig, args)? is .Some(v) { return v }
+    }
     if owner == MERGER && (sig == MAKE_VIEW || sig == MAKE_VIEW2) {
         let start = if sig == MAKE_VIEW2 { 2u64 } else { 1u64 }
         let parent = if start == 2 { reg(args, 1)? } else { 0u64 }

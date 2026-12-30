@@ -99,6 +99,13 @@ async function check(browser) {
       });
       assert.deepEqual(dimensions, Array(4).fill([96, 64]));
       console.log('PASS four decoded PNG, JPEG and WebP image views');
+      await choose(page, resolve(__dirname, '../fixtures/generated/grids.apk'));
+      await page.getByRole('button', {name: 'Photo 3'}).click();
+      await page.getByText('Selected photo 3 · id 3000000002', {exact: true}).waitFor();
+      await page.getByText('Refresh photos', {exact: true}).click();
+      await page.getByText('4 photos · refreshed from adapter', {exact: true}).waitFor();
+      assert.equal(await page.locator('#screen img').count(), 4);
+      console.log('PASS grid image selection, long ID and adapter refresh');
       await choose(page, resolve(__dirname, '../fixtures/generated/results.apk'));
       await page.getByText('Open child', {exact: true}).click();
       await page.getByText('Return result', {exact: true}).click();

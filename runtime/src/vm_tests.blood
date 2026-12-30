@@ -482,3 +482,39 @@ test "image metadata, guest assets and original compressed bytes survive host re
         assert read_image(session, handles[0], mut empty) == 0
     }
 }
+
+test "adapter rebinding keeps old cells through errors and drops focus before detaching" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/grids.apk")?)?
+        let vm = Vm {}
+        launch(apk, mut vm)?
+        let ty = "Lorg/droidless/grids/MainActivity;"
+        let grid = 0u64
+        for h in vm.reachable()? { if vm.view(h)?.kind == "GridView" { grid = h } }
+        let cell = vm.get(grid)?.items[2]
+        assert !click_cell(apk, mut vm, grid, vm.get(grid)?.items[1])?
+        assert click_cell(apk, mut vm, grid, cell)?
+        assert call(apk, mut vm, ty, "selectedId()J", [])?.bits == 3000000002
+        let _ = call(apk, mut vm, ty, "keepFocusCell(Landroid/view/View;)V", [cell])?
+        change_focus(apk, mut vm, cell)?
+        let errors = ["cell creation failed", "reentrant adapter", "duplicate cell"]
+        for n in 0..3 {
+            let msg = try {
+                let _ = call(apk, mut vm, ty, "failBind(I)V", [n+1])?
+                ""
+            } catch { failure => describe(failure) }
+            if !msg.contains(errors[n]) { std.sys.Stdio.eprintln(msg) }
+            assert msg.contains(errors[n])
+            assert vm.get(grid)?.items[2] == cell && vm.focus == cell
+        }
+        let _ = call(apk, mut vm, ty, "recover()V", [])?
+        assert call(apk, mut vm, ty, "focusChanges()I", [])?.bits == 11
+        assert vm.field(cell, "parent")? == 0
+        let ops = ["invalidate()V", "recover()V", "replace()V", "notifyOld()V", "detach()V", "reattach()V"]
+        let counts = [0u64, 7, 3, 3, 0, 3]
+        for n in 0..ops.len() {
+            let _ = call(apk, mut vm, ty, ops[n], [])?
+            assert vm.get(grid)?.items.len() == counts[n]
+        }
+    }
+}

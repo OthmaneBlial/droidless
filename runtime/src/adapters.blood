@@ -1,0 +1,127 @@
+namespace droidless
+
+const ADAPTER: str = "Landroid/widget/BaseAdapter;"
+const ADAPTER_VIEW: str = "Landroid/widget/AdapterView;"
+const GRID: str = "Landroid/widget/GridView;"
+const GRID_OBSERVER: str = "Ldroidless/runtime/GridObserver;"
+const DATA_OBSERVER: str = "Landroid/database/DataSetObserver;"
+const OBSERVABLE: str = "Landroid/database/Observable;"
+const DATA_OBSERVABLE: str = "Landroid/database/DataSetObservable;"
+const REGISTER: str = "registerDataSetObserver(Landroid/database/DataSetObserver;)V"
+const UNREGISTER: str = "unregisterDataSetObserver(Landroid/database/DataSetObserver;)V"
+
+fn Vm.subscribe(mut vm: Vm, h: u64, listener: u64, add: bool) fails { Error } {
+    if listener == 0 { fail thrown("IllegalArgumentException", "null observer") }
+    let i = vm.id(h)?
+    for n in 0..vm.heap[i].items.len() {
+        if vm.heap[i].items[n] != listener { continue }
+        if add { fail thrown("IllegalStateException", "observer already registered") }
+        let _ = vm.heap[i].items.remove(n) ?? 0
+        return
+    }
+    if !add { fail thrown("IllegalStateException", "observer not registered") }
+    if vm.heap[i].items.len() >= 8192 { fail problem("observer limit") }
+    vm.heap[i].items.push(listener)
+}
+
+fn observer_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let a = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    if owner == GRID_OBSERVER && (sig == "onChanged()V" || sig == "onInvalidated()V") {
+        let grid = vm.field(a, "grid")?
+        let adapter = vm.field(grid, "adapter")?
+        if adapter != 0 { bind_cells(apk, mut vm, grid, adapter, sig == "onInvalidated()V")? }
+        return .Some(ResultWord {})
+    }
+    if owner == DATA_OBSERVER && (sig == "onChanged()V" || sig == "onInvalidated()V") { return .Some(ResultWord {}) }
+    let target = if owner == ADAPTER { vm.child(a, "observable", DATA_OBSERVABLE)? } else { a }
+    match sig {
+        "<init>()V" => {}
+        "registerDataSetObserver(Landroid/database/DataSetObserver;)V" | "registerObserver(Ljava/lang/Object;)V" =>
+            vm.subscribe(target, b, true)?
+        "unregisterDataSetObserver(Landroid/database/DataSetObserver;)V" | "unregisterObserver(Ljava/lang/Object;)V" =>
+            vm.subscribe(target, b, false)?
+        "unregisterAll()V" => {
+            let i = vm.id(target)?
+            vm.heap[i].items.truncate(0)
+        }
+        "notifyDataSetChanged()V" | "notifyDataSetInvalidated()V" | "notifyChanged()V" | "notifyInvalidated()V" => {
+            let list = vm.get(target)?.items.clone()
+            let method = if sig.contains("Invalidated") { "onInvalidated()V" } else { "onChanged()V" }
+            for n in 0..list.len() {
+                let listener = list[list.len() - n - 1]
+                if vm.get(target)?.items.contains(listener) { let _ = call(apk, mut vm, "", method, [listener])? }
+            }
+        }
+        "isEmpty()Z" => return .Some(truth(call(apk, mut vm, "", "getCount()I", [a])?.bits == 0))
+        "getViewTypeCount()I" | "isEnabled(I)Z" | "areAllItemsEnabled()Z" => return .Some(single(1))
+        "getItemViewType(I)I" | "hasStableIds()Z" => return .Some(single(0))
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+fn stage_cells(apk: Apk, mut vm: Vm, grid: u64, adapter: u64) -> Vec<u64> needs { Platform } fails { Error } {
+    let count = call(apk, mut vm, "", "getCount()I", [adapter])?.bits
+    if count > 2048 { fail problem("adapter count outside 0..2048") }
+    let views: Vec<u64> = []
+    let seen = Set.new<u64>()
+    for n in 0..count {
+        let view = call(apk, mut vm, "", "getView(ILandroid/view/View;Landroid/view/ViewGroup;)Landroid/view/View;", [adapter,n,0,grid])?.bits
+        let i = vm.view_id(view)?
+        if grid == view || vm.field(view, "parent")? != 0 || seen.contains(view) { fail problem("adapter returned attached or duplicate cell $n") }
+        let enabled = call(apk, mut vm, "", "isEnabled(I)Z", [adapter,n])?.bits != 0
+        vm.views[i].enabled = enabled
+        seen.insert(view)
+        views.push(view)
+    }
+    views
+}
+
+fn bind_cells(apk: Apk, mut vm: Vm, grid: u64, adapter: u64, invalidate: bool) needs { Platform } fails { Error } {
+    if vm.field(grid, "binding")? != 0 { fail problem("reentrant adapter binding") }
+    vm.set(grid, "binding", 1)?
+    let cells: Vec<u64> = try {
+        if invalidate || adapter == 0 { [] } else { stage_cells(apk, mut vm, grid, adapter)? }
+    } catch { e => {
+        vm.set(grid, "binding", 0)?
+        fail e
+    } }
+    vm.set(grid, "binding", 0)?
+    let old = vm.get(grid)?.items.clone()
+    for child in old {
+        if vm.focus == child { change_focus(apk, mut vm, 0)? }
+        vm.set(child, "cell", 0)?
+        vm.detach(grid, child)?
+    }
+    for n in 0..cells.len() {
+        let view = cells[n]
+        vm.attach(grid, view, -1)?
+        vm.set(view, "cell", grid)?
+        vm.set(view, "position", n)?
+    }
+}
+
+fn install_adapter(apk: Apk, mut vm: Vm, grid: u64, adapter: u64) needs { Platform } fails { Error } {
+    let prev = vm.field(grid, "adapter")?
+    if adapter != 0 && !apk.is_a(vm.get(adapter)?.ty, "Landroid/widget/Adapter;") { fail problem("invalid list adapter") }
+    let observer = vm.child(grid, "dataObserver", GRID_OBSERVER)?
+    vm.set(observer, "grid", grid)?
+    bind_cells(apk, mut vm, grid, adapter, false)?
+    if prev != adapter {
+        if prev != 0 { let _ = call(apk, mut vm, "", UNREGISTER, [prev, observer])? }
+        if adapter != 0 { let _ = call(apk, mut vm, "", REGISTER, [adapter, observer])? }
+        vm.set(grid, "adapter", adapter)?
+    }
+}
+
+fn click_cell(apk: Apk, mut vm: Vm, grid: u64, cell: u64) -> bool needs { Platform } fails { Error } {
+    let adapter = vm.field(grid, "adapter")?
+    let listener = vm.field(grid, "itemClick")?
+    if listener == 0 || adapter == 0 || vm.field(cell, "parent")? != grid { return false }
+    let n = vm.field(cell, "position")?
+    if call(apk, mut vm, "", "isEnabled(I)Z", [adapter, n])?.bits == 0 { return false }
+    let id = call(apk, mut vm, "", "getItemId(I)J", [adapter, n])?.bits
+    let _ = call(apk, mut vm, "", "onItemClick(Landroid/widget/AdapterView;Landroid/view/View;IJ)V", [listener,grid,cell,n,id & NONE,id >> 32])?
+    true
+}

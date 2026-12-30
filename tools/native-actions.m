@@ -31,7 +31,10 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
                 NSButton *button = (id)found;
                 NSCAssert(button.enabled && [button sendAction:button.action to:button.target], @"Disabled %@", action);
             } else {
-                NSGestureRecognizer *tap = found.gestureRecognizers.firstObject;
+                NSGestureRecognizer *tap = nil;
+                for (NSGestureRecognizer *recognizer in found.gestureRecognizers) {
+                    if (recognizer.action == NSSelectorFromString(@"cellClicked:")) { tap = recognizer; break; }
+                }
                 NSCAssert(tap && tap.enabled && [NSApp sendAction:tap.action to:tap.target from:tap], @"Missing target %@", action);
             }
         } else {

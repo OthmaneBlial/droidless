@@ -1,0 +1,42 @@
+namespace droidless
+
+fn change_focus(apk: Apk, mut vm: Vm, next: u64) needs { Platform } fails { Error } {
+    let prev = vm.focus
+    if next == prev { return }
+    vm.focus = next
+    if prev != 0 {
+        let _ = call(apk, mut vm, "", "onFocusChanged(ZILandroid/graphics/Rect;)V", [prev, 0, 0, 0])?
+    }
+    if next != 0 && vm.focus == next {
+        let _ = call(apk, mut vm, "", "onFocusChanged(ZILandroid/graphics/Rect;)V", [next, 1, 0, 0])?
+    }
+}
+
+fn grid_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args, 0)?
+    let b = reg(args, 1) ?? 0
+    let i = vm.view_id(h)?
+    if sig.starts_with("addView(") || sig.starts_with("removeView") || sig == "removeAllViews()V" {
+        fail thrown("UnsupportedOperationException", "AdapterView owns its children")
+    }
+    match sig {
+        "setAdapter(Landroid/widget/ListAdapter;)V" | "setAdapter(Landroid/widget/Adapter;)V" => install_adapter(apk, mut vm, h, b)?
+        "getAdapter()Landroid/widget/ListAdapter;" | "getAdapter()Landroid/widget/Adapter;" => return .Some(single(vm.field(h, "adapter")?))
+        "getCount()I" => return .Some(single(vm.get(h)?.items.len()))
+        "setOnItemClickListener(Landroid/widget/AdapterView$$OnItemClickListener;)V" => vm.set(h, "itemClick", b)?
+        "getOnItemClickListener()Landroid/widget/AdapterView$$OnItemClickListener;" => return .Some(single(vm.field(h, "itemClick")?))
+        "setOnItemLongClickListener(Landroid/widget/AdapterView$$OnItemLongClickListener;)V" => vm.set(h, "itemLongClick", b)?
+        "setNumColumns(I)V" => vm.views[i].columns = b
+        "setColumnWidth(I)V" => vm.views[i].column_width = b.to_i32().to_f64()
+        "setHorizontalSpacing(I)V" => vm.views[i].horizontal_gap = b.to_i32().to_f64()
+        "setVerticalSpacing(I)V" => vm.views[i].vertical_gap = b.to_i32().to_f64()
+        "setStretchMode(I)V" => vm.views[i].stretch = b
+        "getStretchMode()I" => return .Some(single(vm.views[i].stretch))
+        "getNumColumns()I" => return .Some(single(vm.views[i].columns))
+        "getRequestedColumnWidth()I" | "getColumnWidth()I" => return .Some(integer(vm.views[i].column_width.to_i32()))
+        "getRequestedHorizontalSpacing()I" | "getHorizontalSpacing()I" => return .Some(integer(vm.views[i].horizontal_gap.to_i32()))
+        "getVerticalSpacing()I" => return .Some(integer(vm.views[i].vertical_gap.to_i32()))
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}

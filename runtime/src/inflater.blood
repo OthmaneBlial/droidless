@@ -94,6 +94,8 @@ fn inflate_element(apk: Apk, mut vm: Vm, inflater: u64, parent: u64, tree: [Elem
 fn perform_click(apk: Apk, mut vm: Vm, h: u64) -> bool needs { Platform } fails { Error } {
     let i = vm.view_id(h)?
     if !vm.views[i].enabled || vm.views[i].visible != 0 { return false }
+    let cell = vm.field(h, "cell")?
+    if cell != 0 && vm.field(cell, "itemClick")? != 0 { return click_cell(apk, mut vm, cell, h)? }
     let listener = vm.views[i].listener
     let name = vm.views[i].xml_click.clone()
     if listener != 0 {

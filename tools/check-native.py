@@ -50,6 +50,9 @@ with tempfile.TemporaryDirectory() as tmp:
             {"click": "Copy input"}, {"expect": "Type heretest"}])
     replay(root / "fixtures/generated/images.apk",
            [{"images": 4}, {"expect": "PNG 96x64 | JPEG 96x64 | WebP 96x64 | XML pull OK"}])
+    replay(root / "fixtures/generated/grids.apk",
+           [{"images": 7}, {"click": "Photo 3"}, {"expect": "Selected photo 3 · id 3000000002"},
+            {"click": "Refresh photos"}, {"expect": "4 photos · refreshed from adapter"}, {"images": 4}])
     prefs = root / "fixtures/generated/preferences.apk"
     replay(prefs, [{"click": "Edit note"}, {"focus": 0}, {"type": "Keep me"},
                    {"click": "Save note"}, {"expect": "Keep me"}], data=tmp)

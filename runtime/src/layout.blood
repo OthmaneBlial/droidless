@@ -69,7 +69,12 @@ fn placement(vm: Vm, h: u64, rect: Rect) -> Vec<Rect> fails { Error } {
     let offset = 0.0f64
     let x = rect.x + v.padding[0]
     let y = rect.y + v.padding[1]
-    let cols = std.num.max(1u64, v.columns)
+    let spacing = positive(v.horizontal_gap)
+    let cols = if v.columns == NONE && v.column_width > 0.0 {
+        std.num.clamp(((w + spacing) / (v.column_width + spacing)).to_u64(), 1u64, 128u64)
+    } else { std.num.clamp(v.columns, 1u64, 128u64) }
+    let grid_gap = positive(v.vertical_gap)
+    let row_height = 0.0f64
     for i in 0..children.len() {
         let item = vm.view(children[i])?
         if item.visible == 8 { continue }
@@ -80,10 +85,25 @@ fn placement(vm: Vm, h: u64, rect: Rect) -> Vec<Rect> fails { Error } {
         let cw = if item.width == -1.0 { w } else { std.num.min(box.width, w) }
         let ch = if item.height == -1.0 { height } else { std.num.min(box.height, height) }
         if v.kind == "GridView" {
-            cw = w / cols.to_f64()
-            ch = cw
-            dx += (i % cols).to_f64() * cw
-            dy += (i / cols).to_f64() * ch
+            let col = i % cols
+            cw = positive(w - (cols-1).to_f64()*spacing)/cols.to_f64()
+            let gap = spacing
+            if v.stretch != 2 && v.column_width > 0.0 {
+                cw = v.column_width
+                if v.stretch == 1 && cols > 1 { gap = positive(w - cols.to_f64()*cw)/(cols-1).to_f64() }
+                if v.stretch == 3 {
+                    gap = positive(w - cols.to_f64()*cw)/(cols+1).to_f64()
+                    dx += gap
+                }
+            }
+            if item.height == -1.0 { ch = cw }
+            if col == 0 && i != 0 {
+                offset += row_height + grid_gap
+                row_height = 0.0
+            }
+            row_height = std.num.max(row_height, ch)
+            dx += col.to_f64() * (cw + gap)
+            dy += offset
         } else if linear {
             let length = if vertical { item.height } else { item.width }
             let space = if vertical { box.height } else { box.width }
@@ -119,7 +139,8 @@ fn node_json(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64) fails { Error
         "ImageView" => 4
         _ => 0
     }
-    let target = if v.listener != 0 || !v.xml_click.is_empty() { h } else { 0 }
+    let cell = vm.field(h, "cell")?
+    let target = if v.listener != 0 || !v.xml_click.is_empty() || (cell != 0 && vm.field(cell, "itemClick")? != 0) { h } else { 0 }
     out.push("{\"handle\":$h,\"control\":$control,\"target\":$target,\"view\":${std.json.encode(v)},\"rect\":${std.json.encode(rect)},\"children\":[")
     let rects = placement(vm, h, rect)?
     let children = vm.get(h)?.items

@@ -28,6 +28,10 @@ struct View {
     image_scale: u64 = 3
     image: u64 = 0
     columns: u64 = 1
+    column_width: f64 = 0.0
+    vertical_gap: f64 = 0.0
+    horizontal_gap: f64 = 0.0
+    stretch: u64 = 2
 }
 
 fn new_view(kind: str) -> View {
@@ -150,7 +154,11 @@ fn apply_attr(mut v: View, key: str, a: Value) {
         "enabled" => v.enabled = d != 0
         "checked" => v.checked = d != 0
         "scaleType" => v.image_scale = d
-        "numColumns" => v.columns = std.num.clamp(d, 1u64, 128u64)
+        "numColumns" => v.columns = d
+        "horizontalSpacing" => v.horizontal_gap = dimension(a)
+        "verticalSpacing" => v.vertical_gap = dimension(a)
+        "columnWidth" => v.column_width = dimension(a)
+        "stretchMode" => v.stretch = d
         "textSize" => v.text_size = dimension(a)
         "textColor" => { if a.kind >= 28 { v.text_color = d } }
         "background" => { if a.kind >= 28 { v.background = d } }
