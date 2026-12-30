@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fffdf7">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'">
+  <title>Simple Calculator · Droidless</title>
+  <link rel="icon" href="favicon.svg">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="favicon.svg" alt="" width="34" height="34">DROIDLESS</div>
+    <a href="https://github.com/OthmaneBlial/droidless/tree/main/blood">Blood source ↗</a>
+  </header>
+  <main>
+    <section class="intro">
+      <p class="label"><span aria-hidden="true"></span> Blood 0.0.27 &nbsp; / &nbsp; WebAssembly</p>
+      <h1>Simple<br><em>Calculator.</em></h1>
+      <p id="lead">Open the Android APK to run its original button handlers in this tab.</p>
+      <input id="apk" type="file" accept=".apk,application/vnd.android.package-archive" hidden>
+      <button id="open" type="button">Open local APK <span aria-hidden="true">↑</span></button>
+      <p id="status" role="status">Your file stays on this device.</p>
+      <div id="help">
+        <h2>Get the verified APK</h2>
+        <code>sh tools/fetch-simple-calculator.sh</code>
+        <p>Run from the repository root, then choose<br><code>artifacts/apks/SimpleCalculator.apk</code></p>
+      </div>
+      <section id="running" hidden aria-label="Execution">
+        <dl>
+          <div><dt>Activity</dt><dd id="activity"></dd></div>
+          <div><dt>DEX instructions</dt><dd id="count"></dd></div>
+          <div><dt>First frame</dt><dd id="time"></dd></div>
+        </dl>
+        <details>
+          <summary>Last DEX trace</summary>
+          <pre id="trace" tabindex="0"></pre>
+        </details>
+      </section>
+    </section>
+    <section id="stage" aria-label="Android app">
+      <div id="empty">
+        <img src="droid.svg" alt="" width="250" height="250">
+        <strong>Drop your APK here</strong>
+        <p>Simple Calculator 1.0 · 24,317 bytes</p>
+      </div>
+      <div id="device" hidden>
+        <div class="plate">DROIDLESS <span aria-hidden="true"></span></div>
+        <div id="keys" role="group" aria-label="Calculator keys" tabindex="-1"></div>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <span>Experimental DEX runtime</span>
+    <span id="integrity">Only the pinned APK is accepted.</span>
+  </footer>
+</body>
+</html>

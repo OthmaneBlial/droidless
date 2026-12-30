@@ -1,0 +1,170 @@
+@font-face { font-family: Chivo; src: url(chivo.ttf); font-weight: 100 900; font-display: swap }
+@font-face { font-family: Mono; src: url(chivo-mono.ttf); font-weight: 100 900; font-display: swap }
+:root {
+  --ink: #171c21;
+  --paper: #fffdf7;
+  --lime: #d9ff63;
+  --blue: #83b8ff;
+  --muted: #52606a;
+  color: var(--ink);
+  background: var(--paper);
+  font: 17px/1.5 Chivo, sans-serif;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body {
+  width: min(1120px, 90%);
+  min-height: 100svh;
+  margin: auto;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+button, summary { cursor: pointer; color: inherit; touch-action: manipulation }
+button:disabled { opacity: .6; cursor: wait }
+a { color: inherit; text-underline-offset: 4px }
+a:hover { background: var(--lime) }
+:focus-visible { outline: 3px solid #0455a9; outline-offset: 5px }
+p, h1, h2, dl { margin: 0 }
+header, footer, dl div, .plate, .brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+header, footer, .label, #empty p, #status, dl, summary, code, pre, .plate {
+  font: 500 12px/1.6 Mono, monospace;
+}
+header { padding: 21px 0; border-bottom: 2px solid }
+.brand { font: 850 21px Chivo, sans-serif; letter-spacing: -.06em; gap: 9px }
+footer { border-top: 1px solid; padding: 19px 0; color: var(--muted); font-size: 11px }
+main {
+  display: grid;
+  grid-template-columns: minmax(0, .95fr) minmax(0, 1fr);
+  gap: 7%;
+  align-items: center;
+  padding: clamp(26px, 4vh, 70px) 0;
+}
+.label { text-transform: uppercase; letter-spacing: .06em }
+.label span {
+  display: inline-block;
+  margin: 0 7px 1px 4px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 4px var(--blue);
+}
+.loaded .label span { box-shadow: 0 0 0 4px var(--lime) }
+h1 { margin: 23px 0; font: 780 clamp(57px, 7vw, 86px)/.98 Chivo, sans-serif; letter-spacing: -.05em }
+em { font-style: normal; box-shadow: inset 0 -.28em var(--lime) }
+#lead { max-width: 425px; font-size: 18px; line-height: 1.48; letter-spacing: -.02em }
+#open {
+  margin: 26px 0 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 38px;
+  padding: 14px 20px;
+  font: 650 14px Mono, monospace;
+  color: white;
+  background: var(--ink);
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px var(--blue);
+}
+#open span { font-size: 20px; line-height: 1 }
+#open:hover { color: var(--ink); background: var(--lime) }
+#open:active { transform: translate(3px, 3px); box-shadow: 1px 1px var(--blue) }
+#status, #help p, dt, #empty p { color: var(--muted) }
+#status.error { color: #a62219; font-weight: 650 }
+#help, #running { margin-top: 29px; width: min(100%, 425px) }
+#help { border-top: 1px solid #b9bdb8; padding-top: 19px }
+h2 { font-size: 17px; letter-spacing: -.035em; margin-bottom: 6px }
+#help > code { font-size: 13px; padding: 2px 6px; background: #e4effe }
+#help p { margin-top: 12px; font-size: 14px }
+code { overflow-wrap: anywhere }
+dl div { border-top: 1px solid #ccd0c9; padding: 7px 0 }
+dd { margin: 0; text-align: right; overflow-wrap: anywhere }
+summary { display: list-item; padding: 9px 0; font-weight: 650; border-top: 1px solid #ccd0c9 }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; overflow: auto; font-size: 11px; height: 180px; background: var(--ink); color: var(--lime); padding: 12px }
+#stage {
+  border: 2px solid;
+  box-shadow: 7px 7px var(--ink);
+  background: radial-gradient(#8eafd7 0.9px, transparent 1px) 0 0/15px 15px, #dcecff;
+  min-height: 556px;
+  padding: 32px;
+  display: grid;
+  place-items: center;
+}
+#stage.over { background-color: var(--lime) }
+#empty { text-align: center; pointer-events: none }
+#empty img { width: min(100%, 245px); height: auto; display: block; margin: auto }
+#empty strong { font-size: clamp(24px, 2.45vw, 31px); font-weight: 760; letter-spacing: -.035em }
+#empty p { margin-top: 5px; font-size: 12px; color: #2e465d }
+#device {
+  background: #2c333b;
+  color: var(--paper);
+  width: min(100%, 351px);
+  padding: 21px 23px 28px;
+  border: 3px solid var(--ink);
+  border-radius: 25px;
+  box-shadow: inset 0 3px #444f5a, 0 7px var(--ink), 6px 15px 0 #171c2129;
+}
+.plate { margin: 0 1px 17px; letter-spacing: .11em; font-weight: 800 }
+.plate span { width: 25%; height: 16px; border: 2px solid var(--ink); background: repeating-linear-gradient(90deg, #5c5556 0 16px, #222 16px 18px) }
+#keys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 10px }
+output {
+  grid-column: span 3;
+  height: 67px;
+  background: #e6f4c8;
+  border: 3px solid var(--ink);
+  border-radius: 8px;
+  box-shadow: inset 0 4px #cbd9af;
+  color: var(--ink);
+  overflow-x: auto;
+  text-align: right;
+  font: 550 39px/61px Mono, monospace;
+  letter-spacing: -.065em;
+  padding: 0 10px;
+}
+#keys button {
+  min-height: 59px;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 630 26px Mono, monospace;
+  box-shadow: inset 0 -4px #171c2126, 0 3px var(--ink);
+}
+#keys button:nth-child(4n+6) { background: var(--blue) }
+#keys button[data-key="="] { background: var(--lime) }
+#keys button[data-key="c"] { background: #ff977b; text-transform: uppercase }
+#keys button:hover { filter: brightness(.91) }
+#keys button:active { transform: translateY(3px); box-shadow: none }
+#keys button:focus-visible { outline: 3px solid white; outline-offset: 1px }
+@media (max-width: 870px) {
+  main { gap: 4% }
+  #stage { padding: 19px; min-height: 490px }
+  #device { padding: 16px 14px 22px }
+  #keys { gap: 11px 6px }
+  #keys button { min-height: 54px }
+  h1 { font-size: 6.9vw }
+  #lead { font-size: 17px }
+}
+@media (max-width: 700px) {
+  body { max-width: 500px }
+  header { padding: 14px 0 }
+  main { display: flex; flex-direction: column; gap: 27px; align-items: stretch }
+  h1 { font-size: clamp(30px, 9.5vw, 52px); margin: 16px 0 }
+  h1 br { display: none }
+  h1 em { margin-left: .2em }
+  #empty img { width: 145px }
+  #stage { min-height: 260px; padding: 22px 12px 30px }
+  .loaded #stage { order: -1 }
+  .loaded h1 { font-size: min(33px, 9.5vw) }
+  .loaded #lead { font-size: 15px }
+  #help, #running { width: 100% }
+  #help > code { font-size: min(3.35vw, 13px) }
+  footer { flex-wrap: wrap; gap: 3px }
+  #keys button { min-height: 52px }
+  .label { font-size: 11px }
+}
