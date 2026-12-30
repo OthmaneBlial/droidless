@@ -116,12 +116,16 @@ def replay_public(name):
             cmd.extend(["--click", action["click"]])
         elif "menu" in action:
             cmd.extend(["--menu-item", action["menu"]])
-        elif "expect" in action or "background" in action:
+        elif "expect" in action or "background" in action or "icons" in action:
             p = subprocess.run(cmd, capture_output=True, timeout=30, text=True)
             if p.returncode:
                 raise ValueError(f"step {step} exited {p.returncode}: {p.stderr[-600:]}")
             tree = json.loads(p.stdout)
-            if "background" in action:
+            if "icons" in action:
+                icons = sum(bool(v["image"]) and v["kind"] == "Button" for v in views(tree))
+                if icons != action["icons"]:
+                    raise ValueError(f"step {step} expected {action}, saw {icons}")
+            elif "background" in action:
                 color = f'{tree["view"]["background"]:08x}'
                 if color != action["background"]:
                     raise ValueError(f"step {step} expected {action}, saw {color}")

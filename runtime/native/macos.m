@@ -137,6 +137,10 @@ static BOOL acceptsInput(DroidlessHost *host) {
 @interface DroidlessTextField : NSTextField
 @end
 @implementation DroidlessTextField
+- (NSView *)hitTest:(NSPoint)point {
+    // A display label can cover a button underneath it in a RelativeLayout.
+    return self.editable || self.gestureRecognizers.count ? [super hitTest:point] : nil;
+}
 - (BOOL)becomeFirstResponder {
     DroidlessHost *host = (DroidlessHost *)self.delegate;
     // Focus callbacks redraw the tree; never reenter the VM while applying native controls.
@@ -404,7 +408,7 @@ void dl_view(void *opaque, const NativeView *node) {
         button.font = viewFont(node);
         button.title = text;
         button.image = image;
-        button.imagePosition = text.length ? NSImageLeading : NSImageOnly;
+        button.imagePosition = image ? (text.length ? NSImageLeading : NSImageOnly) : NSNoImage;
         button.bordered = !node->has_background;
         button.layer.cornerRadius = node->has_background ? 5 : 0;
         button.attributedTitle = [[NSAttributedString alloc] initWithString:text attributes:@{NSForegroundColorAttributeName:color(node->foreground),NSFontAttributeName:button.font}];

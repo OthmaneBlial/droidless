@@ -179,7 +179,14 @@ fn relative_positions(vm: Vm, children: [u64], mut boxes: Vec<Rect>) fails { Err
     if !pending.is_empty() { fail problem("cyclic or deep RelativeLayout rules") }
 }
 
-fn node_json(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64) fails { Error } {
+// Use an inherited contrast color when the APK relies on a system text appearance.
+fn ink(background: u64, inherited: u64) -> u64 {
+    if background >> 24 < 192 { return inherited }
+    let y = ((background >> 16) & 255)*299 + ((background >> 8) & 255)*587 + (background & 255)*114
+    if y < 130000 { 0xffffffff } else { 0xff20212a }
+}
+
+fn node_json(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64, inherited: u64 = 0xff20212a) fails { Error } {
     if depth > 128 || out.len() > 32 * MIB { fail problem("view snapshot limit reached") }
     let v = vm.view(h)?
     let control: i32 = match v.kind {
@@ -192,12 +199,15 @@ fn node_json(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64) fails { Error
     let cell = vm.field(h, "cell")?
     let target = if v.listener != 0 || !v.xml_click.is_empty() || (cell != 0 && vm.field(cell, "itemClick")? != 0) { h } else { 0 }
     let live = vm.field(h,"liveRegion")?
-    out.push("{\"handle\":$h,\"live\":$live,\"control\":$control,\"target\":$target,\"view\":${std.json.encode(v)},\"rect\":${std.json.encode(rect)},\"children\":[")
+    let fallback = if (control == 1 || control == 3) && !v.has_background { 0xff20212au64 } else { inherited }
+    let default_color = ink(v.background,fallback)
+    let foreground = if v.text_color == 0 { default_color } else { v.text_color }
+    out.push("{\"foreground\":$foreground,\"handle\":$h,\"live\":$live,\"control\":$control,\"target\":$target,\"view\":${std.json.encode(v)},\"rect\":${std.json.encode(rect)},\"children\":[")
     let rects = placement(vm, h, rect)?
     let children = vm.get(h)?.items
     for i in 0..children.len() {
         if i > 0 { out.push(",") }
-        node_json(vm, children[i], rects[i], mut out, depth + 1)?
+        node_json(vm, children[i], rects[i], mut out, depth + 1, default_color)?
     }
     if depth == 0 && vm.toast != 0 && vm.toast_until > vm.now {
         if !children.is_empty() { out.push(",") }

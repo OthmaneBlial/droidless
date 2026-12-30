@@ -1,0 +1,85 @@
+namespace droidless
+
+// Only numeric coordinates and SVG path commands cross into generated SVG.
+// The host never renders XML supplied by the APK directly.
+fn path_data(data: str) fails { Error } {
+    if data.len() > 32768 || !(data.starts_with("M") || data.starts_with("m")) { fail format_error("invalid vector path") }
+    for i in 0..data.len() {
+        let c = data.byte(i)
+        if c >= 48 && c <= 57 || c == 9 || c == 10 || c == 13 || c == 32 || (c >= 43 && c <= 46) { continue }
+        if c >= 128 || !"MmZzLlHhVvCcSsQqTtAaEe".contains(data[i..i+1]) { fail format_error("unsafe vector path data") }
+    }
+}
+
+fn vector_icon(apk: Apk, mut vm: Vm, elements: [Element]) -> u64 fails { Error } {
+    let root = elements[0]
+    let w = dimension(root.attr("viewportWidth"))
+    let h = dimension(root.attr("viewportHeight"))
+    let width = positive(dimension(root.attr("width"))).to_u64()
+    let height = positive(dimension(root.attr("height"))).to_u64()
+    if !(w > 0.0 && w <= 16384.0 && h > 0.0 && h <= 16384.0) ||
+        width == 0 || height == 0 || width > 2048 || height > 2048 { fail format_error("invalid vector dimensions") }
+    if root.children.len() > 128 { fail format_error("too many vector paths") }
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='$width' height='$height' viewBox='0 0 $w $h'>"
+    let paths = 0u64
+    for child in root.children {
+        let el = elements[child]
+        // shortcut: flat paths with solid fills. Group transforms and gradients need the full drawable model.
+        if el.name != "path" { return 0 }
+        let color = apk.resources.resolved([],el.attr("fillColor"),true)?.value
+        if color.kind < 28 || color.kind > 31 { continue }
+        let data = el.text("pathData")
+        path_data(data)?
+        let alpha = el.attr("fillAlpha")
+        let multiplier = if alpha.kind == 0 { 1.0f64 } else { dimension(alpha) }
+        if !(multiplier >= 0.0 && multiplier <= 1.0) { fail format_error("invalid vector opacity") }
+        let opacity = (color.data >> 24).to_f64() / 255.0 * multiplier
+        let rule = if el.attr("fillType").data == 1 { "evenodd" } else { "nonzero" }
+        svg.push("<path fill='#${hex(color.data & 0xffffff,6)}' fill-opacity='$opacity' fill-rule='$rule' d='$data'/>")
+        if svg.len() > 256 * 1024 { fail format_error("vector size limit") }
+        paths += 1
+    }
+    if paths == 0 { return 0 }
+    svg.push("</svg>")
+    let bytes: [u8] = svg
+    vm.store_bitmap(bytes.to_vec(),width,height)?
+}
+
+fn xml_drawable(apk: Apk, mut vm: Vm, obj: u64, bytes: [u8]) fails { Error } {
+    let tree = binary_xml(bytes)?
+    let root = tree[0]
+    if root.name == "vector" {
+        let image = vector_icon(apk,mut vm,tree.view_of())?
+        if image != 0 { vm.bitmap_drawable(obj,image)? }
+    } else if root.name == "layer-list" {
+        if root.children.len() > 64 { fail format_error("too many drawable layers") }
+        for item in root.children {
+            let resource = apk.resources.resolved([],tree[item].attr("drawable"),true)?.value
+            if resource.kind == 3 && resource.text.ends_with(".xml") {
+                let .Some(data) = apk.files.get_view(resource.text) else { fail format_error("missing drawable layer") }
+                let layer = binary_xml(data.view_of())?
+                if layer[0].name == "vector" {
+                    let image = vector_icon(apk,mut vm,layer.view_of())?
+                    if image != 0 { vm.bitmap_drawable(obj,image)? }
+                }
+            }
+            for child in tree[item].children {
+                if tree[child].name != "shape" { continue }
+                for part in tree[child].children {
+                    let el = tree[part]
+                    if el.name == "solid" {
+                        let color = apk.resources.resolved([],el.attr("color"),true)?.value
+                        if color.kind >= 28 && color.kind <= 31 { vm.set(obj,"solid",color.data)? }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "vector path data cannot introduce attributes or tags" {
+    path_data("M6 19h4V5H6v14zm8-14v14h4V5h-4z")?
+    for path in ["M0 0' onclick='x", "M0 0\"><script>", "m&ref;", "M0 0é", "Z"] {
+        assert (try path_data(path)) is .Err(_)
+    }
+}

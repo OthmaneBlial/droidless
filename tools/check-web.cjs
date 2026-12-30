@@ -219,6 +219,17 @@ async function corpus(browser) {
         await page.waitForFunction(({expect, count = 1}) =>
           Array.from(document.querySelectorAll('#screen output, #screen input, #screen textarea, #screen button'))
             .filter(el => (el.value || el.textContent) === expect).length === count, step);
+      } else if (step.icons) {
+        const icons = await screen.locator('button').evaluateAll(async buttons => {
+          const sources = buttons.map(b => b.style.backgroundImage).filter(Boolean);
+          for (const url of sources) {
+            const image = new Image();
+            image.src = url.slice(5, -2);
+            await image.decode();
+          }
+          return sources.length;
+        });
+        assert.equal(icons, step.icons);
       } else if (step.background) {
         const color = parseInt(step.background, 16);
         const rgb = 'rgb(' + [16,8,0].map(n => color >> n & 255).join(', ') + ')';

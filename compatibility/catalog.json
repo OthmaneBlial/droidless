@@ -490,6 +490,9 @@
       "notes": "Start the lower clock, switch sides, pause and verify both displays after another 1.4 seconds. No system ringtone provider or vibration.",
       "actions": [
         {
+          "icons": 2
+        },
+        {
           "expect": "10:00",
           "count": 2
         },

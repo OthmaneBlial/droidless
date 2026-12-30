@@ -114,6 +114,10 @@ fn drawable(apk: Apk, mut vm: Vm, v: Resolved) -> u64 fails { Error } {
         } else {
             let obj = vm.alloc(DRAWABLE)?
             vm.set_text(obj, path.clone())?
+            if path.ends_with(".xml") {
+                let .Some(data) = apk.files.get_view(path) else { fail resource_fault(v.id) }
+                xml_drawable(apk,mut vm,obj,data.view_of())?
+            }
             obj
         }
     }

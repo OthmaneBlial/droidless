@@ -86,11 +86,15 @@ fn Vm.bitmap(mut vm: Vm, move data: Vec<u8>, opts: u64) -> u64 fails { Error } {
             n /= 2
         }
     }
+    vm.store_bitmap(move data,std.num.max(1u64,info.width / scale),std.num.max(1u64,info.height / scale))?
+}
+
+fn Vm.store_bitmap(mut vm: Vm, move data: Vec<u8>, width: u64, height: u64) -> u64 fails { Error } {
     if vm.image_bytes + data.len() > 96 * MIB { fail problem("decoded image source limit") }
     let h = vm.alloc(BITMAP)?
     let i = vm.id(h)?
-    vm.set(h, "width", std.num.max(1u64, info.width / scale))?
-    vm.set(h, "height", std.num.max(1u64, info.height / scale))?
+    vm.set(h, "width", width)?
+    vm.set(h, "height", height)?
     vm.image_bytes += data.len()
     vm.heap[i].bytes = move data
     h
@@ -162,6 +166,7 @@ fn bitmap_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option
             "isRecycled()Z" => return .Some(single(vm.field(h, "recycled")?))
             "recycle()V" => {
                 let i = vm.id(h)?
+                if vm.heap[i].ty != BITMAP || vm.heap[i].bytes.len() > vm.image_bytes { fail problem("invalid bitmap receiver") }
                 vm.image_bytes -= vm.heap[i].bytes.len()
                 vm.heap[i].bytes = []
                 vm.set(h, "recycled", 1)?

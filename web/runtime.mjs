@@ -52,7 +52,9 @@ function runtime(instance) {
       if (!ptr) throw Error('Cannot allocate image buffer.');
       try {
         if (api.droidless_image(handle, BigInt(id), ptr, length) !== length) throw Error('Cannot copy the bitmap.');
-        return new Blob([new Uint8Array(api.memory.buffer, ptr, length)]);
+        const bytes = new Uint8Array(api.memory.buffer, ptr, length);
+        // Only icons serialized by Blood start with '<'. Raw input is limited to PNG, JPEG and WebP.
+        return new Blob([bytes], {type: bytes[0] === 60 ? 'image/svg+xml' : ''});
       } finally {
         api.blood_free(ptr, length);
       }

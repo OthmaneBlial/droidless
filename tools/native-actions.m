@@ -64,7 +64,8 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
             }
         }
         verify(found, @"Missing control %@", action);
-        if (getenv("DROIDLESS_CONTROL_ACTIONS")) {
+        // A non-key window can discard the initial click before a gesture recognizer sees it.
+        if (getenv("DROIDLESS_CONTROL_ACTIONS") || (!input && ![found isKindOfClass:NSButton.class])) {
             if (input) {
                 verify([window makeFirstResponder:found], @"Cannot edit %@", action);
             } else if ([found isKindOfClass:NSButton.class]) {
@@ -101,6 +102,15 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
                     isARepeat:NO keyCode:action[@"back"] ? 53 : 0] atStart:NO];
             }
         }
+    } else if (action[@"icons"]) {
+        int count = 0;
+        for (NSView *v in surface.subviews) {
+            if (v.hidden || ![v isKindOfClass:NSButton.class]) continue;
+            if ([(NSButton *)v imagePosition] == NSNoImage) continue;
+            NSImage *image = ((NSButton *)v).image;
+            if (image.valid && image.size.width > 0 && image.size.height > 0) ++count;
+        }
+        verify(count == [action[@"icons"] intValue], @"Expected %@ button icons, found %d", action, count);
     } else if (action[@"images"]) {
         int count = 0;
         for (NSView *v in surface.subviews) {
