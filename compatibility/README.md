@@ -1,6 +1,6 @@
 # Which Android APKs work?
 
-These results are for the Blood runtime. Each pass requires the interaction and its outcome. Parsing an APK alone earns no check mark. For download URLs, exact versions and SHA-256 values see the [catalog](catalog.json). Its older observations describe previous releases.
+These results are for the Blood runtime. Each pass requires the interaction and its outcome. Parsing an APK alone earns no check mark. For download URLs, exact versions and SHA-256 values see the [catalog](catalog.json). The [pre-migration catalog](https://github.com/OthmaneBlial/droidless/blob/cf809ff87f694e3a598e749faff1e103109adf25/compatibility/catalog.json) keeps the observations from previous releases.
 
 | Public APK | Path | Headless | AppKit | Chrome | First limitation |
 |:--|:--|:--:|:--:|:--:|:--|
@@ -67,10 +67,6 @@ python3 tools/check-contract.py --binary target/blood/droidless --corpus Scribbl
 
 ```sh
 sh tools/build.sh
-sh tools/fetch-simple-calculator.sh
-sh tools/fetch-kascalc.sh
-sh tools/fetch-notepad.sh
-sh tools/fetch-swpieview.sh
 python3 tools/catalog.py
 python3 tools/check-contract.py --binary target/blood/droidless
 python3 tools/check-contract.py --binary target/blood/droidless --corpus
@@ -80,7 +76,7 @@ python3 tools/check-native.py --binary target/blood/droidless
 python3 tools/check-native.py --binary target/blood/droidless --corpus
 ```
 
-The extra corpus uses the same [catalog](catalog.json) for all three targets. The download script checks file hashes against the pinned [F-Droid repository and archive](https://f-droid.org/en/docs/All_our_APIs/) releases. The repository includes the [licensed SmallestAPK sample](../fixtures/third-party/). The other public APKs are fetched locally. Use `python3 tools/catalog.py --offline` to recheck cached files.
+Run `python3 tools/catalog.py` to fetch every public input, or pass one or more file stems, e.g. `python3 tools/catalog.py SimpleCalculator notepad-v1.0.0`. The existing `sh tools/fetch-*.sh` helpers select individual files. The extra corpus uses the same [catalog](catalog.json) for all three targets. The download script checks file hashes against the pinned [F-Droid repository and archive](https://f-droid.org/en/docs/All_our_APIs/) releases. The repository includes the [licensed SmallestAPK sample](../fixtures/third-party/). The other public APKs are fetched locally. Use `python3 tools/catalog.py --offline` to recheck cached files.
 
 The AppKit driver uses background windows. In a locked session it sends button actions and edits through the native field editor. The swipe test posts mouse events to the window queue. The native gallery check passes the selected folder to the CLI. These are automated interactions. The Chrome tests use the browser's file chooser, pointer and keyboard. All three hosts check DEX method entry traces for the extra corpus and the complete instruction hashes for Simple Calculator.
 

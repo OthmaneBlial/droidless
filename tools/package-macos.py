@@ -113,6 +113,8 @@ with tarfile.open(output, "w:gz") as archive:
     for source, target in [
         (binary, "droidless"),
         (root / "LICENSE", "LICENSE"),
+        (root / "tools/catalog.py", "tools/catalog.py"),
+        (root / "compatibility/catalog.json", "compatibility/catalog.json"),
     ] + [
         (root / f"fixtures/generated/{fixture}.apk", f"fixtures/{fixture}.apk")
         for fixture in ["counter", "intents", "preferences", "scheduling", "images"]
@@ -173,8 +175,14 @@ with tempfile.TemporaryDirectory(prefix="droidless-consumer-") as consumer:
     notepad = root / "artifacts/apks/notepad-v1.0.0.apk"
     if hashlib.sha256(notepad.read_bytes()).hexdigest() != "2c35d3dc1d41d2c761b52785c591973886fb671a2cc2e7ab047ede89599db47f":
         raise SystemExit("Public consumer APK checksum mismatch")
-    copied_apk = installed / "consumer-notepad.apk"
+    copied_apk = installed / "artifacts/apks" / notepad.name
+    copied_apk.parent.mkdir(parents=True)
+    copied_apk.write_bytes(b"existing file")
+    mismatch = subprocess.run(["sh", "tools/fetch-notepad.sh"], cwd=installed, capture_output=True)
+    if mismatch.returncode == 0 or copied_apk.read_bytes() != b"existing file" or b"left intact" not in mismatch.stderr:
+        raise SystemExit("Packaged downloader replaced or accepted an unverified file")
     copied_apk.write_bytes(notepad.read_bytes())
+    subprocess.run(["sh", "tools/fetch-notepad.sh"], cwd=installed, check=True)
     if saved not in run(copied_apk, ["--click", "＋", "--input", saved, "--back"], data):
         raise SystemExit("Packaged public Notepad did not save and return to Notes")
     if saved not in run(copied_apk, [], data):

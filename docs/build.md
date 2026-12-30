@@ -26,15 +26,12 @@ The app opens a local APK picker. You can copy it to `~/Applications`. To supply
 To build the archive, fetch the [four public replay inputs](../compatibility/README.md) first.
 
 ```sh
-sh tools/fetch-simple-calculator.sh
-sh tools/fetch-kascalc.sh
-sh tools/fetch-notepad.sh
-sh tools/fetch-swpieview.sh
+python3 tools/catalog.py SimpleCalculator KasCalc notepad-v1.0.0 swpieview-1.3.2
 python3 tools/package-macos.py
 (cd artifacts/releases && shasum -a 256 -c SHA256SUMS)
 ```
 
-The packager checks the executable against the full public replay receipt, running the replay again if necessary. It assembles the CLI, app bundle, authored examples, license, fetch helpers and a `RELEASE.json` with the source commit and hashes. The archive excludes third-party APKs. The consumer check extracts the archive into a fresh directory, verifies the signature and both executable digests, drives native controls, checks an invalid APK and reopens saved data in another process.
+The downloader verifies SHA-256 before writing and keeps existing files intact on mismatch. The packager checks the executable against the full public replay receipt, running the replay again if necessary. It assembles the CLI, app bundle, authored examples, license, fetch helpers and a `RELEASE.json` with the source commit and hashes. The archive excludes third-party APKs. The consumer check extracts the archive into a fresh directory, verifies the signature and both executable digests, drives native controls, checks an invalid APK and reopens saved data in another process.
 
 The CLI has a linker ad hoc signature. The bundle is signed locally with `codesign --sign -`. Neither is signed with an Apple Developer ID or notarized. Gatekeeper can block downloaded copies. These commands create local files under `artifacts/` and do not publish a release.
 

@@ -194,7 +194,7 @@ async function corpus(browser) {
     if ((!r.url().startsWith(url) && !r.url().startsWith('blob:' + new URL(url).origin + '/')) || r.method() !== 'GET') errors.push(r.method() + ' ' + r.url());
   });
   const screen = page.locator('#screen');
-  for (const app of require('../compatibility/catalog.json').apps.filter(a => a.file)) {
+  for (const app of require('../compatibility/catalog.json').apps.filter(a => a.file && !a.fetch)) {
     const file = resolve(__dirname, '../artifacts/apks', app.file);
     assert.equal(sha(readFileSync(file)), app.sha256);
     await page.goto(url);
