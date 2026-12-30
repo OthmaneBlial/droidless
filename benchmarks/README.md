@@ -1,5 +1,11 @@
 # Reproducible local measurements
 
+For Simple Calculator, the [Rust and Blood comparison](../README.md#blood-dex-and-webassembly)
+includes the AppKit and Chrome procedures. The [release samples](macos-arm64-blood.json)
+record the APK and binary hashes, native process timings, peak RSS and WASM sizes.
+
+## Headless KasCalc benchmark
+
 ```sh
 sh tools/fetch-kascalc.sh
 cargo run --release --locked -p droidless-runtime --example benchmark -- artifacts/apks/KasCalc.apk

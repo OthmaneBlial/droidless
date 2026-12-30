@@ -103,3 +103,34 @@ MiB per guest string. These do not enforce overall resident memory: nested array
 and metadata can still be expensive. `--heap-stats` reports actual object and
 collection counts, not inferred peak bytes. Reachability/reclamation tests run
 without Android.
+
+## Experimental Blood executor
+
+The [Blood package](../blood/src/vm.blood) implements all 33 opcodes seen in
+the [eight Simple Calculator traces](../compatibility/simple-calculator.json).
+
+| Family | Opcodes (hex) | Scope |
+|---|---|---|
+| Results and returns | 0a–0c, 0e, 11 | Move narrow, wide or reference results. Return void or an object. |
+| Constants and type checks | 12, 14–16, 1a, 1f | Signed nibble, 32-bit and high-half constants, sign-extended wide literal, string and check-cast |
+| Control flow | 28–29, 2f, 33, 38–39, 3d | Relative branches, cmpl-double, if-ne, if-eqz, if-nez and if-lez |
+| Fields | 52, 54, 59, 5b | Read and write narrow and reference instance fields |
+| Calls | 6e–72 | Virtual, super, direct, static and interface calls in format 35c |
+| Numbers | 86, 8b, cb–ce | Long/double conversions and double add, subtract, multiply and divide in two-address form |
+
+The two hosts pass disjoint slices of 16-bit code and up to 16 tagged registers.
+Each ABI word holds either an unsigned 32-bit bit pattern or a handle tagged at
+bit 32. Null is zero. Wide values use two registers, low half first. The
+64-byte C-layout exchange contains six u32 fields (next PC, current PC, steps,
+table index, destination and count) followed by five u64 words. The count and
+words carry a pending result into the next call or arguments/return values out.
+
+`dex_run` stops on a quantum boundary (1), return (2), string lookup (3), cast
+(4), field read/write (5/6) or declared/virtual dispatch (7/8). Hosts use a
+one-instruction quantum to preserve exact tracing and budget accounting. The
+native host retains managed continuations. The web host stores a register
+window per call depth in WASM memory and resumes the caller with the returned
+words. Both cap depth at 128 and instructions at five million per transaction.
+A nonpositive event is an error. There is no opcode fallback. For example,
+the Counter fixture's static field write (0x67) fails with method and PC.
+The broader Rust compatibility claims above do not apply to this subset.

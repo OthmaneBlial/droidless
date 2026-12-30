@@ -8,7 +8,7 @@
 
 **[📦 Download v0.3.0](https://github.com/OthmaneBlial/droidless/releases/tag/v0.3.0)** · **[🌐 Explore the website](https://othmaneblial.github.io/droidless/)** · **[📖 Open the notebook](https://othmaneblial.github.io/droidless/docs.html)**
 
-**Original APK bytecode → our Rust engine → native desktop views.**
+**Original APK bytecode → native desktop views.** · [Run the Blood and WebAssembly demo](#blood-dex-and-webassembly)
 
 </div>
 
@@ -32,10 +32,10 @@ fixtures. Compatibility is narrow, and unsupported APIs report explicit errors.
 |---|---|---|
 | 📓 **[Notepad 1.0.0](https://github.com/MohMah/android-notepad/releases/tag/v1.0.0)** | Mouse selection, keyboard title/body edits, Back save and exact restoration in a fresh process | Two persistent SQLite notes; edit/restart; Delete/Undo; drawer; folder create/rename/delete; exact database backup/restore and fresh-launch recovery |
 | 🖼️ **[SwpieView 1.3.2](https://f-droid.org/en/packages/org.voidptr.swpieview/)** | Folder chooser → three thumbnails → JPEG/PNG/WebP viewer → Escape back; taps hide/show controls | Original image swipes, first/last bounds, control visibility, Parcelable transfer and Back |
-| 🧮 **[Simple Calculator 1.0](https://github.com/swiftugandan/Simple-Android-Calculator/tree/3ba860b281eba34f144e4e75115f0c0a06bced31)** | Original clicks produce `7 + 5 = 12`, `8 × 8 = 64` and `9 / 3 = 3` | Seven arithmetic and input scenarios |
+| 🧮 **[Simple Calculator 1.0](#blood-dex-and-webassembly)** | Original clicks produce `7 + 5 = 12`, `8 × 8 = 64` and `9 / 3 = 3` | Seven public replay cases plus `9 / 3 =` in the eight-case comparison |
 
 Public APKs are pinned, SHA-256 checked and executed unchanged. They are fetched
-from upstream and **never bundled in our release**. Native observations and
+from upstream or an exact archive copy and **never bundled in our release**. Native observations and
 headless checks have separate evidence; authored fixtures establish engine
 contracts, not arbitrary APK compatibility. [Read the verification record](docs/verification.md).
 
@@ -123,6 +123,130 @@ Normal builds and tests need no Android SDK or emulator. Linux has a headless
 code path; Linux builds and native UI have not been verified.
 
 </details>
+
+## Blood DEX and WebAssembly
+
+**One unmodified APK, three execution paths.** Simple Calculator 1.0 runs with
+Rust or Blood in AppKit, and with the same [Blood interpreter](blood/src/vm.blood)
+in Chrome. This experiment builds from source on `main`. Rust remains the default
+and the v0.3.0 download predates the experiment.
+
+![Chrome running the original Simple Calculator APK after pressing 7, +, 5 and =](docs/assets/simple-calculator-blood-web.png)
+
+### Run the demo
+
+Use [Blood 0.0.27](https://github.com/anomalyco/blood/releases/tag/v0.0.27)
+([package pin](blood/package.blood)), Rust 1.95.0 via rustup, Xcode Command Line
+Tools, Python 3 and curl. Blood needs `wasm-ld` for the web build. If necessary
+set `BLOOD_WASM_LD` to the linker's absolute path. From the repository root run
+
+```sh
+sh tools/fetch-simple-calculator.sh
+rustup target add wasm32-unknown-unknown
+sh tools/build-web.sh && python3 -m http.server 8765 --bind 127.0.0.1 --directory target/web
+```
+
+Open [the local demo](http://127.0.0.1:8765/). Choose **Open local APK** and
+select `artifacts/apks/SimpleCalculator.apk`, or drop the file onto the blue
+panel. Press `7 + 5 =`, then `c 8 x 8 =`, then `c 9 / 3 =`. The displays should
+read **12**, **64** and **3**. Expand **Last DEX trace** to inspect the method,
+program counter and instruction word. Only static assets are served.
+The APK stays outside its document root and the browser reads it locally.
+
+The [fetch helper](tools/fetch-simple-calculator.sh) tries upstream revision
+`3ba860b281eba34f144e4e75115f0c0a06bced31` first. The original URL returned
+404 during verification. [Software Heritage's archived file](https://archive.softwareheritage.org/api/1/directory/6b178ead5091fa1437eeca950688620173bea912/bin/verysimplecalc.apk/)
+matched the same 24,317 bytes. Both the helper and browser require SHA-256
+`7c1adc93607c8511a3abd379f74765747d2ae72fb70c4ff5c471f13e94b98921`.
+The demo bundles no APK or extracted bytecode.
+
+### Compare the two native backends
+
+In a second terminal, build one release CLI and run each command separately.
+Close the first window before launching the second.
+
+```sh
+cargo build --release --locked -p droidless --features blood
+target/release/droidless run --backend rust --ephemeral --size 192x400 artifacts/apks/SimpleCalculator.apk
+target/release/droidless run --backend blood --ephemeral --size 192x400 artifacts/apks/SimpleCalculator.apk
+```
+
+The Rust reference was recorded before the port at
+[`cef34254bc7458b5d095a3f28528199411c13e8d`](https://github.com/OthmaneBlial/droidless/commit/cef34254bc7458b5d095a3f28528199411c13e8d). The [comparison fixture](compatibility/simple-calculator.json)
+includes its release CLI hash, the 17 button IDs, the empty initial display,
+each intermediate display and a SHA-256 of each full bytecode trace. The seven
+existing scenarios plus `9 / 3 =` cover **37 clicks and 33 distinct opcodes**.
+Both native replays and Chrome matched all eight traces. AppKit also matched
+every display through the real NSButton targets.
+
+### Measured on 30 December 2026
+
+Apple M2, 16 GiB, macOS 26.6 (25G72), arm64. Rust/Cargo 1.95.0, Apple Clang
+21.0.0, Blood 0.0.27 (`fcb6d629`), Chrome 159.0.8154.113 and Playwright Core
+1.66.1. All engines and the separate web APK loader used release builds.
+
+| Path | Median first frame | Median for 37 actions | Peak RSS | Raw WASM |
+|---|---:|---:|---:|---:|
+| Rust · AppKit | 206.21 ms | 87.86 ms | 84.67 MiB | — |
+| Blood · AppKit | 206.58 ms | 87.89 ms | 84.66 MiB | — |
+| Blood · Chrome | 43.7 ms | — | — | 7,966 B engine + 433,330 B loader |
+
+The [native benchmark](tools/bench-calculator.py) alternates backends in one
+instrumented CLI at 192 × 400, with a fresh process for each scenario. It discards one
+paired warm-up and measures 11 rounds. First frame spans the benchmark
+constructor through the initial populated NSWindow display and Core Animation
+flush. Each round sums button actions and redraws across all eight scenarios,
+excluding launches, pointer movement and animations. Peak RSS is the maximum
+from macOS `/usr/bin/time -l` across 88 measured processes per backend.
+The session was locked, so the [test driver](tools/native-calculator.m)
+sent actions directly to NSButton targets and checked the native text field.
+The timings include shared UI costs. Neither backend shows a clear speed advantage.
+
+Chrome runs in a separate process with a fresh browser context per sample.
+The [browser test](tools/check-web.cjs) discards one warm-up and takes the
+median of 11 file selections, from reading the file through hashing, fetching
+and instantiating both WASM modules, launching the Activity and waiting for
+two animation frames.
+The page and fonts are already loaded. Browser launch, manual file selection,
+physical screen scanout, browser RAM and browser action timing are excluded.
+Compare startup times only within the same host. [Measurement samples](benchmarks/macos-arm64-blood.json).
+
+<details>
+<summary>Repeat the checks and measurements</summary>
+
+Keep the local server running for Chrome. The final two commands require
+Node.js (tested with 26.15.1), npm and an installed Google Chrome.
+
+```sh
+(cd blood && blood check && blood lint && blood test --release)
+cargo test --workspace --locked --features blood
+cargo clippy --workspace --all-targets --locked --features blood -- -D warnings
+python3 tools/check-calculator.py --backend rust
+python3 tools/check-calculator.py --backend blood
+python3 tools/bench-calculator.py
+npm install --prefix artifacts/browser --no-save --ignore-scripts playwright-core@1.66.1
+NODE_PATH="$PWD/artifacts/browser/node_modules" node tools/check-web.cjs
+```
+
+The native benchmark and browser test write `artifacts/calculator-native.json` and
+`artifacts/calculator-web.json`. The default `sh tools/ci.sh` stays local and
+requires neither Blood nor a browser.
+
+</details>
+
+**Compatibility boundary.** Blood implements the [observed register and opcode
+subset](docs/dex-vm.md#experimental-blood-executor), including double arithmetic,
+branches, argument lists and returns. macOS shares Rust's APK parser, managed
+stack, heap, Android/Java bridge and AppKit controls. The web build uses
+`droidless-formats` for APK, XML and DEX decoding. JavaScript hosts frames,
+objects, a small API table and DOM controls. The APK's `onCreate` registers the
+listeners and its `onClick` and `doubleToString` methods run through Blood.
+Both Blood hosts support up to 16 registers per frame and five argument words
+per invoke. The web profile accepts only this SHA, one DEX and the tested
+Activity layout.
+It has no general Android lifecycle, workers, catch handlers or persistent
+storage. Unsupported opcodes and unresolved methods fail explicitly. Selecting
+Blood never falls back to the Rust interpreter.
 
 ## ⚙️ Follow the bytecode
 

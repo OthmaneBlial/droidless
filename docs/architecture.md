@@ -78,3 +78,25 @@ checks and rejection of guest VERSION redefinition keep APK code from replacing
 the profile. Other system metadata and
 selectable profiles will follow real execution needs with consistent values and
 branch-specific tests. [Exact current surface](framework.md#virtual-api-profile).
+
+## ADR 007: a shared experimental Blood execution core
+
+The optional Cargo feature `blood` links [one Blood package](../blood/package.blood)
+as a static library. The [web build](../tools/build-web.sh) compiles the same
+`dex_run` export for `wasm32-unknown-unknown`. Both hosts pass the original DEX
+code units and tagged register words. Blood owns instruction decoding,
+arithmetic, branches, argument lists, result moves and return values. Explicit
+host requests cross the boundary for strings, type checks, fields and calls.
+
+On macOS, the [adapter](../crates/droidless-runtime/src/interpreter/blood.rs)
+uses the existing managed frames, method resolution, heap, GC, lifecycle and
+AppKit event loop. On the web, [a separate loader](../crates/droidless-formats/examples/web-apk.rs)
+uses the same APK, binary XML, resource and DEX parsers. It has no dependency
+on `droidless-runtime`. The [browser host](../web/engine.js) owns the bounded
+call stack, flat Activity fields, view handles, strings, boxed doubles and a
+small exact-signature API table. It inflates controls from the requested layout
+and records the listeners set by guest code. The DOM sends a clicked handle
+back to that listener. Neither host selects arithmetic operations by button label.
+
+See the [Blood execution contract](dex-vm.md#experimental-blood-executor) and
+[local comparison](../README.md#blood-dex-and-webassembly).
