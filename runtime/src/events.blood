@@ -20,6 +20,12 @@ fn event(apk: Apk, mut vm: Vm, action: str, id: u64, text: str) needs { Platform
             }
             if image == 0 || !perform_click(apk, mut vm, image)? { fail problem("no clickable image") }
         }
+        "menu" => prepare_menu(apk,mut vm)?
+        "select" => choose_menu(apk,mut vm,id,"")?
+        "--menu-item" => {
+            prepare_menu(apk,mut vm)?
+            choose_menu(apk,mut vm,0,text)?
+        }
         "--click" => click_text(apk, mut vm, text)?
         "click" => {
             if !vm.reachable()?.contains(id) || !perform_click(apk, mut vm, id)? { fail problem("inactive View") }

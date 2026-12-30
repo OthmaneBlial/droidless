@@ -93,11 +93,11 @@ fn bind_cells(apk: Apk, mut vm: Vm, grid: u64, adapter: u64, invalidate: bool) n
     for child in old {
         if vm.focus == child { change_focus(apk, mut vm, 0)? }
         vm.set(child, "cell", 0)?
-        vm.detach(grid, child)?
+        vm.detach(apk,grid, child)?
     }
     for n in 0..cells.len() {
         let view = cells[n]
-        vm.attach(grid, view, -1)?
+        vm.attach(apk,grid, view, -1)?
         vm.set(view, "cell", grid)?
         vm.set(view, "position", n)?
     }

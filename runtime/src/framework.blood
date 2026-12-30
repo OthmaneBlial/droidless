@@ -275,10 +275,14 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
             "d(Ljava/lang/String;Ljava/lang/String;)I" | "e(Ljava/lang/String;Ljava/lang/String;)I" |
             "v(Ljava/lang/String;Ljava/lang/String;)I" | "w(Ljava/lang/String;Ljava/lang/String;)I" |
             "i(Ljava/lang/String;Ljava/lang/String;)I" | "e(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I" |
+            "d(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I" |
+            "i(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I" |
             "w(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I" => {
                 let line = "${vm.text(a)?}: ${vm.text(args[1])?}"
                 if vm.trace_framework { vm.trace.push("log $line\n") }
-                return integer(line.len().to_i32())
+                let ex = reg(args,2) ?? 0
+                let extra = if ex != 0 { print_throwable(apk,mut vm,ex)? } else { 0u64 }
+                return integer((line.len()+extra).to_i32())
             }
             "isLoggable(Ljava/lang/String;I)Z" => return truth(args[1] >= 4)
             _ => {}
@@ -310,6 +314,7 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
         let item = reg(args,1)?
         let text = object_text(apk,mut vm,item)?
         vm.set_text(a, move text)?
+        vm.capture(a)?
         if item != 0 && apk.is_a(vm.get(item)?.ty,"Ljava/lang/Throwable;") { vm.set(a,"cause",item)? }
         return ResultWord {}
     }
@@ -327,10 +332,18 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
             vm.set(a, "cause", cause)?
             vm.set_text(a, move text)?
             let fill = "fillInStackTrace()Ljava/lang/Throwable;"
-            if apk.resolve(vm.get(a)?.ty,fill).is_some() { let _ = call(apk,mut vm,"",fill,[a])? }
+            let _ = call(apk,mut vm,"",fill,[a])?
             return ResultWord {}
         }
-        if sig == "fillInStackTrace()Ljava/lang/Throwable;" { return single(a) }
+        if sig == "fillInStackTrace()Ljava/lang/Throwable;" { vm.capture(a)?; return single(a) }
+        if sig == "printStackTrace()V" { let _ = print_throwable(apk,mut vm,a)?; return ResultWord {} }
+        if sig == "getLocalizedMessage()Ljava/lang/String;" { return call(apk,mut vm,"","getMessage()Ljava/lang/String;",[a])? }
+        if sig == "toString()Ljava/lang/String;" {
+            let name = java_name(vm.get(a)?.ty)
+            let message = call(apk,mut vm,"","getLocalizedMessage()Ljava/lang/String;",[a])?.bits
+            let result = if message != 0 { "$name: ${vm.text(message)?}" } else { name.clone() }
+            return single(vm.string(move result)?)
+        }
         if sig == "getCause()Ljava/lang/Throwable;" { return single(vm.field(a, "cause")?) }
         if sig == "getMessage()Ljava/lang/String;" {
             let saved = vm.field(a, "message")?

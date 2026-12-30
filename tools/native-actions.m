@@ -9,7 +9,9 @@
 
 static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
     NSWindow *root = window;
-    if (window.childWindows.count) window = window.childWindows.lastObject;
+    for (NSWindow *panel in root.childWindows) {
+        if (panel.delegate && [panel.delegate class] == [root.delegate class]) window = panel;
+    }
     NSView *surface = window.contentView;
     if (i == steps.count) {
         verify(root == window, @"Dialog still open at end of replay");
@@ -82,7 +84,7 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
             if (v.hidden) continue;
             if ([v isKindOfClass:NSTextField.class]) [labels addObject:((NSTextField *)v).stringValue];
         }
-        verify([labels containsObject:action[@"expect"]], @"Expected %@ in %@", action, labels);
+        verify([labels containsObject:action[@"expect"]], @"Expected %@ in %@ (%@)", action, labels, window.title);
         printf("PASS %s\n", [action[@"expect"] UTF8String]);
     } else {
         verify(NO, @"Unknown test action %@", action);

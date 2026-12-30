@@ -90,9 +90,9 @@ fn window_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord>
                 let container = call(apk,mut vm,"","getDecorView()Landroid/view/View;",[win])?.bits
                 if !sig.starts_with("add") {
                     let items = vm.get(container)?.items.clone()
-                    for child in items { vm.detach(container,child)? }
+                    for child in items { vm.detach(apk,container,child)? }
                 }
-                vm.attach(container,content,-1)?
+                vm.attach(apk,container,content,-1)?
             } else { vm.set(h, "content", content)? }
             let cb = vm.field(win, "callback")?
             if cb != 0 { let _ = call(apk, mut vm, "", "onContentChanged()V", [cb])? }

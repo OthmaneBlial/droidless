@@ -144,28 +144,39 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
         "checkLayoutParams(Landroid/view/ViewGroup$$LayoutParams;)Z" => return .Some(truth(b != 0 && apk.is_a(vm.get(b)?.ty, LAYOUT_PARAMS)))
         "getLayoutParams()Landroid/view/ViewGroup$$LayoutParams;" => return .Some(single(vm.params(a)?))
         "getParent()Landroid/view/ViewParent;" => return .Some(single(vm.field(a, "parent")?))
-        "addView(Landroid/view/View;)V" => vm.attach(a, b, -1)?
+        "addView(Landroid/view/View;)V" => vm.attach(apk,a, b, -1)?
         "addView(Landroid/view/View;Landroid/view/ViewGroup$$LayoutParams;)V" |
         "addView(Landroid/view/View;ILandroid/view/ViewGroup$$LayoutParams;)V" => {
             vm.set_params(b, args[args.len()-1])?
-            vm.attach(a, b, if args.len() == 3 { -1 } else { c.to_i32() })?
+            vm.attach(apk,a, b, if args.len() == 3 { -1 } else { c.to_i32() })?
         }
-        "addView(Landroid/view/View;I)V" => vm.attach(a, b, c.to_i32())?
+        "addView(Landroid/view/View;I)V" => vm.attach(apk,a, b, c.to_i32())?
         "addView(Landroid/view/View;II)V" => {
             let child = vm.view_id(b)?
             vm.views[child].width = c.to_i32().to_f64()
             vm.views[child].height = args[3].to_i32().to_f64()
-            vm.attach(a, b, -1)?
+            vm.attach(apk,a, b, -1)?
         }
         "attachViewToParent(Landroid/view/View;ILandroid/view/ViewGroup$$LayoutParams;)V" => {
             vm.set_params(b,reg(args,3)?)?
-            vm.attach(a,b,c.to_i32())?
+            vm.attach(apk,a,b,c.to_i32(),true)?
         }
-        "removeDetachedView(Landroid/view/View;Z)V" | "detachViewFromParent(Landroid/view/View;)V" |
-        "removeView(Landroid/view/View;)V" | "removeViewInLayout(Landroid/view/View;)V" => vm.detach(a,b)?
+        "removeDetachedView(Landroid/view/View;Z)V" => {
+            if vm.field(b,"parent")? != 0 { fail problem("expected detached View") }
+            hierarchy_event(apk,mut vm,a,b,false)?
+        }
+        "onViewAdded(Landroid/view/View;)V" | "onViewRemoved(Landroid/view/View;)V" => {
+            let listener = vm.field(a,"onHierarchyChangeListener")?
+            if listener != 0 {
+                let name = if sig.starts_with("onViewAdded") { "onChildViewAdded" } else { "onChildViewRemoved" }
+                let _ = call(apk,mut vm,"","$name(Landroid/view/View;Landroid/view/View;)V",[listener,a,b])?
+            }
+        }
+        "detachViewFromParent(Landroid/view/View;)V" => vm.detach(apk,a,b,true)?
+        "removeView(Landroid/view/View;)V" | "removeViewInLayout(Landroid/view/View;)V" => vm.detach(apk,a,b)?
         "detachViewFromParent(I)V" | "removeViewAt(I)V" => {
             let item = vm.get(a)?.items.get(b) ?? fail thrown("IndexOutOfBoundsException", "child $b")
-            vm.detach(a,item)?
+            vm.detach(apk,a,item,sig.starts_with("detach"))?
         }
         "onScrollChanged(IIII)V" | "onTextChanged(Ljava/lang/CharSequence;III)V" => {}
         "childDrawableStateChanged(Landroid/view/View;)V" => {
@@ -173,7 +184,7 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
         }
         "removeAllViews()V" | "removeAllViewsInLayout()V" | "detachAllViewsFromParent()V" => {
             let items = vm.get(a)?.items.clone()
-            for h in items { vm.detach(a, h)? }
+            for h in items { vm.detach(apk,a, h,sig.starts_with("detach"))? }
         }
         "indexOfChild(Landroid/view/View;)I" => {
             let children = vm.get(a)?.items

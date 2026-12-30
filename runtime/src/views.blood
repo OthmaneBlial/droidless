@@ -77,7 +77,14 @@ fn add_view(apk: Apk, mut vm: Vm, h: u64, context: u64) -> u64 fails { Error } {
     id
 }
 
-fn Vm.attach(mut vm: Vm, parent: u64, h: u64, index: i32) fails { Error } {
+fn hierarchy_event(apk: Apk, mut vm: Vm, group: u64, child: u64, added: bool) needs { Platform } fails { Error } {
+    let name = if added { "onViewAdded(Landroid/view/View;)V" } else { "onViewRemoved(Landroid/view/View;)V" }
+    if vm.field(group,"onHierarchyChangeListener")? != 0 || apk.resolve(vm.get(group)?.ty,name).is_some() {
+        let _ = call(apk,mut vm,"",name,[group,child])?
+    }
+}
+
+fn Vm.attach(mut vm: Vm, apk: Apk, parent: u64, h: u64, index: i32, temporary: bool = false) needs { Platform } fails { Error } {
     let _ = vm.view_id(parent)?
     let _ = vm.view_id(h)?
     let owner = vm.field(h, "parent")?
@@ -96,15 +103,17 @@ fn Vm.attach(mut vm: Vm, parent: u64, h: u64, index: i32) fails { Error } {
         vm.heap[id].items.insert(index.to_u64(), h) ?? fail thrown("IndexOutOfBoundsException", "child $index")
     }
     vm.set(h, "parent", parent)?
+    if !temporary { hierarchy_event(apk,mut vm,parent,h,true)? }
 }
 
-fn Vm.detach(mut vm: Vm, parent: u64, h: u64) fails { Error } {
+fn Vm.detach(mut vm: Vm, apk: Apk, parent: u64, h: u64, temporary: bool = false) needs { Platform } fails { Error } {
     let id = vm.id(parent)?
     for i in 0..vm.heap[id].items.len() {
         if vm.heap[id].items[i] == h {
             let _ = vm.heap[id].items.remove(i) ?? 0
             vm.set(h, "parent", 0)?
             vm.set(h, "explicit", 0)?
+            if !temporary { hierarchy_event(apk,mut vm,parent,h,false)? }
             return
         }
     }

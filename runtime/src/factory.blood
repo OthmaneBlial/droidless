@@ -77,7 +77,7 @@ fn inflater_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWor
             let attach = parent != 0 && (args.len() < 4 || args[3] != 0)
             let root = inflate_layout(apk, mut vm, h, parent, b, attach, 0)?
             if attach {
-                if root != parent { vm.attach(parent, root, -1)? }
+                if root != parent { vm.attach(apk,parent, root, -1)? }
                 return .Some(single(parent))
             }
             return .Some(single(root))
@@ -103,8 +103,8 @@ fn stub_inflate(apk: Apk, mut vm: Vm, h: u64) -> u64 needs { Platform } fails { 
     let idx = -1i32
     for n in 0..children.len() { if children[n] == h { idx = n.to_i32() } }
     let params = vm.params(h)?
-    vm.detach(parent, h)?
-    vm.attach(parent, view, idx)?
+    vm.detach(apk,parent, h)?
+    vm.attach(apk,parent, view, idx)?
     if params != 0 { vm.set_params(view, params)? }
     vm.set(h, "inflated", view)?
     let callback = vm.field(h, "stubListener")?

@@ -26,7 +26,7 @@ fn fragment_to(apk: Apk, mut vm: Vm, f: u64, target: u64) needs { Platform } fai
                     [f, inflater, parent, 0])?.bits
                 vm.set(f, "view", root)?
                 if root != 0 {
-                    if parent != 0 { vm.attach(parent,root,-1)? }
+                    if parent != 0 { vm.attach(apk,parent,root,-1)? }
                     let _ = call(apk,mut vm,"","onViewCreated(Landroid/view/View;Landroid/os/Bundle;)V",[f,root,0])?
                 }
                 let _ = call(apk, mut vm, "", "onActivityCreated(Landroid/os/Bundle;)V", [f, 0])?
@@ -47,7 +47,7 @@ fn fragment_to(apk: Apk, mut vm: Vm, f: u64, target: u64) needs { Platform } fai
                 let view = vm.field(f,"view")?
                 if view != 0 {
                     let parent = vm.field(view,"parent")?
-                    if parent != 0 { vm.detach(parent,view)? }
+                    if parent != 0 { vm.detach(apk,parent,view)? }
                 }
                 vm.set(f, "view", 0)?
             }

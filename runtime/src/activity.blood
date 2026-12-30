@@ -55,6 +55,12 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
         "onStop()V" | "onDestroy()V" => observers(apk, mut vm, sig, h, b)?
         "dispatchTouchEvent(Landroid/view/MotionEvent;)Z" => return .Some(truth(dispatch_activity_touch(apk, mut vm, h, b)?))
         "onTouchEvent(Landroid/view/MotionEvent;)Z" => return .Some(single(0))
+        "getMenuInflater()Landroid/view/MenuInflater;" => {
+            let inflater = vm.child(h,"menuInflater",MENU_INFLATER)?
+            vm.set(inflater,"context",h)?
+            return .Some(single(inflater))
+        }
+        "invalidateOptionsMenu()V" => vm.set(h,"menu",0)?
         "onPanelClosed(ILandroid/view/Menu;)V" => {}
         "onMenuOpened(ILandroid/view/Menu;)Z" => return .Some(truth(true))
         "onCreatePanelView(I)Landroid/view/View;" => return .Some(single(0))
@@ -117,10 +123,7 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     if owner == VELOCITY { return velocity_api(mut vm, sig, args)? }
     if owner == "Landroid/view/Gravity;" { return gravity_api(mut vm, sig, args)? }
     if owner == "Landroid/view/View$$MeasureSpec;" { return measure_spec(sig, args)? }
-    if owner == "Landroid/view/MenuInflater;" && sig == "<init>(Landroid/content/Context;)V" {
-        vm.set(reg(args,0)?, "context", reg(args,1)?)?
-        return .Some(ResultWord {})
-    }
+    if owner == MENU || owner == MENU_ITEM || owner == MENU_INFLATER { return menu_api(apk,mut vm,owner,sig,args)? }
     if owner == TOAST { return toast_api(apk,mut vm,sig,args)? }
     if owner == TEXT_LAYOUT { return text_layout_api(vm,sig,args)? }
     if owner == TREE_OBSERVER { return observer_call(apk, mut vm, sig, args)? }

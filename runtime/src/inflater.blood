@@ -21,7 +21,7 @@ fn inflate_layout(apk: Apk, mut vm: Vm, inflater: u64, parent: u64, layout: u64,
         if parent == 0 || !attach { fail Error { exception: "Landroid/view/InflateException;", message: "merge needs an attached parent" } }
         for n in tree[0].children {
             let child = inflate_element(apk, mut vm, inflater, parent, tree, n, depth + 1)?
-            if parent != child { vm.attach(parent, child, -1)? }
+            if parent != child { vm.attach(apk,parent, child, -1)? }
         }
         return parent
     }
@@ -136,7 +136,7 @@ fn inflate_element(apk: Apk, mut vm: Vm, inflater: u64, parent: u64, tree: [Elem
             continue
         }
         let child = inflate_element(apk, mut vm, inflater, h, tree, n, depth + 1)?
-        if child != h { vm.attach(h, child, -1)? }
+        if child != h { vm.attach(apk,h, child, -1)? }
     }
     if apk.resolve(vm.get(h)?.ty, "onFinishInflate()V").is_some() {
         let _ = call(apk, mut vm, "", "onFinishInflate()V", [h])?

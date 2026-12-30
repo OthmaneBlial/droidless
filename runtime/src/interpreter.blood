@@ -149,6 +149,7 @@ fn unwind(apk: Apk, mut vm: Vm, base: u64, move err: Error) fails { Error } {
     if !err.exception.is_empty() && fault == 0 {
         fault = vm.alloc(err.exception)?
         vm.set_text(fault, err.message.clone())?
+        vm.capture(fault)?
     }
     let details = err.message.clone()
     let count = 0u64

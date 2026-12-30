@@ -1,0 +1,266 @@
+namespace droidless
+
+const MENU: str = "Landroid/view/Menu;"
+const MENU_ITEM: str = "Landroid/view/MenuItem;"
+const MENU_INFLATER: str = "Landroid/view/MenuInflater;"
+
+fn menu_add(mut vm: Vm, menu: u64, group: u64, id: u64, order: u64, title: u64) -> u64 fails { Error } {
+    let i = vm.id(menu)?
+    if vm.heap[i].ty != MENU { fail problem("unsupported Menu implementation") }
+    if vm.heap[i].items.len() >= 1024 { fail problem("Menu item limit reached") }
+    if title != 0 { let _ = vm.get(title)? }
+    // Category changes insertion order. getOrder() still returns the unmodified value.
+    let categories: [u64;6] = [1,4,5,3,2,0]
+    if order >> 16 >= 6 { fail thrown("IllegalArgumentException","invalid Menu category") }
+    let priority = (categories[order >> 16] << 16) | (order & 0xffff)
+    let item = vm.alloc(MENU_ITEM)?
+    vm.set(item,"menu",menu)?
+    vm.set(item,"group",group)?
+    vm.set(item,"id",id)?
+    vm.set(item,"order",order)?
+    vm.set(item,"priority",priority)?
+    vm.set(item,"title",title)?
+    vm.set(item,"enabled",1)?
+    vm.set(item,"visible",1)?
+    let at = 0u64
+    for other in vm.heap[i].items {
+        if vm.field(other,"priority")? > priority { break }
+        at += 1
+    }
+    vm.heap[i].items.insert(at,item) ?? fail problem("invalid Menu position")
+    item
+}
+
+fn menu_icon(apk: Apk, mut vm: Vm, id: u64) -> u64 fails { Error } {
+    if id == 0 { return 0 }
+    let value = apk.resources.resolved([],Value { kind: 1, data: id },true)?
+    drawable(apk,mut vm,value)?
+}
+
+fn menu_value(apk: Apk, el: Element, key: str, fallback: u64) -> u64 fails { Error } {
+    let v = el.attr(key)
+    if v.kind == 0 { return fallback }
+    if v.kind == 1 { return apk.resources.resolve(v.data)?.data }
+    if v.kind == 2 { fail problem("unsupported Menu theme attribute $key") }
+    v.data
+}
+
+fn menu_text(apk: Apk, mut vm: Vm, el: Element, key: str) -> u64 fails { Error } {
+    let v = el.attr(key)
+    if v.kind == 0 { return 0 }
+    if v.kind == 1 { return vm.string(apk.resources.string(v.data)?)? }
+    if v.kind != 3 { fail problem("unsupported Menu text $key") }
+    vm.string(v.text.clone())?
+}
+
+fn inflate_item(apk: Apk, mut vm: Vm, menu: u64, group: Element, el: Element) fails { Error } {
+    if el.name != "item" || !el.children.is_empty() { fail problem("unsupported nested Menu element ${el.name}") }
+    for key in ["onClick","actionProviderClass","actionViewClass","actionLayout"] {
+        if el.attr(key).kind != 0 { fail problem("unsupported Menu item attribute $key") }
+    }
+    let cat = menu_value(apk,el,"menuCategory",menu_value(apk,group,"menuCategory",0)?)?
+    let order = menu_value(apk,el,"orderInCategory",menu_value(apk,group,"orderInCategory",0)?)?
+    let title = menu_text(apk,mut vm,el,"title")?
+    let h = menu_add(mut vm,menu,group.attr("id").data,el.attr("id").data,(cat & 0xffff0000)|(order & 0xffff),title)?
+    let short = menu_text(apk,mut vm,el,"titleCondensed")?
+    let icon = menu_icon(apk,mut vm,el.attr("icon").data)?
+    vm.set(h,"short",short)?
+    vm.set(h,"icon",icon)?
+    let check = menu_value(apk,el,"checkable",menu_value(apk,group,"checkableBehavior",0)?)?
+    vm.set(h,"checkable",truth(check != 0).bits)?
+    vm.set(h,"exclusive",truth(check == 2).bits)?
+    for key in ["enabled","visible","checked"] {
+        let v = menu_value(apk,el,key,menu_value(apk,group,key,if key == "checked" { 0 } else { 1 })?)?
+        vm.set(h,key,truth(v != 0).bits)?
+    }
+    let flags = menu_value(apk,el,"showAsAction",0)?
+    if flags & 3 == 3 { fail thrown("IllegalArgumentException","conflicting action flags") }
+    vm.set(h,"action",flags)?
+}
+
+fn inflate_menu(apk: Apk, mut vm: Vm, id: u64, menu: u64) fails { Error } {
+    let path = apk.resources.string(id)?
+    let .Some(data) = apk.files.get_view(path) else { fail resource_fault(id) }
+    if data.len() > MIB { fail problem("Menu XML larger than 1 MiB") }
+    let tree = binary_xml(data.view_of())?
+    let root = tree[0]
+    if root.name != "menu" { fail problem("expected Menu resource") }
+    for n in root.children {
+        let el = tree[n]
+        if el.name == "group" {
+            for j in el.children { inflate_item(apk,mut vm,menu,el,tree[j])? }
+        } else { inflate_item(apk,mut vm,menu,root,el)? }
+    }
+}
+
+fn menu_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    if owner == MENU_INFLATER {
+        match sig {
+            "<init>(Landroid/content/Context;)V" => vm.set(h,"context",b)?
+            "inflate(ILandroid/view/Menu;)V" => inflate_menu(apk,mut vm,b,reg(args,2)?)?
+            _ => return .None
+        }
+        return .Some(ResultWord {})
+    }
+    if owner == MENU_ITEM { return item_api(apk,mut vm,sig,h,b)? }
+    let i = vm.id(h)?
+    match sig {
+        "size()I" => return .Some(single(vm.heap[i].items.len()))
+        "clear()V" => vm.heap[i].items.clear()
+        "getItem(I)Landroid/view/MenuItem;" => {
+            let item = vm.heap[i].items.get(b) ?? fail thrown("IndexOutOfBoundsException","Menu item $b")
+            return .Some(single(item))
+        }
+        "add(I)Landroid/view/MenuItem;" | "add(Ljava/lang/CharSequence;)Landroid/view/MenuItem;" |
+        "add(IIII)Landroid/view/MenuItem;" | "add(IIILjava/lang/CharSequence;)Landroid/view/MenuItem;" => {
+            let v = reg(args,args.len()-1)?
+            let title = if sig.contains("CharSequence;") { v } else { vm.string(apk.resources.string(v)?)? }
+            let group = if args.len() == 5 { b } else { 0u64 }
+            let h = menu_add(mut vm,h,group,reg(args,2) ?? 0,reg(args,3) ?? 0,title)?
+            return .Some(single(h))
+        }
+        "findItem(I)Landroid/view/MenuItem;" | "hasVisibleItems()Z" | "removeItem(I)V" => {
+            for n in 0..vm.heap[i].items.len() {
+                let item = vm.heap[i].items[n]
+                if sig.starts_with("has") {
+                    if vm.field(item,"visible")? != 0 { return .Some(truth(true)) }
+                    continue
+                }
+                if vm.field(item,"id")? == b {
+                    if sig.starts_with("find") { return .Some(single(item)) }
+                    let _ = vm.heap[i].items.remove(n) ?? fail modified()
+                    return .Some(ResultWord {})
+                }
+            }
+            if !sig.starts_with("remove") { return .Some(single(0)) }
+        }
+        "removeGroup(I)V" | "setGroupCheckable(IZZ)V" | "setGroupVisible(IZ)V" | "setGroupEnabled(IZ)V" => {
+            let n = vm.heap[i].items.len()
+            while n != 0 {
+                n -= 1
+                let item = vm.heap[i].items[n]
+                if vm.field(item,"group")? != b { continue }
+                if sig.starts_with("remove") { let _ = vm.heap[i].items.remove(n) ?? fail modified() }
+                else if sig.contains("Checkable") {
+                    vm.set(item,"checkable",reg(args,2)?)?
+                    vm.set(item,"exclusive",reg(args,3)?)?
+                } else { vm.set(item,if sig.contains("Visible") { "visible" } else { "enabled" },reg(args,2)?)? }
+            }
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+fn item_api(apk: Apk, mut vm: Vm, sig: str, h: u64, b: u64) -> Option<ResultWord> fails { Error } {
+    let get = match sig {
+        "getItemId()I" => "id", "getGroupId()I" => "group", "getOrder()I" => "order"
+        "getTitle()Ljava/lang/CharSequence;" => "title"
+        "getTitleCondensed()Ljava/lang/CharSequence;" => if vm.field(h,"short")? == 0 { "title" } else { "short" }
+        "getIcon()Landroid/graphics/drawable/Drawable;" => "icon"
+        "isEnabled()Z" => "enabled", "isVisible()Z" => "visible"
+        "isChecked()Z" => "checked", "isCheckable()Z" => "checkable"
+        _ => ""
+    }
+    if !get.is_empty() { return .Some(single(vm.field(h,get)?)) }
+    match sig {
+        "hasSubMenu()Z" | "getSubMenu()Landroid/view/SubMenu;" => return .Some(single(0))
+        "setTitle(I)Landroid/view/MenuItem;" => {
+            let text = vm.string(apk.resources.string(b)?)?
+            vm.set(h,"title",text)?
+        }
+        "setTitle(Ljava/lang/CharSequence;)Landroid/view/MenuItem;" => vm.set(h,"title",b)?
+        "setTitleCondensed(Ljava/lang/CharSequence;)Landroid/view/MenuItem;" => vm.set(h,"short",b)?
+        "setIcon(I)Landroid/view/MenuItem;" => {
+            let icon = menu_icon(apk,mut vm,b)?
+            vm.set(h,"icon",icon)?
+        }
+        "setIcon(Landroid/graphics/drawable/Drawable;)Landroid/view/MenuItem;" => vm.set(h,"icon",b)?
+        "setEnabled(Z)Landroid/view/MenuItem;" => vm.set(h,"enabled",b)?
+        "setVisible(Z)Landroid/view/MenuItem;" => vm.set(h,"visible",b)?
+        "setCheckable(Z)Landroid/view/MenuItem;" => vm.set(h,"checkable",b)?
+        "setChecked(Z)Landroid/view/MenuItem;" => {
+            if vm.field(h,"exclusive")? != 0 {
+                let menu = vm.field(h,"menu")?
+                let group = vm.field(h,"group")?
+                let items = vm.get(menu)?.items.clone()
+                for item in items {
+                    if vm.field(item,"group")? == group && vm.field(item,"checkable")? != 0 && vm.field(item,"exclusive")? != 0 {
+                        vm.set(item,"checked",truth(h == item).bits)?
+                    }
+                }
+            } else { vm.set(h,"checked",b)? }
+        }
+        "setOnMenuItemClickListener(Landroid/view/MenuItem$$OnMenuItemClickListener;)Landroid/view/MenuItem;" => vm.set(h,"listener",b)?
+        "setShowAsAction(I)V" | "setShowAsActionFlags(I)Landroid/view/MenuItem;" => {
+            if b & 3 == 3 { fail thrown("IllegalArgumentException","conflicting action flags") }
+            vm.set(h,"action",b)?
+            if sig.ends_with(")V") { return .Some(ResultWord {}) }
+        }
+        _ => return .None
+    }
+    .Some(single(h))
+}
+
+@derive(std.Json)
+struct MenuChoice {
+    handle: u64
+    title: str
+    enabled: bool
+    checked: bool
+}
+
+fn menu_choices(vm: Vm) -> Vec<MenuChoice> fails { Error } {
+    let list: Vec<MenuChoice> = []
+    if vm.activities.is_empty() || vm.top_dialog()? != 0 { return list }
+    let h = vm.foreground()?
+    let menu = vm.field(h,"menu")?
+    if menu == 0 || vm.field(menu,"ready")? == 0 || vm.field(h,"finishing")? != 0 { return list }
+    for item in vm.get(menu)?.items {
+        if vm.field(item,"visible")? == 0 { continue }
+        list.push(MenuChoice {
+            handle: item, title: vm.text(vm.field(item,"title")?)?,
+            enabled: vm.field(item,"enabled")? != 0,
+            checked: vm.field(item,"checkable")? != 0 && vm.field(item,"checked")? != 0
+        })
+    }
+    list
+}
+
+fn prepare_menu(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
+    if vm.top_dialog()? != 0 { fail problem("options unavailable during Dialog") }
+    let h = vm.foreground()?
+    if vm.field(h,"preparingMenu")? != 0 { fail problem("recursive options menu preparation") }
+    let create = vm.field(h,"menu")? == 0
+    let m = vm.child(h,"menu",MENU)?
+    vm.set(m,"ready",0)?
+    vm.set(h,"preparingMenu",1)?
+    let result = try {
+        if create && call(apk,mut vm,"","onCreateOptionsMenu(Landroid/view/Menu;)Z",[h,m])?.bits == 0 {
+            vm.set(h,"menu",0)?
+        } else if vm.field(h,"menu")? == m && vm.field(h,"finishing")? == 0 &&
+                  call(apk,mut vm,"","onPrepareOptionsMenu(Landroid/view/Menu;)Z",[h,m])?.bits != 0 {
+            vm.set(m,"ready",1)?
+        }
+    }
+    vm.set(h,"preparingMenu",0)?
+    if result is .Err(err) { vm.set(h,"menu",0)?; fail err }
+}
+
+fn choose_menu(apk: Apk, mut vm: Vm, item: u64, title: str) needs { Platform } fails { Error } {
+    let h = vm.foreground()?
+    let found = 0u64
+    for choice in menu_choices(vm)? {
+        if !choice.enabled { continue }
+        if (item != 0 && item == choice.handle) || (item == 0 && choice.title == title) {
+            if found != 0 { fail problem("ambiguous Menu title '$title'") }
+            found = choice.handle
+        }
+    }
+    if found == 0 { fail problem("no enabled Menu item '$title' ($item)") }
+    let listener = vm.field(found,"listener")?
+    if listener != 0 && call(apk,mut vm,"","onMenuItemClick(Landroid/view/MenuItem;)Z",[listener,found])?.bits != 0 { return }
+    let _ = call(apk,mut vm,"","onOptionsItemSelected(Landroid/view/MenuItem;)Z",[h,found])?
+}

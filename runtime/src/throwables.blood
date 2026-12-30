@@ -1,0 +1,79 @@
+namespace droidless
+
+// Retain method locations at construction or at the original implicit fault,
+// before unwinding discards those frames. No register or receiver is retained.
+fn Vm.capture(mut vm: Vm, h: u64) fails { Error } {
+    let i = vm.id(h)?
+    vm.heap[i].items.clear()
+    let n = vm.frames.len()
+    while n > 0 {
+        n -= 1
+        let loc = vm.frames[n].method
+        vm.heap[i].items.push(loc.module)
+        vm.heap[i].items.push(loc.index)
+        vm.heap[i].items.push(vm.frames[n].at)
+    }
+}
+
+fn print_throwable(apk: Apk, mut vm: Vm, h: u64) -> u64 needs { Platform } fails { Error } {
+    let current = h
+    let seen = Set.new<u64>()
+    let log = ""
+    while current != 0 {
+        if !apk.is_a(vm.get(current)?.ty,"Ljava/lang/Throwable;") { fail problem("invalid Java cause") }
+        let title = call(apk,mut vm,"","toString()Ljava/lang/String;",[current])?.bits
+        let description = vm.text(title)?
+        if seen.contains(current) { log.push("[CIRCULAR REFERENCE: $description]\n"); break }
+        if seen.len() >= 64 { log.push("[cause depth limit]\n"); break }
+        if current != h { log.push("Caused by: ") }
+        seen.insert(current)
+        log.push("$description\n")
+        let data = vm.get(current)?.items
+        for n in 0..data.len()/3 {
+            let at = n*3
+            let module = data[at]
+            let index = data[at+1]
+            if module >= apk.dex.len() || index >= apk.dex[module].methods.len() { fail problem("invalid stack frame") }
+            let m = apk.dex[module].methods[index]
+            let file = if module == 0 { "classes.dex" } else { "classes${module+1}.dex" }
+            log.push("\tat ${m.owner}->${m.sig} [$file, PC 0x${hex(data[at+2],4)}]\n")
+            if log.len() >= MIB { break }
+        }
+        if log.len() >= MIB { log.push("[trace truncated]\n"); break }
+        current = call(apk,mut vm,"","getCause()Ljava/lang/Throwable;",[current])?.bits
+    }
+    if vm.trace.len() + log.len() > 64*MIB { fail problem("trace size limit") }
+    vm.trace.push(log)
+    log.len()
+}
+
+test "caught faults retain DEX locations, virtual descriptions, replaced stacks and circular causes" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm {}
+        let t = "Lorg/droidless/counter/ThrowableContract;"
+        try {
+            for mode in [0u64,1,2,3,4,5] {
+                let _ = call(apk,mut vm,t,"capture(I)Ljava/lang/Throwable;",[mode])?
+                vm.collect()
+                vm.trace = ""
+                let result = try call(apk,mut vm,t,"printSaved()I",[])
+                if mode == 3 {
+                    let .Err(err) = result else { fail problem("swallowed guest description error") }
+                    assert err.message.contains("description failed")
+                    continue
+                }
+                assert result.is_ok()
+                if mode == 5 { assert vm.trace.ends_with("$$NoTrace\n"); continue }
+                assert vm.trace.contains("->leaf(I)Ljava/lang/Throwable; [classes.dex, PC 0x")
+                if mode == 1 { assert vm.trace.contains("java.lang.ArithmeticException") }
+                if mode == 2 { assert vm.trace.contains("localized message") }
+                if mode == 4 { assert vm.trace.contains("CIRCULAR REFERENCE") && vm.trace.contains("Caused by:") }
+                let _ = call(apk,mut vm,t,"refresh()Ljava/lang/Throwable;",[])?
+                vm.trace = ""
+                let _ = call(apk,mut vm,t,"logSaved(I)I",[mode])?
+                assert vm.trace.contains("->refresh()Ljava/lang/Throwable;")
+            }
+        } catch { failure => { std.sys.Stdio.eprintln(describe(failure)); fail failure } }
+    }
+}

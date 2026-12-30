@@ -775,3 +775,61 @@ test "Matrix pretranslation uses local scale and postconcatenation maps the exis
     let _ = matrix_api(mut vm,"preConcat(Landroid/graphics/Matrix;)Z",[h,h])?
     assert fp(vm.field(h,"dx")?) == 168.0 && fp(vm.field(h,"sy")?) == 144.0
 }
+
+test "Android MenuInflater, grouped items, lightweight detach and hierarchy callbacks" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm {}
+        let t = "Lorg/droidless/counter/MenuContract;"
+        try {
+            launch(apk,mut vm)?
+            let host = vm.foreground()?
+            let m = vm.child(host,"menu",MENU)?
+            let result = call(apk,mut vm,t,"verify(Landroid/view/Menu;Landroid/app/Activity;)I",[m,host])?
+            assert result.bits == 1
+            vm.collect()
+            let _ = call(apk,mut vm,t,"failedTint()Landroid/graphics/drawable/ColorDrawable;",[])?
+            vm.set(m,"ready",1)?
+            let choices = menu_choices(vm)?
+            assert choices.len() == 2 && choices[0].checked && choices[1].enabled
+            choose_menu(apk,mut vm,choices[1].handle,"")?
+        } catch { failure => { std.sys.Stdio.eprintln(describe(failure)); fail failure } }
+    }
+}
+
+test "Android Menu events validate stale handles, listeners, invalidation and navigation" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm {}
+        let ty = "Lorg/droidless/counter/MenuActivity;"
+        try {
+            launch(apk,mut vm)?
+            let host = vm.foreground()?
+            let _ = call(apk,mut vm,ty,"open(Landroid/app/Activity;)V",[host])?
+            settle(apk,mut vm)?
+            assert snapshot(vm)?.contains("Menu ready")
+            for mode in [1u64,3,4,6,2] {
+                let _ = call(apk,mut vm,ty,"configure(I)V",[mode])?
+                let res = try event(apk,mut vm,"menu",0,"")
+                assert res.is_err() == (mode == 4 || mode == 6)
+                assert menu_choices(vm)?.is_empty()
+            }
+            event(apk,mut vm,"menu",0,"")?
+            let list = menu_choices(vm)?
+            assert list.len() == 8 && list[0].title.starts_with("Handled ") && !list[2].enabled && list[3].checked
+            assert (try event(apk,mut vm,"select",list[2].handle,"")).is_err()
+            event(apk,mut vm,"select",list[0].handle,"")?
+            assert snapshot(vm)?.contains("Listener 1")
+            event(apk,mut vm,"--menu-item",0,"Fallback")?
+            assert snapshot(vm)?.contains("Activity 2")
+            assert (try event(apk,mut vm,"--menu-item",0,"Throw")).is_err()
+            assert vm.frames.is_empty()
+            event(apk,mut vm,"--menu-item",0,"Invalidate")?
+            assert menu_choices(vm)?.is_empty()
+            event(apk,mut vm,"menu",0,"")?
+            assert (try event(apk,mut vm,"select",list[0].handle,"")).is_err()
+            event(apk,mut vm,"--menu-item",0,"Finish")?
+            assert vm.foreground()? == host
+        } catch { failure => { std.sys.Stdio.eprintln(describe(failure)); fail failure } }
+    }
+}

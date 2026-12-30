@@ -604,7 +604,7 @@ with tempfile.TemporaryDirectory(prefix="droidless-notepad-") as app_data:
                     if remaining != expected_undo_rows:
                         raise SystemExit(f"Notepad Undo {phase} changed a restored row or its survivor")
     for label, actions in [
-        ("delete", ["--click", revised_title, "--menu-item", "Delete"]),
+        ("delete", ["--click", revised_title, "--menu-item", "Delete", *settle_rows]),
         ("restart", []),
         ("reopen survivor", ["--click", probe_titles[1]]),
     ]:
