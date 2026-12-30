@@ -15,7 +15,7 @@
   <a class="skip" href="#main">Skip to content</a>
   <header><div class="wrap bar">
     <a class="wordmark" href="./"><img src="assets/favicon.svg" width="36" height="36" alt="">DROIDLESS</a>
-    <nav aria-label="Main"><a href="./#evidence">Compatibility</a><a href="play/">Player ↗</a><a href="https://github.com/OthmaneBlial/droidless">GitHub ↗</a></nav>
+    <nav aria-label="Main"><a href="apps.html">Compatibility</a><a href="play/">Player ↗</a><a href="https://github.com/OthmaneBlial/droidless">GitHub ↗</a></nav>
   </div></header>
   <div class="wrap guide-layout">
     <nav aria-label="On this page">
@@ -61,7 +61,12 @@ apk=fixtures/generated/counter.apk
       </section>
       <section id="compatibility">
         <h2>What can I open?</h2>
-        <p>Start with Simple Calculator or KasCalc. Check the <a href="https://github.com/OthmaneBlial/droidless/tree/main/compatibility">compatibility matrix</a> for exact versions and interactions. The download scripts check SHA-256 so the tests always use the same APK. The player accepts other local files and tries to run them.</p>
+        <p>Choose an interactive app in the <a href="apps.html">APK catalog</a>. Each row includes the tested version, SHA-256 hash and exact steps. A blocked row lists the first missing API or format error.</p>
+        <ul>
+          <li><strong>Notepad</strong> · Check <strong>Keep app data on this device</strong> before opening the APK. Create a note, go Back, refresh the page, enable storage again and reopen the same APK. Your note is in IndexedDB for this site and package. Only trust apps you know. An APK with the same package name can access that saved data.</li>
+          <li><strong>SwpieView</strong> · Choose a folder with test images. Only its direct, non-hidden files are shared with this session. Open an image, swipe between photos and press Escape to return.</li>
+          <li><strong>Bodha Converter</strong> · Type 255, choose Hex as the target and press Convert. Switch the target to Binary and convert again. Look for <code>ff</code> and <code>11111111</code>.</li>
+        </ul>
         <p>Use trusted APKs only. This experimental runtime does not provide an Android security sandbox. Android services, UI styling and Java APIs are incomplete. Native Android libraries, Google Play Services and Compose are outside the verified scope.</p>
       </section>
       <section id="evidence">
@@ -75,7 +80,7 @@ target/blood/droidless run --headless --ephemeral \
       </section>
       <section id="development">
         <h2>Test a change</h2>
-        <p>Run from the root of your checkout. The native driver sends events through the Mac window's event queue in the background. The browser check uses a separate Google Chrome instance. See the <a href="https://github.com/OthmaneBlial/droidless/tree/main/compatibility">browser setup and replay commands</a> for its dependencies.</p>
+        <p>Run from the root of your checkout. The native driver uses background windows and switches to control actions when the session is locked. The browser check uses a separate Google Chrome instance. See the <a href="https://github.com/OthmaneBlial/droidless/tree/main/compatibility">browser setup and replay commands</a> for its dependencies.</p>
         <div class="code"><div>Local checks <button data-copy="ci-code">Copy</button></div><pre><code id="ci-code">(cd runtime &amp;&amp; blood check &amp;&amp; blood lint &amp;&amp; blood test --release)
 sh tools/build.sh
 python3 tools/check-native.py --fixtures-only --binary target/blood/droidless</code></pre></div>

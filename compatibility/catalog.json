@@ -18,7 +18,11 @@
         400
       ],
       "headless_scenarios": 7,
-      "notes": "Included in v0.2.0: native addition/multiplication/division. Styling/table/gradient/theme fidelity incomplete; full numerical behavior unverified. Public original APK unmodified and not redistributed."
+      "notes": "Included in v0.2.0: native addition/multiplication/division. Styling/table/gradient/theme fidelity incomplete; full numerical behavior unverified. Public original APK unmodified and not redistributed.",
+      "title": "Simple Calculator",
+      "archive_url": "https://archive.softwareheritage.org/api/1/content/sha256:7c1adc93607c8511a3abd379f74765747d2ae72fb70c4ff5c471f13e94b98921/raw/",
+      "fetch": "tools/fetch-simple-calculator.sh",
+      "verified_path": "Enter 7 + 5 = to see 12. All 37 button presses across eight scenarios match the reference display and DEX traces."
     },
     {
       "package": "com.kasroudra.kascalc",
@@ -32,7 +36,10 @@
       "native_keyboard_verified": false,
       "native_close_exit_zero": true,
       "headless_scenarios": 10,
-      "notes": "Basic arithmetic/native clicks. Menus/gestures/full numerical behavior unverified."
+      "notes": "Basic arithmetic/native clicks. Menus/gestures/full numerical behavior unverified.",
+      "title": "KasCalc",
+      "fetch": "tools/fetch-kascalc.sh",
+      "verified_path": "Press 9 and then √. The APK returns 3.0."
     },
     {
       "package": "c.k",
@@ -294,7 +301,10 @@
       "backup_restore_completes_before_guest_system_exit": true,
       "backup_restore_exit_boundary": null,
       "guest_system_exit_handled_verified": true,
-      "guest_system_exit_status_code": 0
+      "guest_system_exit_status_code": 0,
+      "title": "Notepad",
+      "fetch": "tools/fetch-notepad.sh",
+      "verified_path": "Enable storage before opening. Create a note, go Back, reload, open the same file and select the note. Backup, restore, delete and undo also work in the tested flow."
     },
     {
       "package": "org.droidless.grids",
@@ -364,7 +374,10 @@
       "native_swipe_navigation_verified": false,
       "host_slideshow_timer_cancel_verified": true,
       "host_slideshow_worker_ui_rejection_verified": true,
-      "slideshow_verified": false
+      "slideshow_verified": false,
+      "title": "SwpieView",
+      "fetch": "tools/fetch-swpieview.sh",
+      "verified_path": "Pick a folder with JPEG, PNG or WebP images. Open a thumbnail and go Back. The automated Mac check supplies the folder path, while Chrome uses a folder chooser."
     },
     {
       "package": "org.droidless.parcels",

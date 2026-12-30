@@ -57,6 +57,9 @@ mark{color:inherit;background:linear-gradient(transparent 65%,var(--lime) 65%,va
 h3{font-size:27px;line-height:1.06;letter-spacing:-.04em}
 .evidence .micro{margin-bottom:15px;color:var(--dim)}
 .evidence p{font-size:15px;max-width:54ch}
+.more-apps{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:45px;padding:24px 0 0;border-top:1px solid var(--line);gap:18px}
+.more-apps p{max-width:62ch;margin:0;font-size:16px}
+.more-apps a{font:620 14px/1.5 Mono,monospace;text-decoration-color:#649be7}
 table{width:100%;border-collapse:collapse;font:590 19px Mono,monospace;text-align:right}
 th{font-size:13px;letter-spacing:.015em;background:#dcecff}
 td,th{padding:15px 20px}

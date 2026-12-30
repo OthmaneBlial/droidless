@@ -1,6 +1,7 @@
 // Serve target/site after build-site.sh. Optional argument tests the published site.
 const {chromium} = require('playwright-core');
 const assert = require('node:assert/strict');
+const publicApps = require('../compatibility/catalog.json').apps.filter(a => a.origin.startsWith('third-party'));
 const url = process.argv[2] || 'http://127.0.0.1:8766/';
 
 (async () => {
@@ -12,7 +13,7 @@ const url = process.argv[2] || 'http://127.0.0.1:8766/';
       page.setDefaultTimeout(15000);
       page.on('pageerror', e => errors.push(e.message));
       page.on('response', r => { if (!r.ok() && r.status() !== 304) errors.push(r.url()); });
-      for (const route of ['', 'docs.html', 'play/']) {
+      for (const route of ['', 'docs.html', 'apps.html', 'play/']) {
         await page.goto(url + route);
         await page.evaluate(() => document.fonts.ready);
         if (!route) {
@@ -25,6 +26,27 @@ const url = process.argv[2] || 'http://127.0.0.1:8766/';
           assert(await app.locator('#count').textContent() > 0);
           await app.locator('#restart').click();
           await app.locator('output').filter({hasText: /^0$/}).waitFor();
+        }
+        if (route === 'apps.html') {
+          const apps = page.locator('#apps details');
+          const visible = page.locator('#apps details:visible');
+          assert.equal(await apps.count(), publicApps.length);
+          for (const app of publicApps) {
+            assert((await page.locator('[data-copy="' + app.package + '"]').count()) === 1);
+          }
+          await page.locator('[data-filter=blocked]').click();
+          assert.equal(await visible.count(), publicApps.filter(a => a.blocker).length);
+          await page.locator('#search').fill('does not exist');
+          assert(await page.locator('#none').isVisible());
+          await page.locator('[data-filter=all]').click();
+          await page.locator('#search').fill('com.kasroudra.kascalc');
+          assert.equal(await visible.count(), 1);
+          await visible.locator('summary').click();
+          assert.equal(await visible.getByText('Get upstream APK', {exact: false}).getAttribute('href'),
+            publicApps.find(a => a.package === 'com.kasroudra.kascalc').artifact_url);
+          await page.locator('#search').fill('');
+          await page.locator('[data-filter=interactive]').click();
+          assert.equal(await visible.count(), publicApps.filter(a => !a.blocker && a.status !== 'ui-created').length);
         }
         const issues = await page.evaluate(() => {
           const ids = [...document.querySelectorAll('[id]')].map(e => e.id);
@@ -45,7 +67,7 @@ const url = process.argv[2] || 'http://127.0.0.1:8766/';
           await page.screenshot({path: 'artifacts/' + name + width + '.png', fullPage: true});
         }
       }
-      console.log('PASS home + embedded DEX input, docs, player', width);
+      console.log('PASS home + embedded DEX input, docs, APK catalog, player', width);
       await page.close();
     }
     assert.deepEqual(errors, []);

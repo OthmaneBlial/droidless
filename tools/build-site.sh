@@ -5,6 +5,8 @@ cd "$(dirname "$0")/.."
 sh tools/build-web.sh
 mkdir -p target/site/play
 cp -R site/. target/site/
+cp compatibility/catalog.json target/site/reference/catalog.json
+python3 tools/build-catalog.py
 cp docs/assets/cover.png target/site/assets/
 cp CHANGELOG.md target/site/
 cp target/web/index.html target/web/style.css target/web/app.js target/site/play/

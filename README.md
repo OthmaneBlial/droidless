@@ -3,7 +3,7 @@
 <p align="center">
   <strong><a href="https://othmaneblial.github.io/droidless/play/">▶ &nbsp;Try it in Chrome</a></strong>
   &nbsp;&nbsp; · &nbsp;&nbsp; <a href="#run-on-macos">Run on macOS</a>
-  &nbsp;&nbsp; · &nbsp;&nbsp; <a href="compatibility/README.md">Compatibility</a>
+  &nbsp;&nbsp; · &nbsp;&nbsp; <a href="https://othmaneblial.github.io/droidless/apps.html">Tested APKs</a>
   &nbsp;&nbsp; · &nbsp;&nbsp; <a href="benchmarks/README.md">Benchmarks</a>
   &nbsp;&nbsp; · &nbsp;&nbsp; <a href="https://othmaneblial.github.io/droidless/">Website ↗</a>
 </p>
@@ -41,6 +41,8 @@ Drop that same file into the [browser player](https://othmaneblial.github.io/dro
 ¹ From a fresh launch, including startup. [All eight recorded paths](compatibility/simple-calculator.json) match the reference at every display change and across the full instruction traces.
 
 ## Which APKs work?
+
+[Browse the searchable catalog](https://othmaneblial.github.io/droidless/apps.html) for upstream APKs, exact versions, checksums and the first missing Android API in each blocked path.
 
 | App | Verified interaction | macOS | Chrome |
 |:--|:--|:--:|:--:|

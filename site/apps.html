@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Find an Android APK to run on macOS and in the browser. Explore tested workflows, pinned APKs, DEX traces and the first missing Android API for each failed launch.">
+  <meta name="theme-color" content="#14181e">
+  <link rel="canonical" href="https://othmaneblial.github.io/droidless/apps.html">
+  <title>Android APK compatibility on macOS and Chrome · Droidless</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="apps.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header><div class="wrap bar">
+    <a class="wordmark" href="./"><img src="assets/favicon.svg" width="36" height="36" alt="">DROIDLESS</a>
+    <nav aria-label="Main"><a href="https://github.com/OthmaneBlial/droidless/tree/main/compatibility">GitHub</a><a href="docs.html">Docs</a><a href="play/">Player ↗</a></nav>
+  </div></header>
+  <main class="wrap" id="main">
+    <div class="intro">
+      <div>
+        <div class="micro">Compatibility &nbsp;/&nbsp; Apple Silicon + WebAssembly</div>
+        <h1>Which APKs <mark>work?</mark></h1>
+      </div>
+      <p>Every interactive result below was replayed headless, in AppKit and in Chrome. Expand a row for the exact APK, checksum and steps. Each result covers only the path shown.</p>
+    </div>
+    <div class="tools" hidden>
+      <div role="group" aria-label="Filter results">
+        <button data-filter="all" aria-pressed="true">All</button>
+        <button data-filter="interactive" aria-pressed="false">Interactive</button>
+        <button data-filter="screen" aria-pressed="false">Screen only</button>
+        <button data-filter="blocked" aria-pressed="false">Blocked</button>
+      </div>
+      <input type="search" id="search" aria-label="Search apps and APIs" placeholder="Search app or API…" autocomplete="off">
+    </div>
+    <div id="count" aria-live="polite" class="sr"></div>
+    <section aria-label="Public Android apps" id="apps">
+      <!-- catalog -->
+    </section>
+    <p id="none" hidden>No matches. Check the name or select All to search the entire catalog.</p>
+    <div class="footnote">
+      <p>Use APKs you trust. Droidless has a limited API surface and no Android sandbox. Files open locally. The package name determines which saved data an app can access.</p>
+      <a href="https://github.com/OthmaneBlial/droidless/issues/new?template=incompatible-apk.md">Report an APK ↗</a>
+    </div>
+  </main>
+  <footer class="wrap bar"><a class="wordmark" href="./"><img src="assets/favicon.svg" width="27" height="27" alt="">DROIDLESS</a><nav aria-label="Footer"><a href="docs.html#development">Test a change</a><a href="reference/catalog.json">JSON</a><a href="play/">Player ↗</a></nav></footer>
+  <p class="sr" id="copy-status" role="status"></p>
+  <script>
+    const rows = [...document.querySelectorAll('#apps details')];
+    const search = document.querySelector('#search');
+    const filters = document.querySelectorAll('[data-filter]');
+    const matches = (row, group) => group === 'all' || group === row.dataset.status;
+    function apply() {
+      const group = document.querySelector('[aria-pressed=true]').dataset.filter;
+      const term = search.value.trim().toLowerCase();
+      let count = 0;
+      for (const row of rows) {
+        row.hidden = !matches(row, group) || !row.textContent.toLowerCase().includes(term);
+        if (!row.hidden) count++;
+      }
+      document.querySelector('#count').textContent = count + ' matching apps';
+      document.querySelector('#none').hidden = count !== 0;
+    }
+    for (const button of filters) {
+      button.textContent += ' ' + rows.filter(row => matches(row, button.dataset.filter)).length;
+      button.onclick = () => {
+        for (const b of filters) b.setAttribute('aria-pressed', b === button);
+        apply();
+      };
+    }
+    search.oninput = apply;
+    document.querySelector('.tools').hidden = false;
+    apply();
+  </script>
+</body>
+</html>
