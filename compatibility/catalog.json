@@ -618,6 +618,93 @@
         "Lcom/page/bizzle/MainActivity$2;->onProgressChanged(Landroid/widget/SeekBar;IZ)V",
         "Lcom/page/bizzle/MainActivity$4;->onClick(Landroid/view/View;)V"
       ]
+    },
+    {
+      "package": "byrne.utilities.converter",
+      "title": "Bodha Converter",
+      "version": "1.0",
+      "license": "GPL-3.0-only",
+      "source": "https://github.com/dillbyrne/Bodha-Converter",
+      "sha256": "ca1183aa31b49053df348218bddcf67febd86fe8996d0f5cdbe2428a4022f9b7",
+      "origin": "third-party",
+      "artifact_url": "https://f-droid.org/archive/byrne.utilities.converter_1.apk",
+      "file": "Bodha.apk",
+      "status": "interactive-subset",
+      "notes": "Type decimal 255, convert to hexadecimal ff, then to binary 11111111. The source options come from an XML string-array, the target from an ArrayAdapter.",
+      "actions": [
+        {
+          "focus": 0
+        },
+        {
+          "type": "255"
+        },
+        {
+          "choose": [
+            1,
+            1
+          ]
+        },
+        {
+          "click": "Convert"
+        },
+        {
+          "expect": "ff"
+        },
+        {
+          "choose": [
+            1,
+            2
+          ]
+        },
+        {
+          "click": "Convert"
+        },
+        {
+          "expect": "11111111"
+        }
+      ],
+      "callbacks": [
+        "Lbyrne/utilities/converter/ConverterActivity;->onItemSelected(Landroid/widget/AdapterView;Landroid/view/View;IJ)V",
+        "Lbyrne/utilities/converter/ConverterActivity;->onClick(Landroid/view/View;)V"
+      ]
+    },
+    {
+      "package": "com.kkinder.charmap",
+      "title": "Charmap",
+      "version": "1.0.1",
+      "license": "MIT",
+      "source": "https://github.com/kkinder/Charmap",
+      "sha256": "0a6266e4a5a09b38e30eb005cbd6dd3a15540bc3eaa343ebc87b2883efcb9e01",
+      "origin": "third-party",
+      "artifact_url": "https://f-droid.org/archive/com.kkinder.charmap_101.apk",
+      "file": "Charmap.apk",
+      "status": "interactive-subset",
+      "notes": "Choose Greek and Coptic, switch on Show Editor and compose Ωβ with grid buttons. The clipboard service is isolated to the VM.",
+      "actions": [
+        {
+          "choose": [
+            0,
+            7
+          ]
+        },
+        {
+          "menu": "Show Editor"
+        },
+        {
+          "click": "Ω"
+        },
+        {
+          "click": "β"
+        },
+        {
+          "expect": "Ωβ"
+        }
+      ],
+      "callbacks": [
+        "Lcom/kkinder/charmap/Charmap$3;->onItemSelected(Landroid/widget/AdapterView;Landroid/view/View;IJ)V",
+        "Lcom/kkinder/charmap/Charmap;->onOptionsItemSelected(Landroid/view/MenuItem;)Z",
+        "Lcom/kkinder/charmap/ButtonMapAdapter$1;->onClick(Landroid/view/View;)V"
+      ]
     }
   ]
 }

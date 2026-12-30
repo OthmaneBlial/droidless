@@ -1,0 +1,177 @@
+namespace droidless
+
+const ARRAY_ADAPTER: str = "Landroid/widget/ArrayAdapter;"
+const SPINNER: str = "Landroid/widget/Spinner;"
+const SIMPLE_SPINNER: u64 = 0x01090008
+
+fn array_adapter(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let a = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    if sig == "createFromResource(Landroid/content/Context;II)Landroid/widget/ArrayAdapter;" {
+        let adapter = vm.alloc(ARRAY_ADAPTER)?
+        let entries = string_array(apk,mut vm,b)?
+        let _ = array_adapter(apk,mut vm,"<init>(Landroid/content/Context;I[Ljava/lang/Object;)V",[adapter,a,reg(args,2)?,entries])?
+        return .Some(single(adapter))
+    }
+    match sig {
+        "<init>(Landroid/content/Context;I[Ljava/lang/Object;)V" => {
+            let entries = reg(args,3)?
+            let ty = vm.get(entries)?.ty.clone()
+            if !ty.starts_with("[L") { fail problem("unsupported ArrayAdapter data $ty") }
+            vm.set(a,"context",b)?
+            vm.set(a,"row",reg(args,2)?)?
+            vm.set(a,"entries",entries)?
+        }
+        "setDropDownViewResource(I)V" => vm.set(a,"dropRow",b)?
+        "getCount()I" => return .Some(single(vm.get(vm.field(a,"entries")?)?.items.len()))
+        "getItem(I)Ljava/lang/Object;" | "getItemId(I)J" => {
+            let entries = vm.get(vm.field(a,"entries")?)?
+            if b >= entries.items.len() { fail thrown("IndexOutOfBoundsException","array adapter index $b") }
+            if sig == "getItemId(I)J" { return .Some(wide(b)) }
+            return .Some(single(entries.items[b]))
+        }
+        "getView(ILandroid/view/View;Landroid/view/ViewGroup;)Landroid/view/View;" |
+        "getDropDownView(ILandroid/view/View;Landroid/view/ViewGroup;)Landroid/view/View;" => {
+            let context = vm.field(a,"context")?
+            let row = vm.field(a,"row")?
+            if sig.starts_with("getDrop") { row = vm.default_field(a,"dropRow",row)? }
+            let view = reg(args,2)?
+            if view == 0 {
+                if row == SIMPLE_SPINNER || row == 0x01090003 || row == 0x01090009 || row == 0x0109000a {
+                    view = vm.alloc("Landroid/widget/TextView;")?
+                    let i = add_view(apk,mut vm,view,context)?
+                    vm.views[i].id = 0x01020014
+                } else { view = inflate(apk,mut vm,context,row,0)? }
+            }
+            if !apk.is_a(vm.get(view)?.ty,"Landroid/widget/TextView;") { fail problem("ArrayAdapter row must be a TextView") }
+            let item = call(apk,mut vm,"","getItem(I)Ljava/lang/Object;",[a,b])?.bits
+            let text = object_text(apk,mut vm,item)?
+            let label = vm.string(text)?
+            let _ = call(apk,mut vm,"","setText(Ljava/lang/CharSequence;)V",[view,label])?
+            return .Some(single(view))
+        }
+        _ => return observer_api(apk,mut vm,ADAPTER,sig,args)?
+    }
+    .Some(ResultWord {})
+}
+
+fn bind_spinner(apk: Apk, mut vm: Vm, h: u64, adapter: u64, invalid: bool) needs { Platform } fails { Error } {
+    if adapter != 0 && !apk.is_a(vm.get(adapter)?.ty,ARRAY_ADAPTER) {
+        fail problem("unsupported Spinner adapter ${vm.get(adapter)?.ty}")
+    }
+    let count = if invalid || adapter == 0 { 0u64 } else { call(apk,mut vm,"","getCount()I",[adapter])?.bits }
+    if count > 4096 { fail problem("spinner option limit") }
+    let labels = vm.array("[Ljava/lang/String;",count.to_i32())?
+    let idx = vm.id(labels)?
+    let total = 0u64
+    for i in 0..count {
+        let item = call(apk,mut vm,"","getItem(I)Ljava/lang/Object;",[adapter,i])?.bits
+        let text = object_text(apk,mut vm,item)?
+        total += text.len()
+        if total > MIB { fail problem("spinner label limit") }
+        let label = vm.string(text)?
+        vm.heap[idx].items[i] = label
+    }
+    vm.set(h,"displayed",labels)?
+    vm.set(h,"count",count)?
+    vm.set(h,"max",if count == 0 { 0 } else { count-1 })?
+    vm.set(h,"value",0)?
+    vm.set(h,"selectedView",0)?
+    vm.set(h,"selectionPending",1)?
+}
+
+fn spinner_selection(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Error } {
+    vm.set(h,"selectionPending",0)?
+    let cb = vm.field(h,"selectionListener")?
+    let adapter = vm.field(h,"adapter")?
+    let n = vm.field(h,"value")?
+    if n >= vm.field(h,"count")? {
+        vm.set(h,"selectedView",0)?
+        if cb != 0 { let _ = call(apk,mut vm,"","onNothingSelected(Landroid/widget/AdapterView;)V",[cb,h])? }
+        return
+    }
+    let old = vm.field(h,"selectedView")?
+    let view = call(apk,mut vm,"","getView(ILandroid/view/View;Landroid/view/ViewGroup;)Landroid/view/View;",[adapter,n,old,h])?.bits
+    vm.set(h,"selectedView",view)?
+    if cb != 0 {
+        let id = call(apk,mut vm,"","getItemId(I)J",[adapter,n])?.bits
+        let _ = call(apk,mut vm,"","onItemSelected(Landroid/widget/AdapterView;Landroid/view/View;IJ)V",[cb,h,view,n,id & NONE,id >> 32])?
+    }
+}
+
+fn spinner_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    let adapter = vm.field(h,"adapter")?
+    let n = vm.field(h,"value")?
+    let count = vm.field(h,"count")?
+    match sig {
+        "setAdapter(Landroid/widget/SpinnerAdapter;)V" => install_adapter(apk,mut vm,h,b)?
+        "getAdapter()Landroid/widget/SpinnerAdapter;" => return .Some(single(adapter))
+        "getCount()I" => return .Some(single(count))
+        "setOnItemSelectedListener(Landroid/widget/AdapterView$$OnItemSelectedListener;)V" => vm.set(h,"selectionListener",b)?
+        "getOnItemSelectedListener()Landroid/widget/AdapterView$$OnItemSelectedListener;" => return .Some(single(vm.field(h,"selectionListener")?))
+        "setSelection(I)V" | "setSelection(IZ)V" => control_value(apk,mut vm,h,b,false)?
+        "getSelectedItemPosition()I" => return .Some(single(if count == 0 { NONE } else { n }))
+        "getSelectedItemId()J" => {
+            if count == 0 { return .Some(wide(0x8000000000000000)) }
+            return .Some(call(apk,mut vm,"","getItemId(I)J",[adapter,n])?)
+        }
+        "getSelectedItem()Ljava/lang/Object;" | "getItemAtPosition(I)Ljava/lang/Object;" => {
+            let index = if sig.starts_with("getItem") { b } else { n }
+            if index >= count { return .Some(single(0)) }
+            return .Some(call(apk,mut vm,"","getItem(I)Ljava/lang/Object;",[adapter,index])?)
+        }
+        "getSelectedView()Landroid/view/View;" => return .Some(single(vm.field(h,"selectedView")?))
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+test "Spinner keeps selected objects through GC, rejects invalid choices and clears on detach" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm {}
+        let host = vm.alloc("Landroid/app/Activity;")?
+        let h = vm.alloc(SPINNER)?
+        vm.roots.push(h)
+        let _ = add_view(apk,mut vm,h,host)?
+        assert choice(vm,h)?.labels.len() == 0
+        assert (try control_value(apk,mut vm,h,0,true)) is .Err(_)
+        let adapter = vm.alloc(ARRAY_ADAPTER)?
+        let entries = vm.array("[Ljava/lang/String;",2)?
+        let i = vm.id(entries)?
+        let a = vm.string("One")?
+        let b = vm.string("Two")?
+        vm.heap[i].items[0] = a
+        vm.heap[i].items[1] = b
+        let _ = call(apk,mut vm,"","<init>(Landroid/content/Context;I[Ljava/lang/Object;)V",[adapter,host,SIMPLE_SPINNER,entries])?
+        install_adapter(apk,mut vm,h,adapter)?
+        control_value(apk,mut vm,h,1,true)?
+        spinner_selection(apk,mut vm,h)?
+        vm.collect()
+        assert choice(vm,h)?.labels[1] == "Two"
+        assert call(apk,mut vm,"","getSelectedItem()Ljava/lang/Object;",[h])?.bits == b
+        assert vm.view(vm.field(h,"selectedView")?)?.text == "Two"
+        assert (try control_value(apk,mut vm,h,2,true)) is .Err(_)
+        install_adapter(apk,mut vm,h,0)?
+        assert choice(vm,h)?.labels.is_empty()
+        assert call(apk,mut vm,"","getSelectedItemPosition()I",[h])?.bits == NONE
+    }
+}
+
+test "clipboard writes snapshot the guest text and cannot escape to a new VM" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm {}
+        let h = service_object(mut vm,0,"clipboard")?
+        let s = vm.string("Ωβ")?
+        let _ = call(apk,mut vm,"","setText(Ljava/lang/CharSequence;)V",[h,s])?
+        vm.collect()
+        let result = call(apk,mut vm,"","getText()Ljava/lang/CharSequence;",[h])?.bits
+        assert vm.text(result)? == "Ωβ"
+        let other = Vm {}
+        let empty = service_object(mut other,0,"clipboard")?
+        assert call(apk,mut other,"","hasText()Z",[empty])?.bits == 0
+    }
+}

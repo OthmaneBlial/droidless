@@ -161,6 +161,9 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
             return truth(space || a == 0xa0 || a == 0x2007 || a == 0x202f)
         }
     }
+    if owner == ARRAY_ADAPTER {
+        if array_adapter(apk,mut vm,sig,args)? is .Some(v) { return v }
+    }
     if owner == DATA_OBSERVER || owner == GRID_OBSERVER || owner == DATA_OBSERVABLE || owner == OBSERVABLE || owner == ADAPTER {
         if observer_api(apk, mut vm, owner, sig, args)? is .Some(v) { return v }
     }

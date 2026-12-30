@@ -33,6 +33,7 @@ fn choice(vm: Vm, h: u64) -> Choice fails { Error } {
     let current = vm.field(h,"value")?
     if high < low || high > 0x7fffffff || current > high || current < low { fail problem("invalid control interval") }
     let data = Choice { min: low, max: high, current }
+    if vm.view(h)?.kind == "Spinner" && vm.field(h,"count")? == 0 { return data }
     if !seek {
         let labels = vm.field(h,"displayed")?
         if high-low > 4095 { fail problem("picker option limit") }
@@ -54,12 +55,15 @@ fn control_value(apk: Apk, mut vm: Vm, h: u64, value: u64, user: bool) needs { P
     let high = vm.default_field(h,"max", if seek { 100 } else { 0 })?
     if low > high || high > 0x7fffffff { fail problem("invalid picker limits") }
     if user && (value < low || value > high) { fail problem("choice out of bounds") }
+    if user && vm.view(h)?.kind == "Spinner" && vm.field(h,"count")? == 0 { fail problem("empty spinner") }
     let next = if value.to_i32() < 0 { low } else { std.num.clamp(value,low,high) }
     let previous = vm.field(h,"value")?
     let cb = vm.field(h,"change")?
     if user && seek && cb != 0 { let _ = call(apk,mut vm,"","onStartTrackingTouch(Landroid/widget/SeekBar;)V",[cb,h])? }
     vm.set(h,"value",next)?
-    if cb != 0 && previous != next {
+    if vm.view(h)?.kind == "Spinner" {
+        if previous != next { vm.set(h,"selectionPending",1)? }
+    } else if cb != 0 && previous != next {
         if seek {
             let _ = call(apk,mut vm,"","onProgressChanged(Landroid/widget/SeekBar;IZ)V",[cb,h,next,truth(user).bits])?
         } else if user {
@@ -103,7 +107,7 @@ fn choose_control(apk: Apk, mut vm: Vm, index: u64, value: str, by_id: bool) nee
     let pos = 0u64
     for h in vm.reachable()? {
         let kind = vm.view(h)?.kind
-        if kind != "SeekBar" && kind != "NumberPicker" { continue }
+        if kind != "SeekBar" && kind != "NumberPicker" && kind != "Spinner" { continue }
         if (if by_id { h } else { pos }) == index {
             if !vm.view(h)?.enabled { fail problem("control disabled") }
             let n = std.num.parse_u64(value) ?? fail problem("expected control value")

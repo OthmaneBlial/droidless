@@ -74,7 +74,7 @@ fn settle(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
         advance(apk, mut vm)?
         attachment_notifications(apk,mut vm)?
         custom_layout(apk, mut vm)?
-        view_notifications(apk, mut vm)?
+        let selected = view_notifications(apk, mut vm)?
         // A callback may detach a later child during the same traversal.
         if vm.scrolling {
             for h in vm.reachable()? {
@@ -84,7 +84,7 @@ fn settle(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
             }
         }
         // A completed scroll can post immediate work to finalize drawer state.
-        let again = !vm.starts.is_empty()
+        let again = selected || !vm.starts.is_empty()
         for job in vm.jobs {
             if ready(vm, job)? { again = true; break }
         }

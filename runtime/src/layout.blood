@@ -27,7 +27,7 @@ fn desired(vm: Vm, h: u64, depth: u64) -> Rect fails { Error } {
         let size = units(v.text).to_f64()
         w = std.num.max(48.0, size * font * 0.58 + 18.0)
         height = match v.kind {
-            "NumberPicker" | "SeekBar" | "Button" | "EditText" | "CheckBox" | "RadioButton" | "Switch" => std.num.max(40.0, font + 20.0)
+            "NumberPicker" | "Spinner" | "SeekBar" | "Button" | "EditText" | "CheckBox" | "RadioButton" | "Switch" => std.num.max(40.0, font + 20.0)
             "ImageView" | "ImageButton" => 80.0
             "TextView" | "CheckedTextView" => wrapped_height(vm,h,v,font)?
             _ => 0.0
@@ -201,7 +201,7 @@ fn node_json(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64, inherited: u6
         "EditText" => 3
         "ImageView" => 4
         "SeekBar" => 5
-        "NumberPicker" => 6
+        "NumberPicker" | "Spinner" => 6
         _ => 0
     }
     let cell = vm.field(h, "cell")?

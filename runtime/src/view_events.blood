@@ -64,10 +64,15 @@ fn attachment_notifications(apk: Apk, mut vm: Vm) needs { Platform } fails { Err
     }
 }
 
-fn view_notifications(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
+fn view_notifications(apk: Apk, mut vm: Vm) -> bool needs { Platform } fails { Error } {
+    let selected = false
     let watch = vm.watch_views.clone()
     for h in watch.items_view() {
         if (vm.id(h) ?? NONE) == NONE { continue }
+        if vm.field(h,"selectionPending")? != 0 && vm.window_token(h)? != 0 {
+            spinner_selection(apk,mut vm,h)?
+            selected = true
+        }
         let observer = vm.field(h, "observer")?
         if observer == 0 || vm.window_token(h)? == 0 { continue }
         notify_layout(apk, mut vm, observer)?
@@ -79,4 +84,5 @@ fn view_notifications(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
             }
         }
     }
+    selected
 }

@@ -62,6 +62,13 @@ fn inflate_element(apk: Apk, mut vm: Vm, inflater: u64, parent: u64, tree: [Elem
         let id = vm.view_id(h)?
         apply_xml(apk, mut vm.views[id], e)?
     }
+    if vm.view(h)?.kind == "Spinner" && e.attr("entries").kind == 1 {
+        let host = vm.field(h,"context")?
+        let adapter = array_adapter(apk,mut vm,"createFromResource(Landroid/content/Context;II)Landroid/widget/ArrayAdapter;",
+            [host, e.attr("entries").data, SIMPLE_SPINNER])?
+        let .Some(a) = adapter else { fail problem("invalid spinner entries") }
+        install_adapter(apk,mut vm,h,a.bits)?
+    }
     if vm.view(h)?.kind == "SeekBar" {
         for key in ["min","max","progress"] {
             let raw = apk.resources.resolved([],e.attr(key),true)?.value

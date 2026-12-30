@@ -69,6 +69,7 @@ fn add_view(apk: Apk, mut vm: Vm, h: u64, context: u64) -> u64 fails { Error } {
     let parts = base.split("/")
     let last = parts[parts.len() - 1]
     let id = vm.views.len()
+    if base == SPINNER { vm.watch_views.insert(h) }
     vm.heap[i].view = id
     if apk.is_a(base,"Landroid/widget/Button;") || base == "Landroid/widget/EditText;" {
         vm.heap[i].fields.insert("focusable",1)

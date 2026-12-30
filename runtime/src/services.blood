@@ -1,5 +1,7 @@
 namespace droidless
 
+const CLIPBOARD: str = "Landroid/content/ClipboardManager;"
+const LEGACY_CLIPBOARD: str = "Landroid/text/ClipboardManager;"
 const INFLATER: str = "Landroid/view/LayoutInflater;"
 const WINDOW: str = "Landroid/view/Window;"
 const CONNECTIVITY: str = "Landroid/net/ConnectivityManager;"
@@ -15,6 +17,7 @@ fn service_object(mut vm: Vm, ctx: u64, name: str) -> u64 fails { Error } {
         "layout_inflater" => return vm.inflater(ctx)?
         "window" => "Landroid/view/WindowManager;"
         "connectivity" => CONNECTIVITY
+        "clipboard" => CLIPBOARD
         "input_method" => "Landroid/view/inputmethod/InputMethodManager;"
         "accessibility" => "Landroid/view/accessibility/AccessibilityManager;"
         _ => return 0
@@ -25,6 +28,20 @@ fn service_object(mut vm: Vm, ctx: u64, name: str) -> u64 fails { Error } {
 fn app_service(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     let h = reg(args, 0) ?? 0
     let b = reg(args, 1) ?? 0
+    // Never bridge the host pasteboard. This text is rooted only in the current VM.
+    if owner == CLIPBOARD || owner == LEGACY_CLIPBOARD {
+        match sig {
+            "setText(Ljava/lang/CharSequence;)V" => {
+                let text = vm.text(b)?
+                let copy = vm.string(move text)?
+                vm.set(h,"clip",copy)?
+                return .Some(ResultWord {})
+            }
+            "getText()Ljava/lang/CharSequence;" => return .Some(single(vm.field(h,"clip")?))
+            "hasText()Z" => return .Some(truth(!vm.text(vm.field(h,"clip")?)?.is_empty()))
+            _ => return .None
+        }
+    }
     if owner == "Landroid/view/KeyCharacterMap;" {
         match sig {
             "load(I)Landroid/view/KeyCharacterMap;" => {

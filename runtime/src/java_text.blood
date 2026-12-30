@@ -4,6 +4,7 @@ fn Vm.text(vm: Vm, h: u64) -> str fails { Error } {
     if h == 0 { return "" }
     let obj = vm.get(h)?
     match obj.ty {
+        "Ljava/lang/Character;" => utf16([obj.bits.to_u16()])?
         "Ljava/lang/Integer;" => std.text.show(obj.bits.to_i32())
         "Ljava/lang/Long;" => std.text.show(obj.bits.to_i64())
         "Ljava/lang/Double;" => java_double(std.f64.from_bits(obj.bits))

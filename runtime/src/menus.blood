@@ -33,6 +33,12 @@ fn menu_add(mut vm: Vm, menu: u64, group: u64, id: u64, order: u64, title: u64) 
 
 fn menu_icon(apk: Apk, mut vm: Vm, id: u64) -> u64 fails { Error } {
     if id == 0 { return 0 }
+    // Both hosts display text menus. Keep android.R.drawable.ic_menu_* references for getIcon.
+    if id >= 0x01080033 && id <= 0x01080053 {
+        let icon = vm.alloc(DRAWABLE)?
+        vm.set(icon,"resource",id)?
+        return icon
+    }
     let value = apk.resources.resolved([],Value { kind: 1, data: id },true)?
     drawable(apk,mut vm,value)?
 }

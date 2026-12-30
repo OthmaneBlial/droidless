@@ -82,13 +82,16 @@ fn stage_cells(apk: Apk, mut vm: Vm, grid: u64, adapter: u64) -> Vec<u64> needs 
 fn bind_cells(apk: Apk, mut vm: Vm, grid: u64, adapter: u64, invalidate: bool) needs { Platform } fails { Error } {
     if vm.field(grid, "binding")? != 0 { fail problem("reentrant adapter binding") }
     vm.set(grid, "binding", 1)?
+    let spinner = vm.view(grid)?.kind == "Spinner"
     let cells: Vec<u64> = try {
-        if invalidate || adapter == 0 { [] } else { stage_cells(apk, mut vm, grid, adapter)? }
+        if spinner { bind_spinner(apk,mut vm,grid,adapter,invalidate)?; [] }
+        else if invalidate || adapter == 0 { [] } else { stage_cells(apk, mut vm, grid, adapter)? }
     } catch { e => {
         vm.set(grid, "binding", 0)?
         fail e
     } }
     vm.set(grid, "binding", 0)?
+    if spinner { return }
     let old = vm.get(grid)?.items.clone()
     for child in old {
         if vm.focus == child { change_focus(apk, mut vm, 0)? }

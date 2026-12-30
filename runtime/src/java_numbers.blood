@@ -29,6 +29,36 @@ fn java_double(x: f64) -> str {
     text
 }
 
+fn radix_parse(text: str, radix: u64, small: bool) -> i64 fails { Error } {
+    let negative = text.starts_with("-")
+    let start = if negative || text.starts_with("+") { 1u64 } else { 0u64 }
+    if radix < 2 || radix > 36 || start >= text.len() { fail thrown("NumberFormatException","empty input or invalid radix") }
+    let limit = if small { 0x7fffffffu64 } else { 0x7fffffffffffffffu64 }
+    if negative { limit += 1 }
+    let value = 0u64
+    for i in start..text.len() {
+        let c = text.byte(i).to_u64()
+        let digit = if c >= 48 && c <= 57 { c-48 } else if (c | 32) >= 97 && (c | 32) <= 122 { (c | 32)-87 } else { 36u64 }
+        if digit >= radix || value > (limit-digit)/radix { fail thrown("NumberFormatException","invalid base $radix integer") }
+        value = value*radix + digit
+    }
+    if negative && value != 0 { -(value-1).to_i64()-1 } else { value.to_i64() }
+}
+
+fn base_digits(bits: u64, shift: u64) -> str {
+    let table = "0123456789abcdef"
+    let text = ""
+    let value = bits
+    let mask = (1u64 << shift)-1
+    loop {
+        let i = value & mask
+        text = "${table[i..i+1]}$text"
+        value >>= shift
+        if value == 0 { break }
+    }
+    text
+}
+
 fn int_parse(vm: Vm, h: u64, small: bool) -> i64 fails { Error } {
     if h == 0 { fail thrown("NumberFormatException", "null") }
     let text = vm.get(h)?.text
@@ -90,6 +120,19 @@ fn number_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWor
             let y = if owner == "Ljava/lang/Long;" { vm.get(b)?.bits.to_i64() } else { vm.get(b)?.bits.to_i32().to_i64() }
             return .Some(integer(if x == y { 0 } else if x < y { -1 } else { 1 }))
         }
+        "parseInt(Ljava/lang/String;I)I" | "parseLong(Ljava/lang/String;I)J" => {
+            if a == 0 { fail thrown("NumberFormatException","null") }
+            let small = sig.ends_with("I")
+            let value = radix_parse(vm.get(a)?.text,reg(args,1)?,small)?
+            return .Some(if small { integer(value.to_i32()) } else { wide(value.to_u64()) })
+        }
+        "toBinaryString(I)Ljava/lang/String;" | "toBinaryString(J)Ljava/lang/String;" |
+        "toOctalString(I)Ljava/lang/String;" | "toOctalString(J)Ljava/lang/String;" |
+        "toHexString(I)Ljava/lang/String;" | "toHexString(J)Ljava/lang/String;" => {
+            let bits = if args.len() == 2 { pair(args,0)? } else { primitive(a)? }
+            let shift = if sig.starts_with("toHex") { 4u64 } else if sig.starts_with("toOctal") { 3u64 } else { 1u64 }
+            return .Some(single(vm.string(base_digits(bits,shift))?))
+        }
         "parseInt(Ljava/lang/String;)I" => return .Some(integer(int_parse(vm, a, true)?.to_i32()))
         "parseLong(Ljava/lang/String;)J" => return .Some(wide(int_parse(vm, a, false)?.to_u64()))
         "parseDouble(Ljava/lang/String;)D" => return .Some(float64(float_parse(vm, a)?))
@@ -120,7 +163,7 @@ fn number_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWor
             return .Some(ResultWord {})
         }
         "toString(I)Ljava/lang/String;" | "toString(J)Ljava/lang/String;" | "toString(D)Ljava/lang/String;" |
-        "toString(F)Ljava/lang/String;" | "toString(Z)Ljava/lang/String;" => {
+        "toString(F)Ljava/lang/String;" | "toString(C)Ljava/lang/String;" | "toString(Z)Ljava/lang/String;" => {
             let text = primitive_text(sig[9..10], args)?
             return .Some(single(vm.string(move text)?))
         }
@@ -210,4 +253,18 @@ fn primitive_text(ty: str, args: [u64]) -> str fails { Error } {
         "C" => utf16([reg(args, 0)?.to_u16()])?
         _ => std.text.show(int_at(args, 0)?)
     }
+}
+
+test "Java radix conversion checks signed bounds and preserves two's complement widths" {
+    assert base_digits(0,1) == "0"
+    assert base_digits(42,1) == "101010"
+    assert base_digits(255,3) == "377"
+    assert base_digits(NONE,4) == "ffffffff"
+    assert base_digits(0xffffffffffffffff,4) == "ffffffffffffffff"
+    assert radix_parse("-8000000000000000",16,false)? == 0x8000000000000000u64.to_i64()
+    assert radix_parse("+7FFFFFFF",16,true)? == 2147483647
+    assert (try radix_parse("80000000",16,true)) is .Err(_)
+    assert (try radix_parse("",2,false)) is .Err(_)
+    assert (try radix_parse("128",8,true)) is .Err(_)
+    assert (try radix_parse("1",0,true)) is .Err(_)
 }
