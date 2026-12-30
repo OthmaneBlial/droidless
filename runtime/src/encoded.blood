@@ -1,0 +1,107 @@
+namespace droidless
+
+struct Encoded { visibility: u64 = 1, kind: u64, bits: u64 = 0, items: Vec<Encoded> = [], names: Vec<u64> = [] }
+
+fn encoded(b: [u8], mut p: u64, d: Dex, depth: u64) -> Encoded fails { Error } {
+    if depth >= 64 { fail format_error("DEX encoded value depth") }
+    let tag = byte(b, p)?
+    p += 1
+    let kind = tag & 31
+    let arg = tag >> 5
+    let value = Encoded { kind }
+    if kind == 30 || kind == 31 {
+        if arg > 1 || (kind == 30 && arg != 0) { fail format_error("invalid null or boolean") }
+        value.bits = arg
+        return value
+    }
+    if kind == 28 || kind == 29 {
+        if arg != 0 { fail format_error("invalid composite DEX value") }
+        elements(b, mut p, d, depth, mut value)?
+        return value
+    }
+    let width = match kind {
+        0 => 1u64
+        2 | 3 => 2u64
+        4 | 16 | 23 | 24 | 25 | 26 | 27 => 4u64
+        6 | 17 => 8u64
+        _ => fail format_error("unsupported DEX encoded tag $kind")
+    }
+    if arg >= width { fail format_error("invalid DEX encoded width") }
+    let bits = 0u64
+    for i in 0..arg + 1 {
+        bits |= byte(b, p)? << (8 * i)
+        p += 1
+    }
+    if kind == 16 || kind == 17 {
+        bits <<= 8 * (width - arg - 1)
+    } else if kind == 0 || kind == 2 || kind == 4 || kind == 6 {
+        let shift = 8 * (7 - arg)
+        bits = ((bits << shift).to_i64() >> shift.to_i64()).to_u64()
+    } else if kind == 23 && bits >= d.strings.len() || kind == 24 && bits >= d.types.len() ||
+        (kind == 25 || kind == 27) && bits >= d.fields.len() || kind == 26 && bits >= d.methods.len() {
+        fail format_error("invalid DEX encoded reference")
+    }
+    value.bits = bits
+    value
+}
+
+fn elements(b: [u8], mut p: u64, d: Dex, depth: u64, mut value: Encoded) fails { Error } {
+    let kind = value.kind
+    if kind == 29 {
+        value.bits = uleb(b, mut p)?
+        if value.bits >= d.types.len() { fail format_error("invalid annotation type") }
+    }
+    let count = uleb(b, mut p)?
+    if count > 65536 || p + count > b.len() { fail format_error("DEX encoded array bound") }
+    for _ in 0..count {
+        if kind == 29 {
+            let key = uleb(b, mut p)?
+            if key >= d.strings.len() { fail format_error("invalid annotation key") }
+            value.names.push(key)
+        }
+        value.items.push(encoded(b, mut p, d, depth + 1)?)
+    }
+}
+
+fn annotation_set(b: [u8], at: u64, d: Dex) -> Vec<Encoded> fails { Error } {
+    let list: Vec<Encoded> = []
+    if at == 0 { return list }
+    let count = le32(b, at)?
+    if count > 65536 || at + 4 + 4 * count > b.len() { fail format_error("invalid annotation set") }
+    for i in 0..count {
+        let p = le32(b, at + 4 + i * 4)?
+        let visibility = byte(b, p)?
+        if visibility > 2 { fail format_error("invalid annotation visibility") }
+        p += 1
+        let a = Encoded { kind: 29, visibility }
+        elements(b, mut p, d, 0, mut a)?
+        list.push(move a)
+    }
+    list
+}
+
+fn read_annotations(b: [u8], at: u64, mut d: Dex, mut c: Class) fails { Error } {
+    let fields = le32(b, at + 4)?
+    let methods = le32(b, at + 8)?
+    let params = le32(b, at + 12)?
+    let n = fields + methods + params
+    if fields > d.fields.len() || methods > d.methods.len() || params > d.methods.len() || at + 16 + 8 * n > b.len() {
+        fail format_error("invalid annotation directory")
+    }
+    c.annotations = annotation_set(b, le32(b, at)?, d)?
+    for i in 0..n {
+        let p = at + 16 + i * 8
+        let id = le32(b, p)?
+        let offset = le32(b, p + 4)?
+        if i < fields {
+            if id >= d.fields.len() || d.fields[id].owner != c.name { fail format_error("invalid annotation field") }
+        } else {
+            if id >= d.methods.len() || d.methods[id].owner != c.name { fail format_error("invalid annotation method") }
+            if i < fields + methods {
+                let set = annotation_set(b, offset, d)?
+                d.methods[id].annotations = move set
+            }
+        }
+        let _ = span(b, offset, 4)?
+    }
+}

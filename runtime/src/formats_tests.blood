@@ -22,7 +22,8 @@ test "stored and compressed APK data is read without extraction" {
 test "manifest launch filter and compiled application label" {
     provide { std.sys.Host } {
         let data = std.sys.Fs.read("../fixtures/generated/counter.apk")?
-        let text = inspect(data)?
+        let app = load_apk(data)?
+        let text = inspect(app, "manifest")?
         assert text.contains("org.droidless.counter.MainActivity")
         assert text.contains("DROIDLESS Counter fixture")
         let files = archive(data)?
@@ -42,4 +43,23 @@ test "resource reference cycles are bounded" {
     let r = Resources {}
     r.entries.insert(1, Resource { name: "string/a", value: Value { kind: 1, data: 1 } })
     assert (try r.resolve(1)).is_err()
+}
+
+test "DEX integrity, modified UTF-8 and class data" {
+    let encoded_zero: [u8; 4] = [1, 0xc0, 0x80, 0]
+    assert dex_string(encoded_zero, 0)? == "\0"
+    let invalid: [u8; 4] = [1, 0xc0, 0x81, 0]
+    assert (try dex_string(invalid, 0)).is_err()
+    provide { std.sys.Host } {
+        let apk = std.sys.Fs.read("../fixtures/generated/counter.apk")?
+        let files = archive(apk)?
+        let data = files.get("classes.dex")?
+        let module = parse_dex(data)?
+        assert module.methods.len() == 456 && module.classes.len() > 0
+        data[8] ^= 1
+        assert (try parse_dex(data)).is_err()
+        data[8] ^= 1
+        data[120] ^= 1
+        assert (try parse_dex(data)).is_err()
+    }
 }

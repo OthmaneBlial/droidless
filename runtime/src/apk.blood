@@ -1,0 +1,40 @@
+namespace droidless
+
+fn load_apk(data: [u8]) -> Apk fails { Error } {
+    let files = archive(data)?
+    let .Some(doc) = files.get_view("AndroidManifest.xml") else { fail format_error("APK missing AndroidManifest.xml") }
+    let m = manifest(doc.view_of())?
+    let res = Resources {}
+    if files.get_view("resources.arsc") is .Some(bytes) {
+        res = resources(bytes.view_of())?
+        if m.label_id != 0 { m.label = res.string(m.label_id) ?? "" }
+    }
+    let names: Vec<(u64, str)> = []
+    for name in files.keys_view() {
+        if name == "classes.dex" { names.push((1, name.clone())) }
+        else if name.starts_with("classes") && name.ends_with(".dex") && name.len() > 11 {
+            let number = std.num.parse_u64(name[7..name.len() - 4]) ?? 0
+            if number >= 2 { names.push((number, name.clone())) }
+        }
+    }
+    if names.is_empty() || names.len() > 128 { fail format_error("expected 1..128 DEX modules") }
+    names.sort_by { a, b => a.0.cmp(b.0) }
+    let app = Apk { manifest: m, resources: res, files }
+    for item in names {
+        let .Some(module_bytes) = app.files.remove(item.1) else { fail format_error("missing DEX module") }
+        let d = try { parse_dex(module_bytes)? } catch {
+            Error { message, .. } => fail problem("${item.1}: $message")
+        }
+        for i in 0..d.classes.len() {
+            let name = d.classes[i].name
+            if name == "Landroid/os/Build$$VERSION;" || app.classes.contains(name) { fail format_error("reserved or duplicate class $name") }
+            app.classes.insert(name.clone(), Location { module: app.dex.len(), index: i })
+        }
+        app.dex.push(move d)
+    }
+    app
+}
+
+fn Apk.class_at(a: Apk, loc: Location) -> view Class { a.dex[loc.module].classes[loc.index] }
+fn Apk.method_at(a: Apk, loc: Location) -> view Method { a.dex[loc.module].methods[loc.index] }
+fn Apk.field_at(a: Apk, loc: Location) -> view Field { a.dex[loc.module].fields[loc.index] }

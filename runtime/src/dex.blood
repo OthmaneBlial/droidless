@@ -1,0 +1,322 @@
+namespace droidless
+
+struct Field {
+    owner: str
+    name: str
+    ty: str
+    key: str
+    access: u64 = 0
+}
+
+struct Catch { start: u64, limit: u64, ty: str, pc: u64 }
+
+struct Code {
+    regs: u64 = 0
+    ins: u64 = 0
+    outs: u64 = 0
+    insns: Vec<u16> = []
+    handlers: Vec<Catch> = []
+}
+
+struct Method {
+    owner: str
+    name: str
+    sig: str
+    access: u64 = 0
+    words: u64
+    code: Code = Code {}
+    annotations: Vec<Encoded> = []
+}
+
+struct Class {
+    name: str
+    parent: str
+    interfaces: Vec<str>
+    access: u64
+    methods: Map<str, u64> = Map.new<str, u64>()
+    fields: Map<str, u64> = Map.new<str, u64>()
+    statics: Vec<u64> = []
+    values: Vec<Encoded> = []
+    annotations: Vec<Encoded> = []
+}
+
+struct Dex {
+    version: str
+    strings: Vec<str> = []
+    types: Vec<str> = []
+    methods: Vec<Method> = []
+    fields: Vec<Field> = []
+    classes: Vec<Class> = []
+    code_units: u64 = 0
+}
+
+@derive(Copy)
+struct Location { module: u64, index: u64 }
+
+struct Apk {
+    manifest: Manifest
+    resources: Resources
+    dex: Vec<Dex> = []
+    classes: Map<str, Location> = Map.new<str, Location>()
+    files: Map<str, Vec<u8>>
+}
+
+fn leb(b: [u8], mut p: u64, signed: bool) -> u64 fails { Error } {
+    let v = 0u64
+    for i in 0..5 {
+        let c = byte(b, p)?
+        p += 1
+        v |= (c & 127) << (7 * i)
+        if c < 128 {
+            if i == 4 && c > 15 && !(signed && c >= 120) { fail format_error("LEB128 overflow") }
+            if signed && c & 64 != 0 { v |= std.u64.MAX << (7 * (i + 1)) }
+            return v & NONE
+        }
+    }
+    fail format_error("unterminated LEB128")
+}
+
+fn uleb(b: [u8], mut p: u64) -> u64 fails { Error } { leb(b, mut p, false)? }
+
+fn dex_string(b: [u8], offset: u64) -> str fails { Error } {
+    let p = offset
+    let size = uleb(b, mut p)?
+    if size > MIB || p + size >= b.len() { fail format_error("invalid DEX string length") }
+    let start = p
+    while p < start + size && b[p] > 0 && b[p] < 128 { p += 1 }
+    if p == start + size && b[p] == 0 { return utf8(b[start..p])? }
+    let chars = Vec.with_capacity<u16>(size)
+    p = start
+    for _ in 0..size {
+        let lead = byte(b, p)?
+        p += 1
+        if lead == 0 || (lead >= 128 && lead < 192) || lead >= 240 { fail format_error("invalid DEX MUTF-8") }
+        let v = lead
+        if lead >= 192 {
+            let count = if lead < 224 { 1u64 } else { 2u64 }
+            v &= if count == 1 { 31 } else { 15 }
+            for _ in 0..count {
+                let c = byte(b, p)?
+                if c & 192 != 128 { fail format_error("invalid DEX MUTF-8 continuation") }
+                v = (v << 6) | (c & 63)
+                p += 1
+            }
+            if (count == 1 && v != 0 && v < 128) || (count == 2 && v < 2048) { fail format_error("overlong DEX MUTF-8") }
+        }
+        chars.push(v.to_u16())
+    }
+    if byte(b, p)? != 0 { fail format_error("unterminated DEX string") }
+    utf16(chars)?
+}
+
+fn table(b: [u8], header: u64, stride: u64) -> (u64, u64) fails { Error } {
+    let n = le32(b, header)?
+    let at = le32(b, header + 4)?
+    if (n != 0 && at < 112) || n > (if header == 56 { 1000000u64 } else { 65536u64 }) ||
+        at + n * stride > b.len() { fail format_error("invalid DEX table at header $header") }
+    (n, at)
+}
+
+fn type_list(b: [u8], at: u64, types: [str]) -> Vec<str> fails { Error } {
+    let list: Vec<str> = []
+    if at == 0 { return list }
+    let n = le32(b, at)?
+    if n > 65536 || at + 4 + n * 2 > b.len() { fail format_error("invalid type list") }
+    let bytes = 0u64
+    for i in 0..n {
+        let t = at_string(types, le16(b, at + 4 + i * 2)?)?
+        bytes += t.len()
+        if bytes > 65536 { fail format_error("oversized type list") }
+        list.push(t.to_owned())
+    }
+    list
+}
+
+fn read_code(b: [u8], at: u64, types: [str], mut total: u64) -> Code fails { Error } {
+    let code = Code { regs: le16(b, at)?, ins: le16(b, at + 2)?, outs: le16(b, at + 4)? }
+    let tries = le16(b, at + 6)?
+    let n = le32(b, at + 12)?
+    total += n
+    if at % 4 != 0 || code.ins > code.regs || n == 0 || total > b.len() / 2 || at + 16 + 2 * n > b.len() {
+        fail format_error("invalid DEX code item at $at")
+    }
+    code.insns = Vec.with_capacity<u16>(n)
+    for i in 0..n { code.insns.push(std.bytes.load_u16_le(b, at + 16 + 2 * i)) }
+    if tries == 0 { return code }
+    let start = at + 16 + n * 2 + n % 2 * 2
+    let base = start + tries * 8
+    let p = base
+    let count = uleb(b, mut p)?
+    if count > 65536 { fail format_error("too many DEX handlers") }
+    let handlers = Map.new<u64, Vec<(u64, u64)>>()
+    for _ in 0..count {
+        let offset = p - base
+        let size = leb(b, mut p, true)?.to_i32().to_i64()
+        let typed_count = (if size < 0 { -size } else { size }).to_u64()
+        if typed_count > types.len() { fail format_error("invalid DEX handler count") }
+        let entries: Vec<(u64, u64)> = []
+        for i in 0..typed_count + (if size <= 0 { 1 } else { 0 }) {
+            let ty = if i == typed_count { NONE } else { uleb(b, mut p)? }
+            let pc = uleb(b, mut p)?
+            if pc >= n || (i != typed_count && ty >= types.len()) { fail format_error("invalid DEX catch target") }
+            entries.push((ty, pc))
+        }
+        handlers.insert(offset, move entries)
+    }
+    for i in 0..tries {
+        let pos = start + i * 8
+        let first = le32(b, pos)?
+        let limit = first + le16(b, pos + 4)?
+        if first >= limit || limit > n { fail format_error("invalid try range") }
+        let .Some(list) = handlers.get_view(le16(b, pos + 6)?) else { fail format_error("invalid handler offset") }
+        for item in list.view_of() {
+            if code.handlers.len() > 65536 { fail format_error("expanded DEX handlers too large") }
+            let ty = if item.0 == NONE { "" } else { types[item.0].clone() }
+            code.handlers.push(Catch { start: first, limit, ty, pc: item.1 })
+        }
+    }
+    code
+}
+
+fn read_class(b: [u8], at: u64, mut d: Dex) -> Class fails { Error } {
+    let owner = at_string(d.types, le32(b, at)?)?.to_owned()
+    let super_idx = le32(b, at + 8)?
+    let parent = if super_idx == NONE { "" } else { at_string(d.types, super_idx)?.to_owned() }
+    let source = le32(b, at + 16)?
+    if source != NONE && source >= d.strings.len() { fail format_error("invalid DEX source index") }
+    let cls = Class { name: owner.clone(), parent, interfaces: type_list(b, le32(b, at + 12)?, d.types)?,
+        access: le32(b, at + 4)? }
+    let annotations = le32(b, at + 20)?
+    if annotations != 0 { read_annotations(b, annotations, mut d, mut cls)? }
+    let p = le32(b, at + 24)?
+    if p != 0 {
+        let statics = uleb(b, mut p)?
+        let instances = uleb(b, mut p)?
+        let direct = uleb(b, mut p)?
+        let virtuals = uleb(b, mut p)?
+        if statics + instances > d.fields.len() || direct + virtuals > d.methods.len() {
+            fail format_error("invalid member count in $owner")
+        }
+        for group in 0..2 {
+            let idx = 0u64
+            for _ in 0..(if group == 0 { statics } else { instances }) {
+                idx += uleb(b, mut p)?
+                if idx >= d.fields.len() || d.fields[idx].owner != owner || cls.fields.contains(d.fields[idx].key) {
+                    fail format_error("invalid field definition in $owner")
+                }
+                let access = uleb(b, mut p)?
+                if (access & 8 != 0) != (group == 0) { fail format_error("wrong field access in $owner") }
+                d.fields[idx].access = access
+                cls.fields.insert(d.fields[idx].key.clone(), idx)
+                if group == 0 { cls.statics.push(idx) }
+            }
+        }
+        for n in [direct, virtuals] {
+            let idx = 0u64
+            for _ in 0..n {
+                idx += uleb(b, mut p)?
+                if idx >= d.methods.len() || d.methods[idx].owner != owner || cls.methods.contains(d.methods[idx].sig) {
+                    fail format_error("invalid method definition in $owner")
+                }
+                let access = uleb(b, mut p)?
+                d.methods[idx].access = access
+                let off = uleb(b, mut p)?
+                if off != 0 {
+                    let code = read_code(b, off, d.types.view_of(), mut d.code_units)?
+                    let receiver = if access & 8 == 0 { 1u64 } else { 0u64 }
+                    if code.ins != d.methods[idx].words + receiver { fail format_error("invalid method inputs in $owner") }
+                    d.methods[idx].code = move code
+                }
+                cls.methods.insert(d.methods[idx].sig.clone(), idx)
+            }
+        }
+    }
+    p = le32(b, at + 28)?
+    if p != 0 {
+        let n = uleb(b, mut p)?
+        if n > cls.statics.len() { fail format_error("too many static values in $owner") }
+        for _ in 0..n { cls.values.push(encoded(b, mut p, d, 0)?) }
+    }
+    cls
+}
+
+fn is_wide(s: str) -> bool { s == "D" || s == "J" }
+
+fn parse_dex(b: [u8]) -> Dex fails { Error } {
+    if b.len() < 112 || le32(b, 0)? != 0x0a786564 || b[7] != 0 { fail format_error("invalid DEX magic") }
+    let version = utf8(b[4..7])?
+    if version != "035" && version != "037" && version != "038" && version != "039" && version != "040" {
+        fail format_error("unsupported DEX version $version")
+    }
+    if le32(b, 32)? != b.len() || le32(b, 36)? != 112 || le32(b, 40)? != 0x12345678 {
+        fail format_error("invalid DEX size, header or endianness")
+    }
+    let digest = std.crypto.sha1(b[32..b.len()])
+    for i in 0..20 { if b[i + 12] != digest[i] { fail format_error("DEX SHA-1 mismatch") } }
+    if le32(b, 8)? != std.compress.deflate.adler32(b[12..b.len()]).to_u64() { fail format_error("DEX Adler-32 mismatch") }
+    let map_offset = le32(b, 52)?
+    if map_offset < 112 { fail format_error("missing DEX map") }
+    let _ = span(b, map_offset + 4, le32(b, map_offset)? * 12)?
+    let _ = span(b, le32(b, 108)?, le32(b, 104)?)?
+    let d = Dex { version }
+    let (sn, so) = table(b, 56, 4)?
+    let bytes = 0u64
+    for i in 0..sn {
+        let s = dex_string(b, le32(b, so + i * 4)?)?
+        bytes += s.len()
+        if bytes > 64 * MIB { fail format_error("expanded DEX string limit") }
+        d.strings.push(move s)
+    }
+    let (tn, to) = table(b, 64, 4)?
+    for i in 0..tn {
+        let s = at_string(d.strings, le32(b, to + i * 4)?)?
+        if s.is_empty() || s.len() > 4096 { fail format_error("invalid DEX descriptor") }
+        d.types.push(s.to_owned())
+    }
+    let (pn, po) = table(b, 72, 12)?
+    let protos: Vec<(str, u64)> = []
+    for i in 0..pn {
+        let p = po + i * 12
+        if le32(b, p)? >= sn { fail format_error("invalid DEX shorty") }
+        let ret = at_string(d.types, le32(b, p + 4)?)?
+        let args = type_list(b, le32(b, p + 8)?, d.types)?
+        let sig = "("
+        let words = 0u64
+        for ty in args {
+            sig.push(ty)
+            words += if is_wide(ty) { 2 } else { 1 }
+        }
+        sig.push(")")
+        sig.push(ret)
+        bytes += sig.len()
+        if words > 255 || bytes > 96 * MIB { fail format_error("oversized DEX prototype") }
+        protos.push((sig, words))
+    }
+    let (fnn, fo) = table(b, 80, 8)?
+    for i in 0..fnn {
+        let p = fo + 8 * i
+        let owner = at_string(d.types, le16(b, p)?)?
+        let ty = at_string(d.types, le16(b, p + 2)?)?
+        let name = at_string(d.strings, le32(b, p + 4)?)?
+        if name.len() > 4096 { fail format_error("oversized field name") }
+        d.fields.push(Field { owner: owner.to_owned(), name: name.to_owned(), ty: ty.to_owned(), key: "$name:$ty" })
+    }
+    let (mn, mo) = table(b, 88, 8)?
+    for i in 0..mn {
+        let p = mo + 8 * i
+        let owner = at_string(d.types, le16(b, p)?)?
+        let proto = le16(b, p + 2)?
+        let name = at_string(d.strings, le32(b, p + 4)?)?
+        if proto >= pn || name.len() > 4096 { fail format_error("invalid method prototype or name") }
+        let signature = "$name${protos[proto].0}"
+        bytes += signature.len()
+        if bytes > 128 * MIB { fail format_error("expanded DEX signature limit") }
+        d.methods.push(Method { owner: owner.to_owned(), name: name.to_owned(), sig: signature, words: protos[proto].1 })
+    }
+    let (cn, co) = table(b, 96, 32)?
+    for i in 0..cn {
+        let cls = read_class(b, co + 32 * i, mut d)?
+        d.classes.push(move cls)
+    }
+    d
+}
