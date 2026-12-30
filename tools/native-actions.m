@@ -24,12 +24,28 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
             }
         }
         NSCAssert(found, @"Missing control %@", action);
-        NSPoint point = [found convertPoint:NSMakePoint(NSMidX(found.bounds), NSMidY(found.bounds)) toView:nil];
-        for (int k = 0; k < 2; k++) {
-            [NSApp postEvent:[NSEvent mouseEventWithType:k ? NSEventTypeLeftMouseUp : NSEventTypeLeftMouseDown
-                location:point modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
-                windowNumber:window.windowNumber context:nil eventNumber:i clickCount:1 pressure:k ? 0 : 1] atStart:NO];
+        if (getenv("DROIDLESS_CONTROL_ACTIONS")) {
+            if (input) {
+                NSCAssert([window makeFirstResponder:found], @"Cannot edit %@", action);
+            } else if ([found isKindOfClass:NSButton.class]) {
+                NSButton *button = (id)found;
+                NSCAssert(button.enabled && [button sendAction:button.action to:button.target], @"Disabled %@", action);
+            } else {
+                NSGestureRecognizer *tap = found.gestureRecognizers.firstObject;
+                NSCAssert(tap && tap.enabled && [NSApp sendAction:tap.action to:tap.target from:tap], @"Missing target %@", action);
+            }
+        } else {
+            NSPoint point = [found convertPoint:NSMakePoint(NSMidX(found.bounds), NSMidY(found.bounds)) toView:nil];
+            for (int k = 0; k < 2; k++) {
+                [NSApp postEvent:[NSEvent mouseEventWithType:k ? NSEventTypeLeftMouseUp : NSEventTypeLeftMouseDown
+                    location:point modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
+                    windowNumber:window.windowNumber context:nil eventNumber:i clickCount:1 pressure:k ? 0 : 1] atStart:NO];
+            }
         }
+    } else if (action[@"type"] && getenv("DROIDLESS_CONTROL_ACTIONS")) {
+        NSTextView *editor = (id)window.firstResponder;
+        NSCAssert([editor isKindOfClass:NSTextView.class], @"Expected field editor");
+        [editor insertText:action[@"type"] replacementRange:NSMakeRange(editor.string.length, 0)];
     } else if (action[@"type"] || action[@"back"]) {
         NSString *text = action[@"type"] ?: @"\x1b";
         for (NSUInteger j = 0; j < text.length; ++j) {

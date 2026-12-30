@@ -13,6 +13,9 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--binary", type=Path, default=root / "target/release/droidless")
 parser.add_argument("--fixtures-only", action="store_true")
 args = parser.parse_args()
+if b'"CGSSessionScreenIsLocked"=Yes' in subprocess.check_output(["ioreg", "-n", "Root", "-d1"]):
+    os.environ["DROIDLESS_CONTROL_ACTIONS"] = "1"
+print("AppKit driver", "control actions" if os.getenv("DROIDLESS_CONTROL_ACTIONS") else "window events", flush=True)
 catalog = json.loads((root / "compatibility/catalog.json").read_text())["apps"]
 
 
@@ -32,7 +35,7 @@ def replay(path, actions, *, trace=None, size="390x720", data=None):
     proc = subprocess.run(cmd, capture_output=True, timeout=60, env=dict(
         os.environ, DROIDLESS_BACKGROUND="1", DYLD_INSERT_LIBRARIES=str(driver), DROIDLESS_ACTIONS=json.dumps(actions)))
     if proc.returncode or proc.stdout.count(b"PASS ") != sum("expect" in action for action in actions):
-        raise SystemExit(f"{path.name} failed: {proc.stdout!r} {proc.stderr[-1800:]!r}")
+        raise SystemExit(f"{path.name} failed: {proc.stdout!r} {proc.stderr[:400]!r} {proc.stderr[-400:]!r}")
     if trace and hashlib.sha256(proc.stderr).hexdigest() != trace:
         raise SystemExit(f"{path.name} DEX trace mismatch: {proc.stderr[:128]!r}")
     print(f"PASS AppKit {path.name}", [a["expect"] for a in actions if "expect" in a], flush=True)
