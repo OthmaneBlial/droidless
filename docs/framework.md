@@ -24,6 +24,10 @@ Look for `Result 7:-1:at finish:image/png`. Replace the second click with `--bac
 
 [ListActivity](../runtime/src/list_activity.blood) uses the system list and empty IDs. A [CursorAdapter](../runtime/src/cursor_adapter.blood) maps the SQLite result to views and returns the original 64-bit row ID. A requery uses the saved bindings and notifies the adapter. Single and multiple choice lists expose checked state through the same tree as checkboxes. Form errors appear on the corresponding field in both hosts.
 
+[Expandable lists](../runtime/src/expandable.blood) call the APK's group and child view factories. The [group fixture](../examples/grids/Groups.java) checks expansion, selection with a 64-bit child ID and collapse. [GridLayout](../runtime/src/grid_layout.blood) places single-cell children and rejects spans.
+
+The [decimal bridge](../runtime/src/decimal_math.blood) uses Blood's decimal package with a 96-bit coefficient and scale from 0 to 28. The tested BigDecimal path multiplies, divides with DECIMAL64 rounding and removes trailing zeros. [NumberFormat](../runtime/src/number_format.blood) covers a subset of English decimal and currency formatting up to 18 fractional digits.
+
 ## Actions and callbacks
 
 [Events](../runtime/src/events.blood) validate targets, call the guest, process due work and activity changes, update layout and collect unreachable objects. Hosts draw the new snapshot. Headless output uses Android visibility codes 0, 4 and 8 for visible, invisible and gone. Inactive or covered controls cannot be addressed as active handles.

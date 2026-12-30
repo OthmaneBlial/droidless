@@ -17,7 +17,9 @@ fn empty_state(apk: Apk, mut vm: Vm, list: u64) needs { Platform } fails { Error
 fn mount_list(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Error } {
     let content = vm.field(h,"content")?
     let list = vm.find(content,ANDROID_LIST)?
-    if list == 0 || !apk.is_a(vm.get(list)?.ty,LIST_VIEW) {
+    let groups = apk.is_a(vm.get(h)?.ty,EXPAND_ACTIVITY)
+    let required = if groups { EXPAND_VIEW } else { LIST_VIEW }
+    if list == 0 || !apk.is_a(vm.get(list)?.ty,required) {
         fail thrown("RuntimeException","ListActivity layout requires a ListView with android.R.id.list")
     }
     let prev = vm.field(h,"list")?
@@ -25,9 +27,13 @@ fn mount_list(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Error } {
     vm.set(h,"list",list)?
     let empty = vm.find(content,ANDROID_EMPTY)?
     vm.set(list,"emptyView",empty)?
-    let listener = vm.child(h,"listClick",LIST_CALLBACK)?
-    vm.set(listener,"activity",h)?
-    vm.set(list,"itemClick",listener)?
+    if groups {
+        for name in ["onGroupCollapse","onGroupExpand","childClick"] { vm.set(list,name,h)? }
+    } else {
+        let listener = vm.child(h,"listClick",LIST_CALLBACK)?
+        vm.set(listener,"activity",h)?
+        vm.set(list,"itemClick",listener)?
+    }
     let adapter = vm.field(h,"listAdapter")?
     if adapter != 0 { install_adapter(apk,mut vm,list,adapter)? }
     else { empty_state(apk,mut vm,list)? }
@@ -35,7 +41,7 @@ fn mount_list(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Error } {
 
 fn ensure_list(apk: Apk, mut vm: Vm, h: u64) -> u64 needs { Platform } fails { Error } {
     if vm.field(h,"list")? == 0 {
-        let view = vm.alloc(LIST_VIEW)?
+        let view = vm.alloc(if apk.is_a(vm.get(h)?.ty,EXPAND_ACTIVITY) { EXPAND_VIEW } else { LIST_VIEW })?
         let i = add_view(apk,mut vm,view,h)?
         vm.views[i].id = ANDROID_LIST
         vm.views[i].width = -1.0
@@ -51,8 +57,13 @@ fn list_activity(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
     let h = reg(args,0)?
     match sig {
         "onContentChanged()V" => mount_list(apk,mut vm,h)?
+        "onGroupExpand(I)V" | "onGroupCollapse(I)V" => {}
+        "onChildClick(Landroid/widget/ExpandableListView;Landroid/view/View;IIJ)Z" => return .Some(truth(false))
+        "getExpandableListView()Landroid/widget/ExpandableListView;" |
         "getListView()Landroid/widget/ListView;" => return .Some(single(ensure_list(apk,mut vm,h)?))
+        "getExpandableListAdapter()Landroid/widget/ExpandableListAdapter;" |
         "getListAdapter()Landroid/widget/ListAdapter;" => return .Some(single(vm.field(h,"listAdapter")?))
+        "setListAdapter(Landroid/widget/ExpandableListAdapter;)V" |
         "setListAdapter(Landroid/widget/ListAdapter;)V" => {
             let list = ensure_list(apk,mut vm,h)?
             let adapter = reg(args,1)?

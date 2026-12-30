@@ -19,13 +19,14 @@ These results are for the Blood runtime. Each pass requires the interaction and 
 | [Tallyphant 0.4](https://gitlab.com/CiaranG/tallyphant) | Use + twice and − once → 1, 2, 3, 2 | Pass | Pass | Pass | Editing tally settings untested |
 | [DieDroid 1.3.0](https://github.com/logomancer/diedroid) | Open Dice Roller → choose d4 → Roll → 1 to 4 → Back | Pass | Pass | Pass | Dice Pool layout blocked |
 | [Timesheet 1.5](https://github.com/ambrice/timesheet) | Add a billable task → start Design → stop it | Pass | Pass | Pass | Widget updates stay in the guest session |
-| [MoneyBalance 1.0](https://github.com/inguin/moneybalance) | Trigger title validation → enter Lunch → add Anna and Sam → remove Anna | Pass | Pass | Pass | Saving needs ExpandableListActivity |
+| [MoneyBalance 1.0](https://github.com/inguin/moneybalance) | Validate the title → replace Anna with Alex → save Lunch → return to Sam, Alex | Pass | Pass | Pass | Adding expenses needs AutoCompleteTextView |
+| [Rule of Three 1.0.1](https://github.com/jufickel/rdt) | 2 kg for 6 USD → request 5 kg → 15.00 USD → Reset all | Pass | Pass | Pass | Bounded decimal precision |
 
 The [Counter sample](../examples/counter/) and [other fixtures](../fixtures/generated/) are maintained here and counted separately. A pass refers to the path in that row. This is a compatibility experiment. Only use trusted APKs and isolated test data.
 
 ## Other public APKs
 
-Across 43 third-party binaries, 16 have a verified multi-action path. [SmallestAPK](https://github.com/krossovochkin/SmallestAPK/tree/c6e1063d8b6c3b3ad852db534a8ccd63b877e92e) displays **OK** headless, in AppKit and Chrome. It has no interactive path. The 26 cases below check the first failure on all three targets. A rejection during native startup happens before AppKit draws a window.
+Across 43 third-party binaries, 17 have a verified multi-action path. [SmallestAPK](https://github.com/krossovochkin/SmallestAPK/tree/c6e1063d8b6c3b3ad852db534a8ccd63b877e92e) displays **OK** headless, in AppKit and Chrome. It has no interactive path. The 25 cases below check the first failure on all three targets. A rejection during native startup happens before AppKit draws a window.
 
 The file stem in the second column is accepted by both commands. The [catalog](catalog.json) records the source, artifact URL, digest, full signature and first guest program counter when execution reached a DEX call.
 
@@ -56,9 +57,8 @@ python3 tools/check-contract.py --binary target/blood/droidless --corpus Scribbl
 | Pomodoro 1.2 | `Pomodoro` | Start working | Blocked | Blocked | Blocked | `PendingIntent.getBroadcast` |
 | Quizz'n World Capitals 1.0 | `WorldCapitals` | Open | Blocked | Blocked | Blocked | `AlertDialog$Builder.<init>` |
 | RPN 2.0.4 | `Rpn` | Open | Blocked | Blocked | Blocked | `AlertDialog$Builder.<init>` |
-| Rule of Three 1.0.1 | `RuleOfThree` | Open | Blocked | Blocked | Blocked | `DecimalFormat.getInstance` |
 | Scribbler 0.1.8 | `Scribbler` | Start | Blocked | Blocked | Blocked | `Binder.<init>` |
-| Shopping List Calculator 2.5 | `Shopping` | Open | Blocked | Blocked | Blocked | `DecimalFormatSymbols.getInstance` |
+| Shopping List Calculator 2.5 | `Shopping` | Open | Blocked | Blocked | Blocked | `JSONArray.<init>` |
 | Shopt 1.0 | `Shopt` | Open | Blocked | Blocked | Blocked | `AutoCompleteTextView` |
 | Simple Deadlines 2.3.2 | `Deadlines` | Open | Blocked | Blocked | Blocked | `ActionBar.setNavigationMode` |
 | Trolly 1.4 | `Trolly` | Open | Blocked | Blocked | Blocked | `AutoCompleteTextView` |

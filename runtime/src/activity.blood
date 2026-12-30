@@ -186,6 +186,12 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     if owner == DB { return database_api(mut vm, sig, args)? }
     if owner == DB_STMT { return statement_api(mut vm, sig, args)? }
     if owner == CONTENT_VALUES { return values_api(mut vm, sig, args)? }
+    if owner == "Landroid/widget/BaseExpandableListAdapter;" {
+        if sig == "onGroupExpanded(I)V" || sig == "onGroupCollapsed(I)V" { return .Some(ResultWord {}) }
+        if sig == "isEmpty()Z" { return .Some(truth(call(apk,mut vm,"","getGroupCount()I",args)?.bits == 0)) }
+        return observer_api(apk,mut vm,ADAPTER,sig,args)?
+    }
+    if owner == EXPAND_VIEW && expandable_api(apk,mut vm,sig,args)? is .Some(v) { return .Some(v) }
     if owner == CURSOR_ADAPTER || owner == RESOURCE_CURSOR_ADAPTER || owner == SIMPLE_CURSOR_ADAPTER {
         return cursor_adapter(apk,mut vm,owner,sig,args)?
     }
@@ -237,8 +243,8 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     if owner == SERVICE || owner == INTENT_SERVICE {
         if service_api(apk,mut vm,owner,sig,args)? is .Some(v) { return .Some(v) }
     }
-    if owner == LIST_ACTIVITY && list_activity(apk,mut vm,sig,args)? is .Some(v) { return .Some(v) }
-    if owner == "Landroid/app/Activity;" || owner == LIST_ACTIVITY {
+    if (owner == LIST_ACTIVITY || owner == EXPAND_ACTIVITY) && list_activity(apk,mut vm,sig,args)? is .Some(v) { return .Some(v) }
+    if owner == "Landroid/app/Activity;" || owner == LIST_ACTIVITY || owner == EXPAND_ACTIVITY {
         if activity_call(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }
     }
     if owner == WINDOW_PARAMS && sig == "getTitle()Ljava/lang/CharSequence;" {

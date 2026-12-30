@@ -223,6 +223,12 @@ fn math_api(sig: str, args: [u64]) -> ResultWord fails { Error } {
     }
     let x = if args.len() >= 2 { std.f64.from_bits(pair(args, 0)?) } else { 0.0f64 }
     let y = if args.len() >= 4 { std.f64.from_bits(pair(args, 2)?) } else { 0.0f64 }
+    if sig == "round(D)J" {
+        if x.is_nan() { return wide(0) }
+        let floor = x.floor()
+        let n = if x-floor >= 0.5 { floor+1.0 } else { floor }
+        return wide(n.to_i64().to_u64())
+    }
     float64(match sig {
         "sqrt(D)D" => x.sqrt()
         "cbrt(D)D" => x.cbrt()

@@ -85,7 +85,9 @@ fn bind_cells(apk: Apk, mut vm: Vm, grid: u64, adapter: u64, invalidate: bool) n
     let spinner = vm.view(grid)?.kind == "Spinner"
     let cells: Vec<u64> = try {
         if spinner { bind_spinner(apk,mut vm,grid,adapter,invalidate)?; [] }
-        else if invalidate || adapter == 0 { [] } else { stage_cells(apk, mut vm, grid, adapter)? }
+        else if invalidate || adapter == 0 { [] }
+        else if vm.view(grid)?.kind == "ExpandableListView" { expandable_cells(apk,mut vm,grid,adapter)? }
+        else { stage_cells(apk, mut vm, grid, adapter)? }
     } catch { e => {
         vm.set(grid, "binding", 0)?
         fail e
@@ -109,7 +111,8 @@ fn bind_cells(apk: Apk, mut vm: Vm, grid: u64, adapter: u64, invalidate: bool) n
 
 fn install_adapter(apk: Apk, mut vm: Vm, grid: u64, adapter: u64) needs { Platform } fails { Error } {
     let prev = vm.field(grid, "adapter")?
-    if adapter != 0 && !apk.is_a(vm.get(adapter)?.ty, "Landroid/widget/Adapter;") { fail problem("invalid list adapter") }
+    let required = if vm.view(grid)?.kind == "ExpandableListView" { EXPAND_ADAPTER } else { "Landroid/widget/Adapter;" }
+    if adapter != 0 && !apk.is_a(vm.get(adapter)?.ty, required) { fail problem("invalid list adapter") }
     let observer = vm.child(grid, "dataObserver", GRID_OBSERVER)?
     vm.set(observer, "grid", grid)?
     bind_cells(apk, mut vm, grid, adapter, false)?
@@ -124,7 +127,9 @@ fn click_cell(apk: Apk, mut vm: Vm, grid: u64, cell: u64) -> bool needs { Platfo
     let adapter = vm.field(grid, "adapter")?
     let listener = vm.field(grid, "itemClick")?
     let mode = vm.field(grid,"choiceMode")?
-    if (listener == 0 && mode == 0) || adapter == 0 || vm.field(cell, "parent")? != grid { return false }
+    if adapter == 0 || vm.field(cell, "parent")? != grid { return false }
+    if vm.view(grid)?.kind == "ExpandableListView" { return expandable_click(apk,mut vm,grid,adapter,cell)? }
+    if listener == 0 && mode == 0 { return false }
     let n = vm.field(cell, "position")?
     if call(apk, mut vm, "", "isEnabled(I)Z", [adapter, n])?.bits == 0 { return false }
     if mode != 0 {

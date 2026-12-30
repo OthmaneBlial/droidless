@@ -51,7 +51,7 @@ fn new_view(kind: str) -> View {
         "Switch" | "ToggleButton" => "switch"
         _ => ""
     }
-    if kind == "TableLayout" || kind == "ListView" { v.orientation = 1 }
+    if kind == "TableLayout" || kind == "ListView" || kind == "ExpandableListView" { v.orientation = 1 }
     v
 }
 

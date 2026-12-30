@@ -10,5 +10,10 @@ Package {
             frameworks: ["AppKit", "QuartzCore", "UniformTypeIdentifiers"]
         }
     } }
-    deps: [Dep { name: "xml", source: .Blood }, Dep { name: "regex", source: .Blood }, Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] }]
+    deps: [
+        Dep { name: "xml", source: .Blood }
+        Dep { name: "regex", source: .Blood }
+        Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] }
+        Dep { name: "decimal", source: .Blood }
+    ]
 }

@@ -1,0 +1,93 @@
+namespace droidless
+
+fn guest_decimal(text: str) -> decimal.Decimal fails { Error } {
+    if text.len() > 1024 { fail problem("decimal input limit") }
+    try { decimal.Decimal.parse_exact(text)? } catch {
+        std.Malformed { .. } => fail thrown("NumberFormatException","invalid decimal")
+        _ => fail problem("decimal outside 96-bit precision or scale 0..28")
+    }
+}
+
+// DECIMAL64 rounds the quotient to 16 significant digits. Find the first
+// significant position from the exact digits, including powers of ten.
+fn decimal_ratio(x: decimal.Decimal, y: decimal.Decimal) -> decimal.Decimal fails { Error } {
+    if y.is_zero() { fail thrown("ArithmeticException","division by zero") }
+    if x.is_zero() { return x }
+    let xs = x.abs().to_str().replace(".","")
+    let ys = y.abs().to_str().replace(".","")
+    let i = 0u64
+    let j = 0u64
+    while i < xs.len() && xs.byte(i) == 48 { i += 1 }
+    while j < ys.len() && ys.byte(j) == 48 { j += 1 }
+    let power = (xs.len()-i).to_i32() - x.scale().to_i32() - (ys.len()-j).to_i32() + y.scale().to_i32()
+    while i < xs.len() || j < ys.len() {
+        let a = if i < xs.len() { xs.byte(i) } else { 48u8 }
+        let b = if j < ys.len() { ys.byte(j) } else { 48u8 }
+        if a != b {
+            if a < b { power -= 1 }
+            break
+        }
+        i += 1
+        j += 1
+    }
+    let scale = 15-power
+    if scale < 0 || scale > 28 { fail problem("DECIMAL64 quotient scale outside 0..28") }
+    let result = x.div_rounded(y,scale.to_u8(),.HalfEven) ?? fail problem("DECIMAL64 overflow")
+    result.normalize()
+}
+
+fn decimal_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let a = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    if sig == "<init>(Ljava/lang/String;)V" {
+        if b == 0 { fail null_error() }
+        let value = guest_decimal(vm.text(b)?)?
+        vm.set_text(a,value.to_str())?
+        return .Some(ResultWord {})
+    }
+    let value = if sig == "valueOf(D)Ljava/math/BigDecimal;" { guest_decimal(java_double(std.f64.from_bits(pair(args,0)?)))? }
+        else { guest_decimal(vm.text(a)?)? }
+    let result = match sig {
+        "valueOf(D)Ljava/math/BigDecimal;" => value
+        "doubleValue()D" => return .Some(float64(value.to_f64()))
+        "toString()Ljava/lang/String;" | "toPlainString()Ljava/lang/String;" => return vm_reply(mut vm,value.to_str())?
+        "stripTrailingZeros()Ljava/math/BigDecimal;" => value.normalize()
+        "multiply(Ljava/math/BigDecimal;)Ljava/math/BigDecimal;" => {
+            let other = guest_decimal(vm.text(b)?)?
+            let scale = value.scale()+other.scale()
+            let product = value.checked_mul(other) ?? fail problem("decimal product overflow")
+            if product.scale() != scale { fail problem("unsupported loss of decimal precision") }
+            product
+        }
+        "divide(Ljava/math/BigDecimal;Ljava/math/MathContext;)Ljava/math/BigDecimal;" => {
+            if reg(args,2)? != shared_object(mut vm,MATH_CONTEXT)? { fail problem("unsupported decimal context") }
+            decimal_ratio(value,guest_decimal(vm.text(b)?)?)?
+        }
+        "setScale(ILjava/math/RoundingMode;)Ljava/math/BigDecimal;" => {
+            if b > 28 { fail problem("decimal scale outside 0..28") }
+            let mode: decimal.Rounding = match vm.text(reg(args,2)?)? {
+                "HALF_UP" => .HalfAwayFromZero
+                "HALF_EVEN" => .HalfEven
+                _ => fail problem("unsupported decimal rounding")
+            }
+            value.rescale(b.to_u8(),mode) ?? fail problem("decimal scale overflow")
+        }
+        "movePointLeft(I)Ljava/math/BigDecimal;" => {
+            if b > 28 { fail problem("unsupported decimal shift") }
+            guest_decimal("${value.to_str()}e-$b")?
+        }
+        _ => return .None
+    }
+    let h = vm.alloc(BIG_DECIMAL)?
+    vm.set_text(h,result.to_str())?
+    .Some(single(h))
+}
+
+test "DECIMAL64 ratios round once to sixteen significant digits" {
+    let one = guest_decimal("1")?
+    assert decimal_ratio(one,guest_decimal("7")?)?.to_str() == "0.1428571428571429"
+    assert decimal_ratio(guest_decimal("-300.0")?,guest_decimal("7")?)?.to_str() == "-42.85714285714286"
+    assert decimal_ratio(guest_decimal("0.0015")?,guest_decimal("0.005")?)?.to_str() == "0.3"
+    assert (try decimal_ratio(one,guest_decimal("0")?)).is_err()
+    assert (try guest_decimal("123456789012345678901234567890123")).is_err()
+}

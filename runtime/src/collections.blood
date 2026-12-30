@@ -293,6 +293,16 @@ fn list_methods(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<
             }
             return .Some(single(top))
         }
+        "containsAll(Ljava/util/Collection;)Z" => {
+            if b == 0 { fail null_error() }
+            let iter = call(apk,mut vm,"","iterator()Ljava/util/Iterator;",[b])?.bits
+            for _ in 0..1000001 {
+                if call(apk,mut vm,"","hasNext()Z",[iter])?.bits == 0 { return .Some(truth(true)) }
+                let item = call(apk,mut vm,"","next()Ljava/lang/Object;",[iter])?.bits
+                if call(apk,mut vm,"","contains(Ljava/lang/Object;)Z",[args[0],item])?.bits == 0 { return .Some(truth(false)) }
+            }
+            fail problem("collection iteration limit")
+        }
         "addAll(Ljava/util/Collection;)Z" | "<init>(Ljava/util/Collection;)V" => {
             let source = if vm.get(b)?.ty.starts_with("Ldroidless/runtime/Unmodifiable") { vm.field(b, "backing")? } else { b }
             let list = vm.get(vm.list_data(source)?)?.items.clone()

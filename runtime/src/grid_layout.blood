@@ -1,0 +1,100 @@
+namespace droidless
+
+// GridLayout reserves the largest measured child in each track. Columns
+// containing a FILL child receive available space after fixed tracks.
+struct Tracks {
+    widths: Vec<f64> = []
+    heights: Vec<f64> = []
+    cols: Vec<u64> = []
+    rows: Vec<u64> = []
+    width: f64 = 0.0
+    height: f64 = 0.0
+}
+
+fn grid_tracks(vm: Vm, h: u64, sizes: [Rect], available: f64) -> Tracks fails { Error } {
+    let tracks = Tracks {}
+    let cols = vm.field(h,"columnCount")?
+    let rows = vm.field(h,"rowCount")?
+    if cols > 256 || rows > 256 || sizes.len() > 4096 { fail problem("GridLayout dimensions outside limits") }
+    let vertical = vm.view(h)?.orientation == 1
+    let fill = Set.new<u64>()
+    let horizontal = if cols > 0 { cols } else { std.num.max(1u64,sizes.len()) }
+    let lines = if rows > 0 { rows } else { std.num.max(1u64,sizes.len()) }
+    for i in 0..sizes.len() {
+        let child = vm.get(h)?.items[i]
+        let col = vm.default_field(child,"layout_column",if vertical { i/lines } else { i%horizontal })?
+        let row = vm.default_field(child,"layout_row",if vertical { i%lines } else { i/horizontal })?
+        if col >= 256 || row >= 256 || (cols > 0 && col >= cols) || (rows > 0 && row >= rows) {
+            fail problem("GridLayout cell outside declared bounds")
+        }
+        if vm.default_field(child,"layout_columnSpan",1)? != 1 || vm.default_field(child,"layout_rowSpan",1)? != 1 {
+            fail problem("unsupported GridLayout span")
+        }
+        tracks.cols.push(col)
+        tracks.rows.push(row)
+        if tracks.widths.len() <= col {
+            tracks.widths.reserve(col+1-tracks.widths.len())
+            while tracks.widths.len() <= col { tracks.widths.push(0.0) }
+        }
+        if tracks.heights.len() <= row {
+            tracks.heights.reserve(row+1-tracks.heights.len())
+            while tracks.heights.len() <= row { tracks.heights.push(0.0) }
+        }
+        let v = vm.view(child)?
+        if v.visible == 8 { continue }
+        tracks.widths[col] = std.num.max(tracks.widths[col],sizes[i].width)
+        tracks.heights[row] = std.num.max(tracks.heights[row],sizes[i].height)
+        if v.layout_gravity & 7 == 7 || v.width == -1.0 { fill.insert(col) }
+    }
+    for w in tracks.widths { tracks.width += w }
+    for height in tracks.heights { tracks.height += height }
+    if available > tracks.width && !fill.is_empty() {
+        let extra = (available-tracks.width)/fill.len().to_f64()
+        for col in fill.items_view() { tracks.widths[col] += extra }
+    } else if available > 0.0 && tracks.width > available {
+        for col in 0..tracks.widths.len() { tracks.widths[col] *= available/tracks.width }
+    }
+    tracks
+}
+
+fn track_box(t: Tracks, i: u64, child: View, size: Rect) -> Rect {
+    let col = t.cols[i]
+    let row = t.rows[i]
+    let width = t.widths[col]
+    let height = t.heights[row]
+    let g = child.layout_gravity
+    let w = if g & 7 == 7 || child.width == -1.0 { width } else { std.num.min(width,size.width) }
+    let ch = if g & 112 == 112 || child.height == -1.0 { height } else { std.num.min(height,size.height) }
+    let x = match g & 7 { 1 => (width-w)/2.0, 5 => width-w, _ => 0.0 }
+    let y = match g & 112 { 16 => (height-ch)/2.0, 80 => height-ch, _ => 0.0 }
+    for j in 0..col { x += t.widths[j] }
+    for j in 0..row { y += t.heights[j] }
+    Rect { x,y,width:w,height:ch }
+}
+
+test "GridLayout measures separate rows and rejects oversized coordinates" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/grids.apk")?)?
+        let vm = Vm {}
+        let grid = vm.alloc("Landroid/widget/GridLayout;")?
+        let _ = add_view(apk,mut vm,grid,0)?
+        vm.set(grid,"columnCount",2)?
+        vm.set(grid,"rowCount",2)?
+        for i in 0..4 {
+            let item = vm.alloc("Landroid/widget/TextView;")?
+            let index = add_view(apk,mut vm,item,0)?
+            vm.views[index].height = 36.0
+            vm.views[index].layout_gravity = 0x77
+            vm.set(item,"layout_column",i%2)?
+            vm.set(item,"layout_row",i/2)?
+            vm.attach(apk,grid,item,-1)?
+        }
+        let box = Rect { width:240.0, height:72.0 }
+        assert desired(vm,grid,0)?.height == 72.0
+        let rows = placement(vm,grid,box)?
+        assert rows[3].x == 120.0 && rows[3].y == 36.0 && rows[3].width == 120.0
+        let first = vm.get(grid)?.items[0]
+        vm.set(first,"layout_row",NONE)?
+        assert (try placement(vm,grid,box)).is_err()
+    }
+}

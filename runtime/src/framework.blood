@@ -125,6 +125,12 @@ fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> Result
         vm.set_text(uri,"content://settings/system/ringtone")?
         return single(uri)
     }
+    if s.op == 0x62 && owner == MATH_CONTEXT && f.ty == MATH_CONTEXT && f.name == "DECIMAL64" {
+        return single(shared_object(mut vm,owner)?)
+    }
+    if s.op == 0x62 && owner == ROUNDING && f.ty == ROUNDING && (f.name == "HALF_UP" || f.name == "HALF_EVEN") {
+        return single(enum_member(mut vm,owner,f.name,if f.name == "HALF_UP" { 4u64 } else { 6u64 })?)
+    }
     if s.op == 0x62 && owner == LOCALE && (f.name == "US" || f.name == "UK" || f.name == "ENGLISH" || f.name == "ROOT") && f.ty == LOCALE {
         let locale = shared_object(mut vm,LOCALE)?
         if f.name == "US" { return single(locale) }
@@ -254,6 +260,12 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     }
     if owner == "Ljava/util/BitSet;" {
         if bitset(mut vm, sig, args)? is .Some(v) { return v }
+    }
+    if owner == BIG_DECIMAL {
+        if decimal_api(mut vm,sig,args)? is .Some(v) { return v }
+    }
+    if owner == DECIMAL_FORMAT || owner == NUMBER_FORMAT || owner == DECIMAL_SYMBOLS {
+        if number_format(mut vm,owner,sig,args)? is .Some(v) { return v }
     }
     if owner == CALENDAR || owner == GREGORIAN || owner == DATE_FORMAT {
         if calendar_api(mut vm,owner,sig,args)? is .Some(v) { return v }

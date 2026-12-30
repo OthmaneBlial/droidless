@@ -1,0 +1,115 @@
+namespace droidless
+
+const EXPAND_ACTIVITY: str = "Landroid/app/ExpandableListActivity;"
+const EXPAND_VIEW: str = "Landroid/widget/ExpandableListView;"
+const EXPAND_ADAPTER: str = "Landroid/widget/ExpandableListAdapter;"
+const GROUP_VIEW: str = "getGroupView(IZLandroid/view/View;Landroid/view/ViewGroup;)Landroid/view/View;"
+const CHILD_VIEW: str = "getChildView(IIZLandroid/view/View;Landroid/view/ViewGroup;)Landroid/view/View;"
+const CHILD_CLICK: str = "onChildClick(Landroid/widget/ExpandableListView;Landroid/view/View;IIJ)Z"
+
+fn expandable_cells(apk: Apk, mut vm: Vm, list: u64, a: u64) -> Vec<u64> needs { Platform } fails { Error } {
+    let count = call(apk,mut vm,"","getGroupCount()I",[a])?.bits
+    if count > 2048 { fail problem("expandable group limit") }
+    let rows: Vec<u64> = []
+    let seen = Set.new<u64>()
+    for g in 0..count {
+        let open = vm.field(list,"open:$g")?
+        let n = if open == 0 { 0u64 } else { call(apk,mut vm,"","getChildrenCount(I)I",[a,g])?.bits }
+        if n > 2048 || rows.len()+n+1 > 2048 { fail problem("expandable row limit") }
+        for index in 0..(n+1) {
+            let row = if index == 0 { call(apk,mut vm,"",GROUP_VIEW,[a,g,open,0,list])?.bits }
+                else { call(apk,mut vm,"",CHILD_VIEW,[a,g,index-1,truth(index == n).bits,0,list])?.bits }
+            let _ = vm.view_id(row)?
+            if row == list || vm.field(row,"parent")? != 0 || seen.contains(row) {
+                fail problem("attached or duplicate expandable cell")
+            }
+            seen.insert(row)
+            vm.set(row,"group",g)?
+            vm.set(row,"childIndex",if index == 0 { NONE } else { index-1 })?
+            rows.push(row)
+        }
+    }
+    rows
+}
+
+fn toggle_group(apk: Apk, mut vm: Vm, list: u64, g: u64, open: bool) -> bool needs { Platform } fails { Error } {
+    let a = vm.field(list,"adapter")?
+    if a == 0 || g >= 2048 || g >= call(apk,mut vm,"","getGroupCount()I",[a])?.bits { return false }
+    let current = vm.field(list,"open:$g")?
+    if (current != 0) == open { return false }
+    vm.set(list,"open:$g",truth(open).bits)?
+    let result = try bind_cells(apk,mut vm,list,a,false)
+    if result is .Err(err) { vm.set(list,"open:$g",current)?; fail err }
+    let name = if open { "onGroupExpand" } else { "onGroupCollapse" }
+    let notify = if open { "onGroupExpanded(I)V" } else { "onGroupCollapsed(I)V" }
+    let _ = call(apk,mut vm,"",notify,[a,g])?
+    let listener = vm.field(list,name)?
+    if listener != 0 { let _ = call(apk,mut vm,"","$name(I)V",[listener,g])? }
+    true
+}
+
+fn expandable_click(apk: Apk, mut vm: Vm, list: u64, a: u64, row: u64) -> bool needs { Platform } fails { Error } {
+    let g = vm.field(row,"group")?
+    let c = vm.field(row,"childIndex")?
+    if c == NONE {
+        let listener = vm.field(list,"groupClick")?
+        if listener != 0 {
+            let id = call(apk,mut vm,"","getGroupId(I)J",[a,g])?.bits
+            let sig = "onGroupClick(Landroid/widget/ExpandableListView;Landroid/view/View;IJ)Z"
+            if call(apk,mut vm,"",sig,[listener,list,row,g,id & NONE,id >> 32])?.bits != 0 { return true }
+        }
+        let open = vm.field(list,"open:$g")? == 0
+        return toggle_group(apk,mut vm,list,g,open)?
+    }
+    let listener = vm.field(list,"childClick")?
+    if listener == 0 || call(apk,mut vm,"","isChildSelectable(II)Z",[a,g,c])?.bits == 0 { return false }
+    let id = call(apk,mut vm,"","getChildId(II)J",[a,g,c])?.bits
+    call(apk,mut vm,"",CHILD_CLICK,[listener,list,row,g,c,id & NONE,id >> 32])?.bits != 0
+}
+
+fn expandable_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    match sig {
+        "setAdapter(Landroid/widget/ExpandableListAdapter;)V" => install_adapter(apk,mut vm,h,b)?
+        "getExpandableListAdapter()Landroid/widget/ExpandableListAdapter;" => return .Some(single(vm.field(h,"adapter")?))
+        "setOnChildClickListener(Landroid/widget/ExpandableListView$$OnChildClickListener;)V" => vm.set(h,"childClick",b)?
+        "setOnGroupClickListener(Landroid/widget/ExpandableListView$$OnGroupClickListener;)V" => vm.set(h,"groupClick",b)?
+        "setOnGroupExpandListener(Landroid/widget/ExpandableListView$$OnGroupExpandListener;)V" => vm.set(h,"onGroupExpand",b)?
+        "setOnGroupCollapseListener(Landroid/widget/ExpandableListView$$OnGroupCollapseListener;)V" => vm.set(h,"onGroupCollapse",b)?
+        "expandGroup(I)Z" | "collapseGroup(I)Z" => return .Some(truth(toggle_group(apk,mut vm,h,b,sig.starts_with("expand"))?))
+        "isGroupExpanded(I)Z" => return .Some(truth(vm.field(h,"open:$b")? != 0))
+        "getPackedPositionGroup(J)I" => return .Some(single(if pair(args,0)? == 0x00000000ffffffff { NONE } else { (pair(args,0)? >> 32) & 0x7fffffff }))
+        "getPackedPositionChild(J)I" => return .Some(single(if pair(args,0)? >> 63 != 0 { h } else { NONE }))
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+test "ExpandableListActivity delivers real group state, child index and wide row IDs" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/grids.apk")?)?
+        let vm = Vm {}
+        let host = vm.alloc("Lorg/droidless/grids/Groups;")?
+        vm.activities.push(host)
+        try {
+            let _ = call(apk,mut vm,"","<init>()V",[host])?
+            let _ = call(apk,mut vm,"","show()V",[host])?
+            let list = vm.field(host,"list")?
+            assert vm.get(list)?.items.len() == 2
+            click_text(apk,mut vm,"Group 1 closed")?
+            vm.collect()
+            assert vm.get(list)?.items.len() == 4
+            assert snapshot(vm)?.contains("1.1 last")
+            assert (try click_text(apk,mut vm,"1.1 last")).is_err()
+            click_text(apk,mut vm,"1.0")?
+            assert snapshot(vm)?.contains("Selected 5000000010")
+            click_text(apk,mut vm,"Group 1 open")?
+            assert vm.get(list)?.items.len() == 2
+            assert !toggle_group(apk,mut vm,list,3,true)?
+        } catch { e => {
+            std.sys.Stdio.eprintln(e.message)
+            fail e
+        } }
+    }
+}

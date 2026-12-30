@@ -78,7 +78,7 @@ fn inflate_element(apk: Apk, mut vm: Vm, inflater: u64, parent: u64, tree: [Elem
         }
     }
     if e.attr("paddingStart").kind != 0 || e.attr("paddingEnd").kind != 0 { vm.set(h,"relativePadding",1)? }
-    for key in ["maxLines","minLines","singleLine"] {
+    for key in ["maxLines","minLines","singleLine","columnCount","rowCount","layout_row","layout_column","layout_rowSpan","layout_columnSpan"] {
         let attr = e.attr(key)
         if attr.kind != 0 { vm.set(h,key,attr.data)? }
     }
@@ -170,7 +170,7 @@ fn perform_click(apk: Apk, mut vm: Vm, h: u64) -> bool needs { Platform } fails 
     let i = vm.view_id(h)?
     if !vm.views[i].enabled || vm.views[i].visible != 0 { return false }
     let cell = vm.field(h, "cell")?
-    if cell != 0 && (vm.field(cell, "itemClick")? != 0 || vm.field(cell, "choiceMode")? != 0) { return click_cell(apk, mut vm, cell, h)? }
+    if cell != 0 && (vm.view(cell)?.kind == "ExpandableListView" || vm.field(cell, "itemClick")? != 0 || vm.field(cell, "choiceMode")? != 0) { return click_cell(apk, mut vm, cell, h)? }
     let toggle = !vm.views[i].check_role.is_empty() && vm.views[i].kind != "CheckedTextView" && vm.field(h,"clickable")? != 0
     if toggle { let _ = call(apk,mut vm,"","toggle()V",[h])? }
     let listener = vm.views[i].listener
