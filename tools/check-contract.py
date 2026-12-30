@@ -97,8 +97,10 @@ def replay_public(name):
     path = obtain(app)
     cmd = [args.binary, "run", "--headless", "--ephemeral", "--size", "390x620", path]
     if "blocker" in app:
+        if app.get("trigger"):
+            cmd.extend(["--click", app["trigger"]])
         p = subprocess.run(cmd, capture_output=True, timeout=30, text=True)
-        if p.returncode != 1 or app["blocker"] not in p.stderr:
+        if p.returncode != 1 or app["blocker"] not in p.stderr or app.get("location", "") not in p.stderr:
             raise ValueError(f"Recheck the first blocker for {name}: exit {p.returncode} {p.stderr[:320]}")
         print("BLOCKED", name, app["blocker"], flush=True)
         return

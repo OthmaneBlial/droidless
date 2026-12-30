@@ -194,10 +194,21 @@ async function corpus(browser) {
     if ((!r.url().startsWith(url) && !r.url().startsWith('blob:' + new URL(url).origin + '/')) || r.method() !== 'GET') errors.push(r.method() + ' ' + r.url());
   });
   const screen = page.locator('#screen');
-  for (const app of require('../compatibility/catalog.json').apps.filter(a => a.actions)) {
+  for (const app of require('../compatibility/catalog.json').apps.filter(a => a.file)) {
     const file = resolve(__dirname, '../artifacts/apks', app.file);
     assert.equal(sha(readFileSync(file)), app.sha256);
     await page.goto(url);
+    if (app.blocker) {
+      await choose(page, file);
+      if (app.trigger) await screen.getByText(app.trigger, {exact: true}).click();
+      const error = page.locator('#status.error');
+      await error.waitFor();
+      const diagnostic = await error.textContent();
+      assert.ok(diagnostic.includes(app.blocker) && diagnostic.includes(app.location || ''), app.file + ' ' + diagnostic);
+      assert.ok(await page.locator('#open').isEnabled());
+      console.log('BLOCKED Chrome', app.file, app.blocker);
+      continue;
+    }
     await page.check('#tracing');
     // Keep only the entry markers. A new frame replaces the on-screen trace.
     await page.evaluate(callbacks => {
@@ -269,6 +280,10 @@ async function corpus(browser) {
     assert.deepEqual(await page.evaluate(() => Array.from(window.missing)), [], app.file + ' callbacks');
     console.log('PASS Chrome', app.file, app.actions.filter(s => 'expect' in s || s.background));
   }
+  // Open a working APK again in the same page after the last rejection.
+  await choose(page, resolve(__dirname, '../fixtures/generated/counter.apk'));
+  await screen.getByText('Increment', {exact: true}).click();
+  await screen.getByText('1', {exact: true}).waitFor();
   assert.deepEqual(errors, []);
   await page.close();
 }

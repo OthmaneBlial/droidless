@@ -19,6 +19,50 @@ These results are for the Blood runtime. Each pass requires the interaction and 
 
 The [Counter sample](../examples/counter/) and [other fixtures](../fixtures/generated/) are maintained here and counted separately. A pass refers to the path in that row. This is a compatibility experiment. Only use trusted APKs and isolated test data.
 
+## Other public APKs
+
+Across 43 third-party binaries, 12 have a verified multi-action path. [SmallestAPK](https://github.com/krossovochkin/SmallestAPK/tree/c6e1063d8b6c3b3ad852db534a8ccd63b877e92e) displays **OK** headless, in AppKit and Chrome. It has no interactive path. The 30 cases below check the first failure on all three targets. A rejection during native startup happens before AppKit draws a window.
+
+The file stem in the second column is accepted by both commands. The [catalog](catalog.json) records the source, artifact URL, digest, full signature and first guest program counter when execution reached a DEX call.
+
+```sh
+python3 tools/catalog.py Scribbler
+python3 tools/check-contract.py --binary target/blood/droidless --corpus Scribbler
+```
+
+| APK | File stem | Trigger | Headless | Native | Chrome | First blocker |
+|:--|:--|:--|:--:|:--:|:--:|:--|
+| Anstop 1.5 | `Anstop` | Open | Blocked | Blocked | Blocked | `PreferenceManager.setDefaultValues` |
+| Budget 3.0 | `Budget` | Open | Blocked | Blocked | Blocked | `Activity.getLoaderManager` |
+| Color Picker 2.2 | `ColorPicker` | Open | Blocked | Blocked | Blocked | `AbsoluteLayout` |
+| Dew Point 1.06-21 | `DewPoint` | Open | Blocked | Blocked | Blocked | `classes.dex: format: DEX SHA-1 mismatch` |
+| Diary 1.0 | `Diary` | Open | Blocked | Blocked | Blocked | `GregorianCalendar.getInstance` |
+| DieDroid 1.3.0 | `DieDroid` | Open | Blocked | Blocked | Blocked | `DieDroidMain (ListActivity)` |
+| DroidWeight 1.5.4 | `DroidWeight` | Open | Blocked | Blocked | Blocked | `Thread.getDefaultUncaughtExceptionHandler` |
+| GameMaster Dice 1.1 | `GMDice` | Open | Blocked | Blocked | Blocked | `classes.dex: format: DEX SHA-1 mismatch` |
+| Geological Time Scale 0.7.1 | `TimeScale` | Open | Blocked | Blocked | Blocked | `ContentResolver.delete` |
+| Giant Stopwatch 1.31 | `Stopwatch` | Open | Blocked | Blocked | Blocked | `classes.dex: format: DEX SHA-1 mismatch` |
+| HandyNotes 1.6 | `HandyNotes` | Open | Blocked | Blocked | Blocked | `manifest has no enabled MAIN/LAUNCHER Activity` |
+| Hayago 1.09 | `HayaGo` | Open | Blocked | Blocked | Blocked | `MediaPlayer.create` |
+| KanaDrill 1.1.0 | `Kanadrill` | Open | Blocked | Blocked | Blocked | `SettingsActivity (PreferenceActivity)` |
+| Mathdroid 2.9.3 | `Mathdroid` | Open | Blocked | Blocked | Blocked | `EnumMap.<init>` |
+| Micro Timer 1.9 | `MicroTimer` | Open | Blocked | Blocked | Blocked | `Class.getCanonicalName` |
+| MoneyBalance 1.0 | `MoneyBalance` | Open | Blocked | Blocked | Blocked | `CalculationListActivity (ListActivity)` |
+| Notepad (Bander) 1.06 | `Note` | Open | Blocked | Blocked | Blocked | `NoteList (ListActivity)` |
+| OpenTimer 2.2 | `OpenTimer` | Open | Blocked | Blocked | Blocked | `BroadcastReceiver.<init>` |
+| Pizza Cost 1.05-12 | `PizzaCost` | Open | Blocked | Blocked | Blocked | `classes.dex: format: DEX SHA-1 mismatch` |
+| Pomodoro 1.2 | `Pomodoro` | Start working | Blocked | Blocked | Blocked | `PendingIntent.getBroadcast` |
+| Quizz'n World Capitals 1.0 | `WorldCapitals` | Open | Blocked | Blocked | Blocked | `AlertDialog$Builder.<init>` |
+| RPN 2.0.4 | `Rpn` | Open | Blocked | Blocked | Blocked | `AlertDialog$Builder.<init>` |
+| Rule of Three 1.0.1 | `RuleOfThree` | Open | Blocked | Blocked | Blocked | `DecimalFormat.getInstance` |
+| Scribbler 0.1.8 | `Scribbler` | Start | Blocked | Blocked | Blocked | `Activity.startService` |
+| Shopping List Calculator 2.5 | `Shopping` | Open | Blocked | Blocked | Blocked | `DecimalFormatSymbols.getInstance` |
+| Shopt 1.0 | `Shopt` | Open | Blocked | Blocked | Blocked | `AutoCompleteTextView` |
+| Simple Deadlines 2.3.2 | `Deadlines` | Open | Blocked | Blocked | Blocked | `Deadlines (ListActivity)` |
+| Tallyphant 0.4 | `Tallyphant` | Open | Blocked | Blocked | Blocked | `TallyphantActivity (ListActivity)` |
+| Timesheet 1.5 | `Timesheet` | Open | Blocked | Blocked | Blocked | `TimesheetActivity (ListActivity)` |
+| Trolly 1.4 | `Trolly` | Open | Blocked | Blocked | Blocked | `Trolly (ListActivity)` |
+
 ## Check the evidence
 
 ```sh

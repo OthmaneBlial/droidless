@@ -62,6 +62,7 @@ fn Resources.resolved(r: Resources, styles: [u64], source: Value, resolve: bool)
         id = v.data
         if id == 0 { return Resolved {} }
         if !resolve { return Resolved { id, value: v.clone() } }
+        if system_text(id) is .Some(text) { return Resolved { id, value: Value { kind: 3, text } } }
         if id >= 0x0106000b && id <= 0x0106000d {
             let color = match id { 0x0106000b => 0xffffffffu64, 0x0106000c => 0xff000000u64, _ => 0u64 }
             return Resolved { id, value: Value { kind: 28, data: color } }

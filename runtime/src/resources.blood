@@ -106,9 +106,28 @@ fn resources(input: [u8]) -> Resources fails { Error } {
     r
 }
 
+// English public android.R.string values for the default en_US configuration.
+fn system_text(id: u64) -> Option<str> {
+    match id {
+        0x01040000 => .Some("Cancel")
+        0x01040001 => .Some("Copy")
+        0x01040002 => .Some("Copy URL")
+        0x01040003 => .Some("Cut")
+        0x01040009 => .Some("No")
+        0x0104000a => .Some("OK")
+        0x0104000b => .Some("Paste")
+        0x0104000c => .Some("Search")
+        0x0104000d => .Some("Select all")
+        0x0104000f => .Some("Untitled")
+        0x01040013 => .Some("Yes")
+        _ => .None
+    }
+}
+
 fn Resources.resolve(r: Resources, id: u64) -> Value fails { Error } {
     let key = id
     for _ in 0..32 {
+        if system_text(key) is .Some(text) { return Value { kind: 3, text } }
         let .Some(e) = r.entries.get_view(key) else { fail problem("resource @0x${hex(key, 8)} missing") }
         if e.value.kind != 1 { return e.value.clone() }
         key = e.value.data
@@ -120,4 +139,13 @@ fn Resources.string(r: Resources, id: u64) -> str fails { Error } {
     let v = r.resolve(id)?
     if v.kind != 3 { fail problem("expected string @0x${hex(id, 8)}") }
     v.text
+}
+
+test "Android labels resolve through both resource and typed attribute APIs" {
+    let r = Resources {}
+    let ref = Value { kind: 1, data: 0x0104000a }
+    assert r.string(ref.data)? == "OK"
+    assert r.resolved([], ref, true)?.value.text == "OK"
+    assert r.resolved([], ref, false)?.value.kind == 1
+    assert (try r.string(0x0104ffff)) is .Err(_)
 }
