@@ -1,0 +1,348 @@
+namespace droidless
+
+// Collection members and alternating map keys/values live in Object.items
+// for ordinary guest tracing. bits counts structural mutations.
+const COW: str = "Ljava/util/concurrent/CopyOnWriteArrayList;"
+const FIFO: str = "Ljava/util/concurrent/LinkedBlockingQueue;"
+const CURSOR: str = "Ljava/util/Iterator;"
+
+fn modified() -> Error { Error { exception: "Ljava/util/ConcurrentModificationException;", message: "collection changed" } }
+fn exhausted() -> Error { Error { exception: "Ljava/util/NoSuchElementException;", message: "collection exhausted" } }
+fn immutable() -> Error { thrown("UnsupportedOperationException", "read-only collection") }
+
+fn equal(apk: Apk, mut vm: Vm, a: u64, b: u64) -> bool fails { Error } {
+    if a == 0 { return b == 0 }
+    call(apk, mut vm, "", "equals(Ljava/lang/Object;)Z", [a, b])?.bits != 0
+}
+
+fn locate(apk: Apk, mut vm: Vm, h: u64, query: u64, step: u64, start: u64, reverse: bool) -> u64 fails { Error } {
+    let i = vm.id(h)?
+    let version = vm.heap[i].bits
+    let snapshot = vm.heap[i].ty == COW
+    let copy: Vec<u64> = []
+    if snapshot { copy = vm.heap[i].items.clone() }
+    let count = vm.heap[i].items.len() / step
+    for j in 0..count {
+        let n = (if reverse { count - 1 - j } else { j }) * step + start
+        let stored = if snapshot { copy[n] } else { vm.heap[i].items[n] }
+        let same = if vm.heap[i].ty == "Ljava/util/Hashtable;" { equal(apk, mut vm, stored, query)? }
+            else { equal(apk, mut vm, query, stored)? }
+        if !snapshot && vm.heap[i].bits != version { fail modified() }
+        if same { return n }
+    }
+    NONE
+}
+
+fn cursor(mut vm: Vm, owner: u64) -> u64 fails { Error } {
+    let h = vm.alloc(CURSOR)?
+    if vm.get(owner)?.ty == COW {
+        let values = vm.get(owner)?.items.clone()
+        let id = vm.id(h)?
+        vm.heap[id].items = move values
+        vm.set(h, "owner", h)?
+        vm.set(h, "immutable", 1)?
+    } else {
+        vm.set(h, "owner", owner)?
+        let ver = vm.get(owner)?.bits
+        vm.set(h, "version", ver)?
+    }
+    h
+}
+
+fn iterate(apk: Apk, mut vm: Vm, sig: str, h: u64) -> Option<ResultWord> fails { Error } {
+    let inner = vm.field(h, "inner")?
+    if inner != 0 {
+        if sig == "remove()V" { fail immutable() }
+        return .Some(call(apk, mut vm, "", sig, [inner])?)
+    }
+    let src = vm.field(h, "owner")?
+    let pos = vm.field(h, "pos")?
+    let n = vm.get(src)?.items.len()
+    if sig == "hasNext()Z" { return .Some(truth(pos != n)) }
+    if sig == "remove()V" && vm.field(h, "immutable")? != 0 { fail immutable() }
+    if vm.get(src)?.bits != vm.field(h, "version")? { fail modified() }
+    match sig {
+        "next()Ljava/lang/Object;" => {
+            if pos >= n { fail exhausted() }
+            vm.set(h, "pos", pos + 1)?
+            vm.set(h, "canRemove", 1)?
+            return .Some(single(vm.get(src)?.items[pos]))
+        }
+        "remove()V" => {
+            if pos == 0 || vm.field(h, "canRemove")? == 0 { fail thrown("IllegalStateException", "call next before remove") }
+            if apk.is_a(vm.get(src)?.ty, "Ljava/util/Set;") {
+                let i = vm.id(src)?
+                let _ = vm.heap[i].items.remove(pos - 1) ?? fail modified()
+                vm.heap[i].bits += 1
+            } else {
+                let _ = call(apk, mut vm, "", "remove(I)Ljava/lang/Object;", [src, pos - 1])?
+            }
+            vm.set(h, "canRemove", 0)?
+            vm.set(h, "pos", pos - 1)?
+            let version = vm.get(src)?.bits
+            vm.set(h, "version", version)?
+            return .Some(ResultWord {})
+        }
+        _ => return .None
+    }
+}
+
+fn readonly(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    if sig.starts_with("remove") || sig.starts_with("add") || sig.starts_with("retain") ||
+        sig.starts_with("set(") || sig == "clear()V" { fail immutable() }
+    let delegated = Vec.with_capacity<u64>(args.len())
+    delegated.push(vm.field(args[0], "backing")?)
+    for i in 1..args.len() { delegated.push(args[i]) }
+    let result = call(apk, mut vm, "", sig, delegated.view_of())?
+    if sig != "iterator()Ljava/util/Iterator;" { return .Some(result) }
+    let h = vm.alloc(CURSOR)?
+    vm.set(h, "inner", result.bits)?
+    .Some(single(h))
+}
+
+fn map_methods(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = args[0]
+    let i = vm.id(h)?
+    let key = reg(args, 1) ?? 0
+    let value = reg(args, 2) ?? 0
+    let count = vm.heap[i].items.len() / 2
+    match sig {
+        "<init>()V" | "<init>(I)V" | "<init>(IF)V" | "<init>(IFZ)V" => {
+            if key.to_i32() < 0 { fail thrown("IllegalArgumentException", "negative capacity") }
+        }
+        "isEmpty()Z" => return .Some(truth(count == 0))
+        "size()I" => return .Some(integer(count.to_i32()))
+        "clear()V" => {
+            vm.heap[i].items.clear()
+            vm.heap[i].bits += 1
+        }
+        "keySet()Ljava/util/Set;" | "values()Ljava/util/Collection;" | "entrySet()Ljava/util/Set;" => {
+            let values = sig.starts_with("values")
+            let list = vm.alloc(if values { "Ljava/util/ArrayList;" } else { "Ljava/util/HashSet;" })?
+            let index = vm.id(list)?
+            for n in 0..count {
+                let k = vm.heap[i].items[2 * n]
+                let v = vm.heap[i].items[2 * n + 1]
+                let member = if values { v } else { k }
+                if sig.starts_with("entrySet") {
+                    member = vm.alloc("Ljava/util/Map$$Entry;")?
+                    vm.set(member, "key", k)?
+                    vm.set(member, "value", v)?
+                }
+                vm.heap[index].items.push(member)
+            }
+            return .Some(single(list))
+        }
+        "putAll(Ljava/util/Map;)V" | "<init>(Ljava/util/Map;)V" => {
+            let pairs = vm.get(key)?.items.clone()
+            let version = vm.get(key)?.bits
+            if !apk.is_a(vm.get(key)?.ty, "Ljava/util/Map;") { fail problem("expected Map source") }
+            for n in 0..(pairs.len() / 2) {
+                let _ = call(apk, mut vm, "", "put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+                    [h, pairs[n * 2], pairs[n * 2 + 1]])?
+                if vm.get(key)?.bits != version { fail modified() }
+            }
+        }
+        "containsKey(Ljava/lang/Object;)Z" | "containsValue(Ljava/lang/Object;)Z" |
+        "put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;" |
+        "remove(Ljava/lang/Object;)Ljava/lang/Object;" | "get(Ljava/lang/Object;)Ljava/lang/Object;" => {
+            let put = sig.starts_with("put")
+            let strict = ty == "Ljava/util/Hashtable;" || ty == "Ljava/util/concurrent/ConcurrentHashMap;"
+            if strict && (key == 0 || (put && value == 0)) { fail null_error() }
+            let start = if sig.starts_with("containsValue") { 1u64 } else { 0u64 }
+            let n = locate(apk, mut vm, h, key, 2, start, false)?
+            if sig.starts_with("contains") { return .Some(truth(n != NONE)) }
+            let old = if n == NONE { 0u64 } else { vm.heap[i].items[n + 1] }
+            if put {
+                if n == NONE {
+                    if count >= 500000 { fail problem("Map capacity limit") }
+                    vm.heap[i].items.push(key)
+                    vm.heap[i].items.push(value)
+                    vm.heap[i].bits += 1
+                } else { vm.heap[i].items[n + 1] = value }
+            } else if n != NONE && sig.starts_with("remove") {
+                let _ = vm.heap[i].items.remove(n) ?? fail modified()
+                let _ = vm.heap[i].items.remove(n) ?? fail modified()
+                vm.heap[i].bits += 1
+            }
+            return .Some(single(old))
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+fn fifo_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = args[0]
+    let i = vm.id(h)?
+    let b = reg(args, 1) ?? 0
+    let n = vm.heap[i].items.len()
+    match sig {
+        "<init>()V" | "<init>(I)V" => {
+            let limit = if args.len() == 1 { 2147483647 } else { b.to_i32() }
+            if limit <= 0 { fail thrown("IllegalArgumentException", "queue capacity") }
+            vm.set(h, "limit", limit.to_u64())?
+        }
+        "remainingCapacity()I" => return .Some(integer(vm.field(h, "limit")?.to_i32() - n.to_i32()))
+        "element()Ljava/lang/Object;" | "remove()Ljava/lang/Object;" => {
+            let method = if sig.starts_with("element") { "peek()Ljava/lang/Object;" } else { "poll()Ljava/lang/Object;" }
+            let r = call(apk, mut vm, "", method, [h])?
+            if r.bits == 0 { fail exhausted() }
+            return .Some(r)
+        }
+        "add(Ljava/lang/Object;)Z" => {
+            let r = call(apk, mut vm, "", "offer(Ljava/lang/Object;)Z", [h, b])?
+            if r.bits == 0 { fail thrown("IllegalStateException", "queue full") }
+            return .Some(r)
+        }
+        "offer(Ljava/lang/Object;)Z" => {
+            if b == 0 { fail null_error() }
+            if n >= vm.field(h, "limit")? { return .Some(truth(false)) }
+            if n >= 1000000 { fail problem("queue limit") }
+            vm.heap[i].items.push(b)
+            vm.heap[i].bits += 1
+            return .Some(truth(true))
+        }
+        "peek()Ljava/lang/Object;" => return .Some(single(if n == 0 { 0u64 } else { vm.heap[i].items[0] }))
+        "poll()Ljava/lang/Object;" | "take()Ljava/lang/Object;" => {
+            if n == 0 && sig.starts_with("take") { fail problem("unsupported blocking take on empty queue") }
+            if n == 0 { return .Some(single(0)) }
+            vm.heap[i].bits += 1
+            return .Some(single(vm.heap[i].items.remove(0) ?? fail modified()))
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+fn list_methods(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = args[0]
+    let i = vm.id(h)?
+    let b = reg(args, 1) ?? 0
+    let c = reg(args, 2) ?? 0
+    let n = vm.heap[i].items.len()
+    let bounds = thrown("IndexOutOfBoundsException", "index ${b.to_i32()}, size $n")
+    if ty == FIFO {
+        if fifo_api(apk, mut vm, sig, args)? is .Some(r) { return .Some(r) }
+    }
+    match sig {
+        "<init>()V" | "<init>(I)V" | "<init>(IF)V" => {
+            if b.to_i32() < 0 { fail thrown("IllegalArgumentException", "negative capacity") }
+        }
+        "<init>(Ljava/util/Comparator;)V" => vm.set(h, "comparator", b)?
+        "size()I" => return .Some(integer(n.to_i32()))
+        "isEmpty()Z" | "empty()Z" => return .Some(truth(call(apk, mut vm, "", "size()I", [h])?.bits == 0))
+        "clear()V" => {
+            vm.heap[i].items.clear()
+            vm.heap[i].bits += 1
+        }
+        "get(I)Ljava/lang/Object;" | "set(ILjava/lang/Object;)Ljava/lang/Object;" | "remove(I)Ljava/lang/Object;" => {
+            if b >= n { fail bounds }
+            let old = vm.heap[i].items[b]
+            if sig.starts_with("remove") {
+                let _ = vm.heap[i].items.remove(b) ?? fail modified()
+                vm.heap[i].bits += 1
+            } else if sig.starts_with("set") { vm.heap[i].items[b] = c }
+            return .Some(single(old))
+        }
+        "push(Ljava/lang/Object;)Ljava/lang/Object;" | "add(Ljava/lang/Object;)Z" | "add(ILjava/lang/Object;)V" => {
+            if n >= 1000000 { fail problem("collection limit") }
+            if apk.is_a(ty, "Ljava/util/Set;") && locate(apk, mut vm, h, b, 1, 0, false)? != NONE { return .Some(truth(false)) }
+            let indexed = sig.starts_with("add(I")
+            if indexed {
+                if b > n { fail bounds }
+                vm.heap[i].items.insert(b, c) ?? fail modified()
+            } else { vm.heap[i].items.push(b) }
+            vm.heap[i].bits += 1
+            if !indexed { return .Some(if sig.starts_with("push") { single(b) } else { truth(true) }) }
+        }
+        "pop()Ljava/lang/Object;" | "peek()Ljava/lang/Object;" => {
+            if n == 0 { fail Error { exception: "Ljava/util/EmptyStackException;", message: "stack empty" } }
+            let top = vm.heap[i].items[n - 1]
+            if sig.starts_with("pop") {
+                vm.heap[i].items.truncate(n - 1)
+                vm.heap[i].bits += 1
+            }
+            return .Some(single(top))
+        }
+        "addAll(Ljava/util/Collection;)Z" | "<init>(Ljava/util/Collection;)V" => {
+            let source = if vm.get(b)?.ty.starts_with("Ldroidless/runtime/Unmodifiable") { vm.field(b, "backing")? } else { b }
+            let list = vm.get(source)?.items.clone()
+            for item in list { let _ = call(apk, mut vm, "", "add(Ljava/lang/Object;)Z", [h, item])? }
+            if sig.starts_with("add") { return .Some(truth(vm.heap[i].items.len() != n)) }
+        }
+        "iterator()Ljava/util/Iterator;" => return .Some(single(cursor(mut vm, h)?))
+        "indexOf(Ljava/lang/Object;)I" | "lastIndexOf(Ljava/lang/Object;)I" |
+        "contains(Ljava/lang/Object;)Z" | "remove(Ljava/lang/Object;)Z" => {
+            let version = vm.heap[i].bits
+            let pos = locate(apk, mut vm, h, b, 1, 0, sig.starts_with("last"))?
+            if sig.ends_with(")I") { return .Some(integer(pos.to_i32())) }
+            if pos != NONE && sig.starts_with("remove") {
+                if version != vm.heap[i].bits { fail modified() }
+                let _ = vm.heap[i].items.remove(pos) ?? fail modified()
+                vm.heap[i].bits += 1
+            }
+            return .Some(truth(pos != NONE))
+        }
+        "toArray()[Ljava/lang/Object;" | "toArray([Ljava/lang/Object;)[Ljava/lang/Object;" => {
+            let array = b
+            if args.len() == 1 { array = vm.array("[Ljava/lang/Object;", n.to_i32())? }
+            else if vm.get(b)?.items.len() < n {
+                let name = vm.get(b)?.ty.clone()
+                array = vm.array(name, n.to_i32())?
+            }
+            for j in 0..n {
+                let member = vm.heap[i].items[j]
+                array_set(apk, mut vm, array, j, member)?
+            }
+            if n < vm.get(array)?.items.len() { array_set(apk, mut vm, array, n, 0)? }
+            return .Some(single(array))
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+fn collections(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    if args.is_empty() { return .None }
+    let h = args[0]
+    if ty == CURSOR { return iterate(apk, mut vm, sig, h)? }
+    if ty.starts_with("Ldroidless/runtime/Unmodifiable") { return readonly(apk, mut vm, sig, args)? }
+    if ty == "Ljava/util/Collections;" {
+        match sig {
+            "unmodifiableSet(Ljava/util/Set;)Ljava/util/Set;" | "unmodifiableList(Ljava/util/List;)Ljava/util/List;" => {
+                let base = vm.get(h)?.ty.clone()
+                if base.starts_with("Ldroidless/runtime/Unmodifiable") { return .Some(single(h)) }
+                let wrapper = if sig.starts_with("unmodifiableSet") { "Ldroidless/runtime/UnmodifiableSet;" }
+                    else if apk.is_a(base, "Ljava/util/RandomAccess;") { "Ldroidless/runtime/UnmodifiableRandomAccessList;" }
+                    else { "Ldroidless/runtime/UnmodifiableList;" }
+                let view = vm.alloc(wrapper)?
+                vm.set(view, "backing", h)?
+                return .Some(single(view))
+            }
+            "addAll(Ljava/util/Collection;[Ljava/lang/Object;)Z" => {
+                let members = vm.get(args[1])?.items.clone()
+                let changed = false
+                for item in members {
+                    if call(apk, mut vm, "", "add(Ljava/lang/Object;)Z", [h, item])?.bits != 0 { changed = true }
+                }
+                return .Some(truth(changed))
+            }
+            _ => return .None
+        }
+    }
+    if ty == "Ljava/util/Map$$Entry;" {
+        if sig == "getKey()Ljava/lang/Object;" { return .Some(single(vm.field(h, "key")?)) }
+        if sig == "getValue()Ljava/lang/Object;" { return .Some(single(vm.field(h, "value")?)) }
+    }
+    if ty == "Ljava/util/Hashtable;" {
+        let i = vm.id(h)?
+        vm.heap[i].monitor += 1
+        let result = try map_methods(apk, mut vm, ty, sig, args)
+        vm.heap[i].monitor -= 1
+        match result { .Ok(v) => return v, .Err(e) => fail e }
+    }
+    if apk.is_a(ty, "Ljava/util/Map;") { return map_methods(apk, mut vm, ty, sig, args)? }
+    if apk.is_a(ty, "Ljava/util/Collection;") { return list_methods(apk, mut vm, ty, sig, args)? }
+    .None
+}

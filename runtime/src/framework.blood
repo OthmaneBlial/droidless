@@ -16,6 +16,13 @@ fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> Result
 
 fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultWord fails { Error } {
     let a = if args.len() > 0 { args[0] } else { 0u64 }
+    if owner == "Ljava/lang/Class;" || owner == "Ljava/lang/Package;" {
+        if reflection(apk, mut vm, owner, sig, args)? is .Some(v) { return v }
+    }
+    if owner.starts_with("Ljava/util/") || owner.starts_with("Ldroidless/runtime/") {
+        if collections(apk, mut vm, owner, sig, args)? is .Some(v) { return v }
+    }
+    if owner == "Ljava/lang/Thread;" && sig == "holdsLock(Ljava/lang/Object;)Z" { return truth(vm.get(a)?.monitor > 0) }
     if owner.starts_with("Landroid/") {
         if android_call(apk, mut vm, owner, sig, args)? is .Some(v) { return v }
     }

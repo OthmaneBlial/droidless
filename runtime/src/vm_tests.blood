@@ -71,3 +71,20 @@ test "view inflation, listener dispatch, input and redraw share the guest heap" 
         assert vm.frames.is_empty()
     }
 }
+
+test "collections delegate guest methods and keep iterators alive across transactions" {
+    provide { std.sys.Host } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/collections.apk")?)?
+        let vm = Vm {}
+        launch(apk, mut vm)?
+        assert snapshot(vm)?.contains("Collections passed")
+        assert call(apk, mut vm, "Lorg/droidless/collections/HashtableContract;", "run()I", [])?.bits == 1
+        let name = "Lorg/droidless/collections/MainActivity;"
+        let _ = call(apk, mut vm, name, "retain()V", [])?
+        vm.collect()
+        let next = call(apk, mut vm, name, "nextRetained()Ljava/lang/String;", [])?.bits
+        assert vm.text(next)? == "iterator keeps its owner"
+        let value = call(apk, mut vm, name, "retainedValue()Ljava/lang/String;", [])?.bits
+        assert vm.text(value)? == "map keeps key and value"
+    }
+}

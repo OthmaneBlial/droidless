@@ -1,0 +1,42 @@
+namespace droidless
+
+fn java_name(ty: str) -> str {
+    if ty.len() > 2 && ty.starts_with("L") && ty.ends_with(";") { return ty[1..ty.len()-1].clone().replace("/", ".") }
+    match ty {
+        "V" => "void", "B" => "byte", "C" => "char", "D" => "double", "F" => "float",
+        "I" => "int", "J" => "long", "S" => "short", "Z" => "boolean"
+        _ => ty.replace("/", ".")
+    }
+}
+
+fn package_name(ty: str) -> str {
+    if !ty.starts_with("L") { return "" }
+    let name = java_name(ty)
+    let i = name.len()
+    while i > 0 {
+        i -= 1
+        if name.byte(i) == 46 { return name[0..i].clone() }
+    }
+    ""
+}
+
+fn reflection(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let a = reg(args, 0) ?? 0
+    if owner == "Ljava/lang/Package;" && sig == "getName()Ljava/lang/String;" {
+        let name = vm.get(a)?.text.clone()
+        return vm_reply(mut vm, move name)?
+    }
+    if owner != "Ljava/lang/Class;" { return .None }
+    let ty = vm.get(a)?.text.clone()
+    match sig {
+        "getName()Ljava/lang/String;" => return vm_reply(mut vm, java_name(ty))?
+        "getPackage()Ljava/lang/Package;" => {
+            if !ty.starts_with("L") { return .Some(single(0)) }
+            let h = vm.alloc("Ljava/lang/Package;")?
+            vm.set_text(h, package_name(ty))?
+            return .Some(single(h))
+        }
+        "isAssignableFrom(Ljava/lang/Class;)Z" => return .Some(truth(apk.is_a(vm.get(args[1])?.text, ty)))
+        _ => return .None
+    }
+}

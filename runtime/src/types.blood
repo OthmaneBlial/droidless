@@ -103,7 +103,9 @@ fn platform_parent(ty: str) -> str {
         "Ljava/util/concurrent/ExecutorService;" => "Ljava/util/concurrent/Executor;"
         "Ljava/util/concurrent/FutureTask;" => "Ljava/util/concurrent/RunnableFuture;"
         "Ljava/util/concurrent/RunnableFuture;" => "Ljava/util/concurrent/Future;"
-        "Ljava/util/HashSet;"
+        "Ldroidless/runtime/UnmodifiableList;" => "Ljava/util/AbstractList;"
+        "Ldroidless/runtime/UnmodifiableSet;"
+        | "Ljava/util/HashSet;"
         | "Ljava/util/TreeSet;" => "Ljava/util/AbstractSet;"
         "Ljava/util/HashMap;"
         | "Ljava/util/WeakHashMap;" => "Ljava/util/AbstractMap;"
@@ -171,7 +173,12 @@ fn platform_interface(ty: str, goal: str) -> bool {
     match goal {
         "Ljava/lang/CharSequence;" => ty == "Ljava/lang/String;" || ty == "Ljava/lang/StringBuilder;" || ty == "Ljava/lang/StringBuffer;"
         "Ljava/lang/Comparable;" => ty == "Ljava/lang/String;" || ty == "Ljava/lang/Number;"
-        "Ljava/io/Serializable;" => ty == "Ljava/lang/String;" || ty == "Ljava/lang/Number;" || ty == "Ljava/lang/Boolean;" ||
+        "Ljava/lang/Cloneable;" => ty == "Ljava/util/ArrayList;" || ty == "Ljava/util/HashMap;" || ty == "Ljava/util/HashSet;" ||
+            ty == "Ljava/util/Hashtable;" || ty == "Ljava/util/concurrent/CopyOnWriteArrayList;"
+        "Ljava/util/Queue;" => ty == "Ljava/util/AbstractQueue;"
+        "Ljava/util/concurrent/BlockingQueue;" => ty == "Ljava/util/concurrent/LinkedBlockingQueue;"
+        "Ljava/io/Serializable;" => ty == "Ljava/util/concurrent/LinkedBlockingQueue;" || ty == "Ljava/util/Hashtable;" ||
+            ty == "Ljava/util/concurrent/CopyOnWriteArrayList;" || ty.starts_with("Ldroidless/runtime/Unmodifiable") || ty == "Ljava/lang/String;" || ty == "Ljava/lang/Number;" || ty == "Ljava/lang/Boolean;" ||
             ty == "Ljava/util/HashMap;" || ty == "Ljava/util/ArrayList;" || ty == "Ljava/util/HashSet;"
         "Ljava/util/List;" | "Ljava/util/RandomAccess;" => ty == "Ljava/util/AbstractList;" || ty == "Ljava/util/concurrent/CopyOnWriteArrayList;"
         "Ljava/util/Set;" => ty == "Ljava/util/AbstractSet;"
