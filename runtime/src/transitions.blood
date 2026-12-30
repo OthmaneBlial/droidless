@@ -82,13 +82,23 @@ fn deliver_results(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Erro
     vm.heap[i].items.clear()
     for n in 0..pending.len()/3 {
         let p = n * 3
-        let _ = call(apk, mut vm, "", "onActivityResult(IILandroid/content/Intent;)V",
+        let _ = lifecycle(apk, mut vm, "onActivityResult(IILandroid/content/Intent;)V",
             [h, pending[p], pending[p+1], pending[p+2]])?
     }
 }
 
+fn lifecycle(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> ResultWord needs { Platform } fails { Error } {
+    if vm.trace_lifecycle {
+        let ty = vm.get(args[0])?.ty.clone()
+        let prefix = if apk.is_a(ty, FRAGMENT) { "fragment " } else { "" }
+        let name = sig.split("(")
+        vm.trace.push("${prefix}lifecycle: $ty->${name[0]}\n")
+    }
+    call(apk, mut vm, "", sig, args)?
+}
+
 fn phase(apk: Apk, mut vm: Vm, h: u64, stage: str) needs { Platform } fails { Error } {
-    let _ = call(apk, mut vm, "", "on$stage()V", [h])?
+    let _ = lifecycle(apk, mut vm, "on$stage()V", [h])?
     match stage {
         "Start" => fragment_phase(apk, mut vm, h, 3)?
         "Resume" => fragment_phase(apk, mut vm, h, 4)?

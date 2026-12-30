@@ -24,7 +24,8 @@ assets = root / "examples/images/assets"
 # Each step starts a fresh process. Only steps of the same case share a private data root.
 cases = {
     "SimpleCalculator": [(["--click", "9", "--click", "/", "--click", "3", "--click", "="], ["3"])],
-    "KasCalc": [(["--click", "9", "--click", "√"], ["3.0"])],
+    "KasCalc": [(["--click", "9", "--click", "√"], ["3.0"]),
+                (["--key", "7", "--key", "-", "--key", "5", "--key", "="], ["2.0"])],
     "notepad-v1.0.0": [
         ([], ["Notes", "You have no notes!", "＋"]),
         (["--click", "＋", "--input", "Café", "--input-at", "1", "Body", "--back"], ["Café", "Body"]),

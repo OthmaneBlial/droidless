@@ -1,0 +1,59 @@
+namespace droidless
+
+const KEY_EVENT: str = "Landroid/view/KeyEvent;"
+
+fn keycode(text: str) -> u64 {
+    if text.len() != 1 { return 0 }
+    let bytes: [u8] = text
+    let c = bytes[0].to_u64()
+    if c >= 48 && c <= 57 { return 7 + c - 48 }
+    if c >= 65 && c <= 90 { return 29 + c - 65 }
+    if c >= 97 && c <= 122 { return 29 + c - 97 }
+    match c {
+        42 => 17, 44 => 55, 46 => 56, 32 => 62, 10 | 13 => 66, 8 | 127 => 67
+        45 => 69, 61 => 70, 47 => 76, 43 => 81
+        _ => 0
+    }
+}
+
+fn Vm.key_target(vm: Vm) -> u64 fails { Error } {
+    let first = 0u64
+    for h in vm.reachable()? {
+        let v = vm.view(h)?
+        if !v.enabled || v.key_listener == 0 { continue }
+        if vm.focus == h { return h }
+        if first == 0 { first = h }
+    }
+    first
+}
+
+fn key_event(apk: Apk, mut vm: Vm, h: u64, text: str, down: bool) -> bool needs { Platform } fails { Error } {
+    let code = keycode(text)
+    if code == 0 || h == 0 || vm.key_target()? != h { return false }
+    let listener = vm.view(h)?.key_listener
+    let ev = vm.alloc(KEY_EVENT)?
+    vm.set(ev, "action", if down { 0 } else { 1 })?
+    vm.set(ev, "keycode", code)?
+    let result = call(apk, mut vm, "", "onKey(Landroid/view/View;ILandroid/view/KeyEvent;)Z", [listener, h, code, ev])?
+    result.bits != 0
+}
+
+test "KeyEvent consumption, paired actions and lifecycle trace come from the guest" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm { trace_lifecycle: true }
+        launch(apk, mut vm)?
+        assert vm.trace.contains("MainActivity;->onResume\n")
+        let h = vm.key_target()?
+        event(apk, mut vm, "key-down", h, "9")?
+        assert vm.key_consumed && snapshot(vm)?.contains("key 16")
+        event(apk, mut vm, "key-up", h, "9")?
+        assert !vm.key_consumed
+        event(apk, mut vm, "--key", 0, "A")?
+        assert snapshot(vm)?.contains("key 29")
+        assert (try event(apk, mut vm, "--key", 0, "XY")).is_err()
+        event(apk, mut vm, "--back", 0, "")?
+        assert vm.trace.contains("MainActivity;->onDestroy\n")
+        assert !key_event(apk, mut vm, h, "9", true)?
+    }
+}

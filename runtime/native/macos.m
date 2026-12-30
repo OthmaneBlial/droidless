@@ -573,7 +573,10 @@ void dl_run(void *opaque) {
                 if ((event.type == NSEventTypeKeyDown || event.type == NSEventTypeKeyUp) && event.keyCode == 53 && !(event.modifierFlags&NSEventModifierFlagCommand)) {
                     if (event.type == NSEventTypeKeyDown && !host.callback(host.context, 5, 0, NULL, NULL)) host.running = NO;
                     consumed = 1;
-                } else if (target.keyTarget && (event.type == NSEventTypeKeyDown || event.type == NSEventTypeKeyUp) && !(event.modifierFlags&NSEventModifierFlagCommand)) {
+                } else if (target.keyTarget && (event.type == NSEventTypeKeyDown || event.type == NSEventTypeKeyUp) &&
+                           !(event.modifierFlags&NSEventModifierFlagCommand) &&
+                           // The active field editor delivers committed text, including composed characters.
+                           (![target.window.firstResponder isKindOfClass:NSTextView.class] || event.keyCode == 36)) {
                     int result = host.callback(host.context, event.type == NSEventTypeKeyDown ? 3 : 4, target.keyTarget, event.charactersIgnoringModifiers.UTF8String, NULL);
                     if (!result) host.running = NO;
                     consumed = result == 2;

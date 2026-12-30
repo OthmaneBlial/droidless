@@ -8,7 +8,7 @@ extern uint32_t droidless_event(uint64_t, const uint8_t *, size_t, uint64_t, con
 extern uint32_t droidless_image(uint64_t, uint64_t, uint8_t *, size_t);
 extern uint32_t droidless_read(uint64_t, uint8_t *, size_t);
 
-typedef struct { uint64_t session; void *window; int status; bool picker; double origin, wake; } Surface;
+typedef struct { uint64_t session; void *window; int status; bool picker, consumed; uint64_t keyTarget; double origin, wake; } Surface;
 
 static void drawNode(Surface *s, NSDictionary *node, size_t parentTarget, double alpha) {
     NSDictionary *v = node[@"view"], *r = node[@"rect"];
@@ -23,7 +23,7 @@ static void drawNode(Surface *s, NSDictionary *node, size_t parentTarget, double
         .background = [v[@"background"] unsignedIntValue],
         .has_background = [v[@"has_background"] boolValue] || [v[@"background"] unsignedIntValue] != 0,
         .gravity = [v[@"gravity"] unsignedIntValue],
-        .key_listener = [v[@"key_listener"] unsignedLongLongValue] != 0,
+        .key_listener = s->keyTarget == [node[@"handle"] unsignedLongLongValue],
         .image_scale = [v[@"image_scale"] intValue],
         .choice = node[@"choice"], .radius = [v[@"radius"] floatValue],
         .x = [r[@"x"] floatValue], .y = [r[@"y"] floatValue],
@@ -62,6 +62,8 @@ static int refresh(Surface *s, bool options) {
         return 0;
     }
     if ([frame[@"trace"] length]) fputs([frame[@"trace"] UTF8String], stderr);
+    s->consumed = [frame[@"keyConsumed"] boolValue];
+    s->keyTarget = [frame[@"keyTarget"] unsignedLongLongValue];
     s->picker = [frame[@"picker"] boolValue];
     if ([frame[@"exit"] intValue] != 0) {
         fprintf(stderr, "DROIDLESS: guest exited with code %d\n", [frame[@"exit"] intValue]);
@@ -106,6 +108,8 @@ static int receive(void *context, uint32_t kind, size_t handle, const char *text
     switch (kind) {
         case 1: op = "click"; break;
         case 2: op = "input"; break;
+        case 3: op = "key-down"; break;
+        case 4: op = "key-up"; break;
         case 5: op = "--back"; break;
         case 10: op = "focus"; break;
         case 13: op = "choose"; break;
@@ -144,7 +148,8 @@ static int receive(void *context, uint32_t kind, size_t handle, const char *text
     uint64_t elapsed = (uint64_t)(1000 * MAX(0, NSProcessInfo.processInfo.systemUptime - s->origin));
     if (!droidless_time(s->session, elapsed, dl_has_window_focus(s->window))) { s->status = 1; return 0; }
     droidless_event(s->session, (const uint8_t *)op, strlen(op), handle, (const uint8_t *)text, text ? strlen(text) : 0);
-    return refresh(s, kind == 8) ? 2 : 0;
+    if (!refresh(s, kind == 8)) return 0;
+    return (kind == 3 || kind == 4) && !s->consumed ? 1 : 2;
 }
 
 int32_t droidless_window(uint64_t session, uint32_t width, uint32_t height) {

@@ -106,8 +106,8 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
         NSTextView *editor = (id)window.firstResponder;
         verify([editor isKindOfClass:NSTextView.class], @"Expected field editor");
         [editor insertText:action[@"type"] replacementRange:NSMakeRange(editor.string.length, 0)];
-    } else if (action[@"type"] || action[@"back"]) {
-        NSString *text = action[@"type"] ?: @"\x1b";
+    } else if (action[@"type"] || action[@"keys"] || action[@"back"]) {
+        NSString *text = action[@"type"] ?: action[@"keys"] ?: @"\x1b";
         for (NSUInteger j = 0; j < text.length; ++j) {
             NSString *key = [text substringWithRange:NSMakeRange(j, 1)];
             for (int k = 0; k < 2; k++) {

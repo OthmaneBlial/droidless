@@ -1,10 +1,20 @@
 namespace droidless
 
 fn event(apk: Apk, mut vm: Vm, action: str, id: u64, text: str) needs { Platform } fails { Error } {
+    if action == "--key" {
+        if keycode(text) == 0 { fail problem("unsupported key $text") }
+        let h = vm.key_target()?
+        if h == 0 { fail problem("no View key listener") }
+        event(apk, mut vm, "key-down", h, text)?
+        if vm.key_target()? == h { event(apk, mut vm, "key-up", h, text)? }
+        return
+    }
     vm.budget = 0
+    vm.key_consumed = false
     vm.redraw = false
     match action {
         "tick" => {}
+        "key-down" | "key-up" => vm.key_consumed = key_event(apk, mut vm, id, text, action == "key-down")?
         "touch" => touch_input(apk, mut vm, id, text)?
         "--advance-ms" => {
             let delta = std.num.parse_u64(text) ?? fail problem("expected milliseconds")

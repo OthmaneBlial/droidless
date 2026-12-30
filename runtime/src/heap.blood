@@ -75,6 +75,8 @@ struct Vm {
     collections: u64 = 0
     tracing: bool = false
     trace_methods: bool = false
+    trace_lifecycle: bool = false
+    key_consumed: bool = false
     trace_framework: bool = false
     trace: str = ""
 }

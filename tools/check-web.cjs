@@ -433,7 +433,14 @@ async function check(browser) {
       for (const key of ['9', '√']) await page.locator(`[data-key="${key}"]`).click();
       await page.locator('#screen[data-frame="3"]').waitFor();
       assert.equal(await page.locator('#screen input').inputValue(), '3.0');
-      console.log('PASS invalid archive recovery, keyboard, mobile, Counter, Back and KasCalc');
+      await page.check('#tracing');
+      await choose(page, kas);
+      await page.locator('#screen[data-frame="1"] input').waitFor();
+      await page.keyboard.type('7-5=');
+      await page.locator('#screen[data-frame="9"]').waitFor();
+      assert.equal(await page.locator('#screen input').inputValue(), '2.0');
+      assert.match(await page.locator('#trace').textContent(), /->onKey\(/);
+      console.log('PASS invalid archive recovery, keyboard, mobile, Counter, Back and KasCalc onKey');
     }
     await page.close();
   }

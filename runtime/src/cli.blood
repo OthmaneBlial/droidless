@@ -85,6 +85,7 @@ fn options(args: [str], mut vm: Vm) -> Options fails { Error } {
         match arg {
             "--trace-bytecode" => vm.tracing = true
             "--trace-framework" => vm.trace_framework = true
+            "--trace-lifecycle" => vm.trace_lifecycle = true
             "--trace-methods" => vm.trace_methods = true
             "--stats" | "--heap-stats" => opts.stats = true
             "--headless" => opts.headless = true
@@ -112,7 +113,7 @@ fn options(args: [str], mut vm: Vm) -> Options fails { Error } {
                 if arg == "--tap" { opts.actions.push(Action { op: "touch", id: 1, text: "$x,$y" }) }
             }
             "--click-first-image" | "--cancel-documents" => opts.actions.push(Action { op: arg.clone() })
-            "--choose-at" | "--menu-item" | "--documents" | "--advance-ms" | "--click" | "--input" | "--input-at" | "--back" | "--focus-at" => {
+            "--key" | "--choose-at" | "--menu-item" | "--documents" | "--advance-ms" | "--click" | "--input" | "--input-at" | "--back" | "--focus-at" => {
                 let item = Action { op: arg.clone() }
                 if arg == "--input-at" || arg == "--focus-at" || arg == "--choose-at" {
                     item.id = std.num.parse_u64(operand(args, mut i)?.to_owned()) ?? fail problem("expected control index")
@@ -194,7 +195,7 @@ pub fn main() {
     provide { std.sys.Host, Screen, Platform } {
         let args = std.os.args()
         if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
-            std.sys.Stdio.eprintln("Usage: droidless run [--headless] APK [--size WIDTHxHEIGHT] [--click LABEL] [--menu-item TITLE] [--tap X Y] [--touch ACTION X Y] [--input TEXT] [--choose-at INDEX VALUE] [--documents FOLDER] [--click-first-image] [--back]\n  droidless inspect|manifest|dex|methods|classes|resources APK\n  droidless invoke APK METHOD [WORD ...]")
+            std.sys.Stdio.eprintln("Usage: droidless run [--headless] APK [--size WIDTHxHEIGHT] [--click LABEL] [--key CHAR] [--menu-item TITLE] [--tap X Y] [--touch ACTION X Y] [--input TEXT] [--choose-at INDEX VALUE] [--documents FOLDER] [--click-first-image] [--back]\n  [--trace-bytecode] [--trace-methods] [--trace-framework] [--trace-lifecycle] [--stats]\n  [--data-dir DIR | --ephemeral] [--focus-at INDEX] [--input-at INDEX TEXT] [--advance-ms MS]\n  droidless inspect|manifest|dex|methods|classes|resources APK\n  droidless invoke APK METHOD [WORD ...]")
             return
         }
         let vm = Vm {}

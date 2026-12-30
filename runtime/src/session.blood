@@ -37,7 +37,7 @@ fn render(app: Apk, vm: Vm) -> str fails { Error } {
         }
         layer = "\"dialog\":{\"handle\":$d,\"width\":${bounds.width},\"height\":${bounds.height},\"title\":${std.json.encode(title)}},\"underlay\":$base,"
     }
-    "{\"package\":${std.json.encode(app.manifest.package)},\"label\":${std.json.encode(app.manifest.label)},\"activity\":${std.json.encode(activity)},\"options\":$options,\"menu\":${std.json.encode(menu)},\"touch\":${has_touch(app, vm)?},\"tracking\":${vm.touch.owner != 0},\"picker\":${vm.picker != 0},\"instructions\":${vm.instructions},\"now\":${vm.now},\"wake\":${next_wake(vm)},\"trace\":${std.json.encode(vm.trace)},${layer}\"tree\":$tree}"
+    "{\"package\":${std.json.encode(app.manifest.package)},\"label\":${std.json.encode(app.manifest.label)},\"activity\":${std.json.encode(activity)},\"options\":$options,\"keyTarget\":${vm.key_target()?},\"keyConsumed\":${vm.key_consumed},\"menu\":${std.json.encode(menu)},\"touch\":${has_touch(app, vm)?},\"tracking\":${vm.touch.owner != 0},\"picker\":${vm.picker != 0},\"instructions\":${vm.instructions},\"now\":${vm.now},\"wake\":${next_wake(vm)},\"trace\":${std.json.encode(vm.trace)},${layer}\"tree\":$tree}"
 }
 
 fn fault_json(err: Error) -> str { "{\"error\":${std.json.encode(describe(err))}}" }

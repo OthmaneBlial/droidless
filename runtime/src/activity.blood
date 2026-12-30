@@ -17,7 +17,7 @@ fn enter(apk: Apk, mut vm: Vm, ty: str, intent: u64) needs { Platform } fails { 
     vm.set(intent, "caller", 0)?
     let _ = call(apk, mut vm, ty, "<init>()V", [h])?
     vm.set(h, "stage", 1)?
-    let _ = call(apk, mut vm, "", "onCreate(Landroid/os/Bundle;)V", [h, 0])?
+    let _ = lifecycle(apk, mut vm, "onCreate(Landroid/os/Bundle;)V", [h, 0])?
     fragment_phase(apk, mut vm, h, 2)?
     let _ = vm.child(h, "token", "Landroid/os/Binder;")?
     phase(apk, mut vm, h, "Start")?
@@ -33,7 +33,7 @@ fn launch(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
     let object = vm.alloc(app)?
     vm.application = object
     let _ = call(apk, mut vm, app, "<init>()V", [object])?
-    let _ = call(apk, mut vm, "", "onCreate()V", [object])?
+    let _ = lifecycle(apk, mut vm, "onCreate()V", [object])?
     let intent = vm.alloc(INTENT)?
     let action = vm.intern("android.intent.action.MAIN")?
     let comp = vm.component_name(apk.manifest.package, apk.manifest.main_activity)?
@@ -131,6 +131,11 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
         owner == "Landroid/view/animation/LinearInterpolator;" || owner == "Landroid/view/View$$AccessibilityDelegate;" ||
         owner == "Landroid/view/ViewOutlineProvider;") { return .Some(ResultWord {}) }
     if owner == DETECTOR || owner == SIMPLE_GESTURE { return gesture_api(apk, mut vm, owner, sig, args)? }
+    if owner == KEY_EVENT {
+        let h = reg(args,0)?
+        if sig == "getAction()I" { return .Some(single(vm.field(h,"action")?)) }
+        if sig == "getKeyCode()I" { return .Some(single(vm.field(h,"keycode")?)) }
+    }
     if owner == MOTION { return motion_api(mut vm, sig, args)? }
     if owner == VELOCITY { return velocity_api(mut vm, sig, args)? }
     if owner == "Landroid/view/Gravity;" { return gravity_api(mut vm, sig, args)? }

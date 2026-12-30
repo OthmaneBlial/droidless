@@ -12,8 +12,8 @@ fn fragment_to(apk: Apk, mut vm: Vm, f: u64, target: u64) needs { Platform } fai
         match level {
             1 => {
                 let activity = vm.field(f, "host")?
-                let _ = call(apk, mut vm, "", "onAttach(Landroid/app/Activity;)V", [f, activity])?
-                let _ = call(apk, mut vm, "", "onCreate(Landroid/os/Bundle;)V", [f, 0])?
+                let _ = lifecycle(apk, mut vm, "onAttach(Landroid/app/Activity;)V", [f, activity])?
+                let _ = lifecycle(apk, mut vm, "onCreate(Landroid/os/Bundle;)V", [f, 0])?
             }
             2 => {
                 let activity = vm.field(f, "host")?
@@ -22,17 +22,17 @@ fn fragment_to(apk: Apk, mut vm: Vm, f: u64, target: u64) needs { Platform } fai
                 let container = vm.field(f,"container")?
                 let parent = if container == 0 { 0u64 } else { vm.find(vm.field(activity,"content")?,container)? }
                 if container != 0 && parent == 0 { fail thrown("IllegalArgumentException","missing Fragment container $container") }
-                let root = call(apk, mut vm, "", "onCreateView(Landroid/view/LayoutInflater;Landroid/view/ViewGroup;Landroid/os/Bundle;)Landroid/view/View;",
+                let root = lifecycle(apk, mut vm, "onCreateView(Landroid/view/LayoutInflater;Landroid/view/ViewGroup;Landroid/os/Bundle;)Landroid/view/View;",
                     [f, inflater, parent, 0])?.bits
                 vm.set(f, "view", root)?
                 if root != 0 {
                     if parent != 0 { vm.attach(apk,parent,root,-1)? }
-                    let _ = call(apk,mut vm,"","onViewCreated(Landroid/view/View;Landroid/os/Bundle;)V",[f,root,0])?
+                    let _ = lifecycle(apk, mut vm, "onViewCreated(Landroid/view/View;Landroid/os/Bundle;)V",[f,root,0])?
                 }
-                let _ = call(apk, mut vm, "", "onActivityCreated(Landroid/os/Bundle;)V", [f, 0])?
+                let _ = lifecycle(apk, mut vm, "onActivityCreated(Landroid/os/Bundle;)V", [f, 0])?
             }
-            3 => { let _ = call(apk, mut vm, "", "onStart()V", [f])? }
-            4 => { let _ = call(apk, mut vm, "", "onResume()V", [f])? }
+            3 => { let _ = lifecycle(apk, mut vm, "onStart()V", [f])? }
+            4 => { let _ = lifecycle(apk, mut vm, "onResume()V", [f])? }
             _ => fail problem("invalid Fragment state")
         }
     }
@@ -40,10 +40,10 @@ fn fragment_to(apk: Apk, mut vm: Vm, f: u64, target: u64) needs { Platform } fai
         level -= 1
         vm.set(f, "stage", level)?
         match level {
-            3 => { let _ = call(apk, mut vm, "", "onPause()V", [f])? }
-            2 => { let _ = call(apk, mut vm, "", "onStop()V", [f])? }
+            3 => { let _ = lifecycle(apk, mut vm, "onPause()V", [f])? }
+            2 => { let _ = lifecycle(apk, mut vm, "onStop()V", [f])? }
             1 => {
-                let _ = call(apk, mut vm, "", "onDestroyView()V", [f])?
+                let _ = lifecycle(apk, mut vm, "onDestroyView()V", [f])?
                 let view = vm.field(f,"view")?
                 if view != 0 {
                     let parent = vm.field(view,"parent")?
@@ -52,8 +52,8 @@ fn fragment_to(apk: Apk, mut vm: Vm, f: u64, target: u64) needs { Platform } fai
                 vm.set(f, "view", 0)?
             }
             _ => {
-                let _ = call(apk, mut vm, "", "onDestroy()V", [f])?
-                let _ = call(apk, mut vm, "", "onDetach()V", [f])?
+                let _ = lifecycle(apk, mut vm, "onDestroy()V", [f])?
+                let _ = lifecycle(apk, mut vm, "onDetach()V", [f])?
                 vm.set(f, "host", 0)?
                 vm.set(f, "manager", 0)?
             }

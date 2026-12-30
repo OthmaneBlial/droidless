@@ -128,3 +128,6 @@ with tempfile.TemporaryDirectory() as tmp:
             replay(calc, steps, trace=case["trace_sha256"], size=reference["size"])
         replay(apk("KasCalc.apk", "com.kasroudra.kascalc"),
                [{"click": "9"}, {"click": "√"}, {"expect": "3.0"}])
+        replay(apk("KasCalc.apk", "com.kasroudra.kascalc"), [{"keys": "7-5="}, {"expect": "2.0"}],
+               trace="84850468f7772b0573ff171146185d7ab643d358aa41ef7fe9ae95309223a5cc",
+               callbacks=["Lcom/kasroudra/kascalc/Calculator$31;->onKey(Landroid/view/View;ILandroid/view/KeyEvent;)Z"])
