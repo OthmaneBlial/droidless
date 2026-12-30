@@ -12,7 +12,7 @@ from catalog import catalog, corpus, obtain
 
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--binary", type=Path, default=root / "target/release/droidless")
+parser.add_argument("--binary", type=Path, default=root / "target/blood/droidless")
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument("--fixtures-only", action="store_true")
 mode.add_argument("--corpus", action="store_true", help="run the extended catalog actions")

@@ -11,8 +11,9 @@ from catalog import catalog, corpus, obtain
 
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--binary", type=Path, default=root / "target/release/droidless")
+parser.add_argument("--binary", type=Path, default=root / "target/blood/droidless")
 parser.add_argument("--reference", action="store_true", help="use the pinned release's document harness")
+parser.add_argument("--fixtures-only", action="store_true", help="run only the bundled fixtures")
 parser.add_argument("--corpus", action="store_true", help="check the extended public APK catalog")
 parser.add_argument("names", nargs="*")
 args = parser.parse_args()
@@ -159,7 +160,9 @@ def replay_public(name):
 
 if args.corpus and args.reference:
     parser.error("the extended corpus targets Blood")
-targets = corpus if args.corpus else cases
+if args.fixtures_only and args.corpus:
+    parser.error("choose bundled fixtures or the extended corpus")
+targets = corpus if args.corpus else {k: v for k, v in cases.items() if not args.fixtures_only or k not in packages}
 failures = 0
 for name in args.names or targets:
     if name not in targets:

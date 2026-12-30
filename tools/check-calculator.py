@@ -17,8 +17,7 @@ if not __debug__:
     raise SystemExit("Run without -O to enable assertions")
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--binary", type=Path, default=root / "target/release/droidless")
-parser.add_argument("--backend", choices=["rust", "blood"])
+parser.add_argument("--binary", type=Path, default=root / "target/blood/droidless")
 args = parser.parse_args()
 reference = json.loads((root / "compatibility/simple-calculator.json").read_text())
 apk = root / "artifacts/apks/SimpleCalculator.apk"
@@ -26,8 +25,6 @@ if hashlib.sha256(apk.read_bytes()).hexdigest() != reference["apk_sha256"]:
     raise SystemExit("Simple Calculator APK checksum mismatch")
 command = [args.binary, "run", "--headless", "--ephemeral", "--trace-bytecode",
            "--size", reference["size"], apk]
-if args.backend:
-    command.extend(["--backend", args.backend])
 
 
 def check(keys, expected):
@@ -53,9 +50,3 @@ for case in reference["scenarios"]:
     assert len(trace.splitlines()) == case["instructions"], case
     assert hashlib.sha256(trace).hexdigest() == case["trace_sha256"], case
     print("PASS", case["keys"], "→", repr(text), case["instructions"], "instructions")
-
-if args.backend == "blood":
-    # Counter's class initializer uses sput. An implicit Rust fallback would pass.
-    p = subprocess.run([args.binary, "run", "--backend", "blood", "--ephemeral", "--headless",
-                        root / "fixtures/generated/counter.apk"], capture_output=True, timeout=30)
-    assert p.returncode and b"unsupported Blood DEX opcode 0x67" in p.stderr, p.stderr

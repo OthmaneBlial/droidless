@@ -11,7 +11,7 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 p = argparse.ArgumentParser()
-p.add_argument("--binary", type=Path, default=root / "target/release/droidless")
+p.add_argument("--binary", type=Path, default=root / "target/blood/droidless")
 p.add_argument("--gallery", action="store_true", help="stop after the image and gallery checks")
 p.add_argument("--calculators", action="store_true", help="only run calculator cases, without writing the full replay receipt")
 args = p.parse_args()
