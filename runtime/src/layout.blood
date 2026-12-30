@@ -23,7 +23,7 @@ fn desired(vm: Vm, h: u64, depth: u64) -> Rect fails { Error } {
     let height = 0.0f64
     let children = vm.get(h)?.items
     if children.is_empty() {
-        let font = std.num.clamp(positive(v.text_size), 10.0, 72.0)
+        let font = std.num.clamp(positive(v.text_size), 10.0, 256.0)
         let size = units(v.text).to_f64()
         w = std.num.max(48.0, size * font * 0.58 + 18.0)
         height = match v.kind {

@@ -75,6 +75,18 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
             return .Some(call(apk,mut vm,"","onOptionsItemSelected(Landroid/view/MenuItem;)Z",[h,reg(args,2)?])?)
         }
         "onOptionsItemSelected(Landroid/view/MenuItem;)Z" => return .Some(single(0))
+        "requestWindowFeature(I)Z" => {
+            let win = vm.window(h)?
+            return window_api(apk, mut vm, "requestFeature(I)Z", [win,b])?
+        }
+        // The guest can lock its orientation. The host viewport stays at the requested size.
+        "setRequestedOrientation(I)V" => vm.set(h,"orientation",b)?
+        "getRequestedOrientation()I" => return .Some(single(vm.get(h)?.fields.get("orientation") ?? 0xffffffff))
+        "getActionBar()Landroid/app/ActionBar;" => {
+            let win = vm.window(h)?
+            if vm.field(win,"features")? & 2 != 0 { return .Some(single(0)) }
+            return .Some(single(vm.child(h,"actionBar",ACTION_BAR)?))
+        }
         "getWindow()Landroid/view/Window;" => return .Some(single(vm.window(h)?))
         "getComponentName()Landroid/content/ComponentName;" => {
             let intent = vm.field(h, "intent")?
@@ -158,6 +170,18 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     if owner == CONTENT_VALUES { return values_api(mut vm, sig, args)? }
     if owner == DB_CURSOR { return cursor_api(mut vm, sig, args)? }
     if owner == DIALOG || owner == "Landroid/content/DialogInterface;" { return dialog_api(apk,mut vm,sig,args)? }
+    if owner == "Landroid/media/RingtoneManager;" && sig == "getRingtone(Landroid/content/Context;Landroid/net/Uri;)Landroid/media/Ringtone;" {
+        // Neither host exposes a system tone provider. Android reports an unavailable tone as null.
+        let uri = reg(args,1)?
+        if uri != 0 && vm.get(uri)?.ty != URI { fail problem("invalid ringtone Uri") }
+        return .Some(single(0))
+    }
+    if owner == ACTION_BAR { return bar_api(mut vm,sig,args)? }
+    if owner == "Landroid/preference/PreferenceManager;" &&
+        sig == "getDefaultSharedPreferences(Landroid/content/Context;)Landroid/content/SharedPreferences;" {
+        if !apk.is_a(vm.get(reg(args,0)?)?.ty,"Landroid/content/Context;") { fail problem("invalid preference context") }
+        return .Some(single(preferences(mut vm,"${apk.manifest.package}_preferences",0)?))
+    }
     if owner == WINDOW { return window_api(apk, mut vm, sig, args)? }
     if owner == INFLATER { return inflater_api(apk, mut vm, sig, args)? }
     if app_service(apk, mut vm, owner, sig, args)? is .Some(v) { return .Some(v) }
@@ -217,6 +241,9 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
                 let prefix = "${apk.manifest.package}."
                 let name = if cls.starts_with(prefix) { cls[prefix.len()..cls.len()].clone() } else { cls.clone() }
                 return .Some(single(preferences(mut vm, name, reg(args, 1)?)?))
+            }
+            "getBaseContext()Landroid/content/Context;" => {
+                return .Some(single(vm.child(reg(args,0)?,"base","Landroid/content/Context;")?))
             }
             "getApplicationContext()Landroid/content/Context;" => return .Some(single(vm.application))
             "getPackageName()Ljava/lang/String;" => return vm_reply(mut vm, apk.manifest.package.clone())?

@@ -85,7 +85,7 @@ function draw(node, active, parent = main, inherited = 0, alpha = 1) {
   el.style.height = rect.height + 'px';
   el.style.opacity = alpha * v.alpha;
   el.style.color = v.text_color ? color(v.text_color) : '';
-  el.style.backgroundColor = v.background ? color(v.background) : '';
+  el.style.backgroundColor = v.has_background || v.background ? color(v.background) : '';
   el.style.fontSize = Math.min(256, Math.max(1, v.text_size)) + 'px';
   el.style.textAlign = (v.gravity & 7) === 5 ? 'right' : (v.gravity & 7) === 1 ? 'center' : '';
   el.style.justifyContent = el.style.textAlign === 'right' ? 'flex-end' : el.style.textAlign;
@@ -112,6 +112,7 @@ function draw(node, active, parent = main, inherited = 0, alpha = 1) {
     if (tag === 'button') {
       el.disabled = !v.enabled || (!target && !screen.classList.contains('touch'));
       el.dataset.key = v.text;
+      el.style.borderColor = v.has_background ? 'transparent' : '';
       el.style.backgroundImage = images.has(v.image) ? 'url(' + images.get(v.image) + ')' : '';
       el.style.backgroundSize = 'contain';
       el.style.backgroundRepeat = 'no-repeat';

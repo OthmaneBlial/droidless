@@ -33,9 +33,11 @@ fn text_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<R
     let a = reg(args, 0) ?? 0
     let b = reg(args, 1) ?? 0
     let c = reg(args, 2) ?? 0
-    if sig == "format(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;" {
-        let format = vm.get(a)?.text.clone()
-        let result = format_text(apk, mut vm, format, b)?
+    let localized = sig == "format(Ljava/util/Locale;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;"
+    if localized || sig == "format(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;" {
+        if localized && a != 0 && vm.get(a)?.ty != LOCALE { fail problem("invalid format locale") }
+        let format = vm.get(if localized { b } else { a })?.text.clone()
+        let result = format_text(apk, mut vm, format, if localized { c } else { b })?
         return vm_reply(mut vm, move result)?
     }
     if sig == "<init>()V" || sig == "<init>(I)V" { return .Some(ResultWord {}) }

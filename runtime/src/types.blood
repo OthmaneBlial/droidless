@@ -112,6 +112,7 @@ fn platform_parent(ty: str) -> str {
         "Ljava/util/concurrent/FutureTask;" => "Ljava/util/concurrent/RunnableFuture;"
         "Ljava/util/concurrent/RunnableFuture;" => "Ljava/util/concurrent/Future;"
         "Ldroidless/runtime/UnmodifiableList;" => "Ljava/util/AbstractList;"
+        "Ljava/util/LinkedHashSet;" => "Ljava/util/HashSet;"
         "Ldroidless/runtime/UnmodifiableSet;"
         | "Ljava/util/HashSet;"
         | "Ljava/util/TreeSet;" => "Ljava/util/AbstractSet;"

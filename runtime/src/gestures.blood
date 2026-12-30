@@ -147,9 +147,10 @@ fn gesture_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Optio
     }
     let b = reg(args,1) ?? 0
     match sig {
+        "<init>(Landroid/view/GestureDetector$$OnGestureListener;)V" |
         "<init>(Landroid/content/Context;Landroid/view/GestureDetector$$OnGestureListener;)V" |
         "<init>(Landroid/content/Context;Landroid/view/GestureDetector$$OnGestureListener;Landroid/os/Handler;)V" => {
-            let listener = reg(args,2)?
+            let listener = reg(args,if args.len() == 2 { 1u64 } else { 2u64 })?
             let ty = vm.get(listener)?.ty.clone()
             if !apk.is_a(ty, GESTURE_LISTENER) { fail problem("expected OnGestureListener") }
             let handler = reg(args,3) ?? 0

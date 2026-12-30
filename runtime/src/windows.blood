@@ -1,5 +1,28 @@
 namespace droidless
 
+const ACTION_BAR: str = "Landroid/app/ActionBar;"
+
+fn bar_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args,0)?
+    if sig == "isShowing()Z" { return .Some(truth(vm.field(h,"hidden")? == 0)) }
+    if sig == "show()V" || sig == "hide()V" {
+        vm.set(h,"hidden",truth(sig == "hide()V").bits)?
+        return .Some(ResultWord {})
+    }
+    let bits = vm.get(h)?.fields.get("display") ?? 10
+    if sig == "getDisplayOptions()I" { return .Some(single(bits)) }
+    let mask = match sig {
+        "setDisplayUseLogoEnabled(Z)V" => 1u64
+        "setDisplayShowHomeEnabled(Z)V" => 2u64
+        "setDisplayHomeAsUpEnabled(Z)V" => 4u64
+        "setDisplayShowTitleEnabled(Z)V" => 8u64
+        "setDisplayShowCustomEnabled(Z)V" => 16u64
+        _ => return .None
+    }
+    vm.set(h, "display", if reg(args,1)? != 0 { bits | mask } else { bits & (mask ^ 0xffffffff) })?
+    .Some(ResultWord {})
+}
+
 fn Vm.window(mut vm: Vm, owner: u64) -> u64 fails { Error } {
     let win = vm.child(owner, "window", WINDOW)?
     if vm.field(win, "owner")? == 0 {
@@ -41,6 +64,14 @@ fn window_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord>
         "setTitle(Ljava/lang/CharSequence;)V" => {
             let p = vm.window_attributes(win)?
             vm.set(p,"title",b)?
+        }
+        "getStatusBarColor()I" => return .Some(single(vm.field(win,"statusBarColor")?))
+        "setStatusBarColor(I)V" => vm.set(win,"statusBarColor",b)?
+        "getNavigationBarColor()I" => return .Some(single(vm.field(win,"navigationBarColor")?))
+        "setNavigationBarColor(I)V" => vm.set(win,"navigationBarColor",b)?
+        "setSoftInputMode(I)V" | "setFormat(I)V" => {
+            let p = vm.window_attributes(win)?
+            vm.set(p, if sig.starts_with("setSoft") { "softInputMode" } else { "format" }, b)?
         }
         "setAttributes(Landroid/view/WindowManager$$LayoutParams;)V" | "setLayout(II)V" | "setGravity(I)V" |
         "addFlags(I)V" | "clearFlags(I)V" | "setFlags(II)V" => {

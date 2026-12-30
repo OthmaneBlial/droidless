@@ -21,7 +21,7 @@ static void drawNode(Surface *s, NSDictionary *node, size_t parentTarget, double
         .enabled = [v[@"enabled"] boolValue], .editable = [v[@"editable"] boolValue],
         .foreground = [v[@"text_color"] unsignedIntValue] ?: 0xff20212a,
         .background = [v[@"background"] unsignedIntValue],
-        .has_background = [v[@"background"] unsignedIntValue] != 0,
+        .has_background = [v[@"has_background"] boolValue] || [v[@"background"] unsignedIntValue] != 0,
         .gravity = [v[@"gravity"] unsignedIntValue],
         .key_listener = [v[@"key_listener"] unsignedLongLongValue] != 0,
         .image_scale = [v[@"image_scale"] intValue],

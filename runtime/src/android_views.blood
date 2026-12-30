@@ -49,6 +49,9 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
         "dispatchTouchEvent(Landroid/view/MotionEvent;)Z" => return .Some(truth(dispatch_view_touch(apk, mut vm, a, b)?))
         "onInterceptTouchEvent(Landroid/view/MotionEvent;)Z" => return .Some(single(0))
         "onTouchEvent(Landroid/view/MotionEvent;)Z" => return .Some(truth(view_touch(apk, mut vm, a, b)?))
+        "setHapticFeedbackEnabled(Z)V" => vm.set(a,"haptic",b)?
+        "isHapticFeedbackEnabled()Z" => return .Some(single(vm.get(a)?.fields.get("haptic") ?? 1))
+        "performHapticFeedback(I)Z" | "performHapticFeedback(II)Z" => return .Some(truth(false))
         "performClick()Z" => return .Some(truth(perform_click(apk, mut vm, a)?))
         "getContext()Landroid/content/Context;" => return .Some(single(vm.field(a, "context")?))
         "addTextChangedListener(Landroid/text/TextWatcher;)V" | "removeTextChangedListener(Landroid/text/TextWatcher;)V" => {

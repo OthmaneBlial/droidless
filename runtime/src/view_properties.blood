@@ -193,6 +193,7 @@ fn view_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
                 vm.set(h, "background", bg)?
                 if bg != 0 { let _ = call(apk, mut vm, "", "setCallback(Landroid/graphics/drawable/Drawable$$Callback;)V", [bg, h])? }
                 let i = vm.view_id(h)?
+                vm.views[i].has_background = bg == 0 || apk.is_a(vm.get(bg)?.ty,COLOR_DRAWABLE)
                 vm.views[i].background = if bg != 0 && apk.is_a(vm.get(bg)?.ty, COLOR_DRAWABLE) { vm.get(bg)?.bits } else { 0 }
                 if bg != 0 && apk.is_a(vm.get(bg)?.ty,SELECTOR) {
                     let _ = call(apk,mut vm,"","refreshDrawableState()V",[h])?

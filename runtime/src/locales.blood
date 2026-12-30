@@ -27,13 +27,15 @@ fn locale_call(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<R
         return .Some(ResultWord {})
     }
     if ty == LOCALE {
-        // shortcut: the shared resource configuration is en_US until hosts supply locale overrides.
+        if sig == "getDefault()Ljava/util/Locale;" { return .Some(single(shared_object(mut vm,LOCALE)?)) }
+        let text = vm.get(a)?.text
+        let name = if vm.field(a,"root")? != 0 { "" } else if text.is_empty() { "en_US" } else { text.clone() }
+        let country = if name.len() == 5 { name[3..5].clone() } else { "" }
         return match sig {
-            "getDefault()Ljava/util/Locale;" => .Some(single(shared_object(mut vm,LOCALE)?))
-            "getLanguage()Ljava/lang/String;" => vm_reply(mut vm,"en")?
-            "getCountry()Ljava/lang/String;" => vm_reply(mut vm,"US")?
+            "getLanguage()Ljava/lang/String;" => vm_reply(mut vm,if name.is_empty() { "" } else { "en" })?
+            "getCountry()Ljava/lang/String;" => vm_reply(mut vm,country)?
             "getVariant()Ljava/lang/String;" => vm_reply(mut vm,"")?
-            "toString()Ljava/lang/String;" => vm_reply(mut vm,"en_US")?
+            "toString()Ljava/lang/String;" => vm_reply(mut vm,name)?
             _ => .None
         }
     }
@@ -42,7 +44,10 @@ fn locale_call(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<R
         sig == "getBundle(Ljava/lang/String;)Ljava/util/ResourceBundle;" {
         if a == 0 || (args.len() > 1 && b == 0) { fail null_error() }
         let base = vm.text(a)?
-        for suffix in ["_en_US", "_en", ""] {
+        let specific = if b == 0 || vm.get(b)?.text.is_empty() { "_en_US" } else { "_${vm.get(b)?.text}" }
+        let root = b != 0 && vm.field(b,"root")? != 0
+        for suffix in [specific, "_en", ""] {
+            if root && !suffix.is_empty() { continue }
             let name = descriptor("$base$suffix")
             if !apk.classes.contains(name) || !apk.is_a(name,RES_BUNDLE) { continue }
             init_class(apk, mut vm, name)?

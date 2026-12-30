@@ -101,6 +101,8 @@ fn number_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWor
         }
         "valueOf(D)Ljava/lang/Double;" | "valueOf(J)Ljava/lang/Long;" =>
             return .Some(single(boxed(mut vm, owner, pair(args, 0)?)?))
+        "valueOf(C)Ljava/lang/Character;" => return .Some(single(boxed(mut vm,owner,a & 0xffff)?))
+        "charValue()C" => return .Some(single(vm.get(a)?.bits & 0xffff))
         "valueOf(I)Ljava/lang/Integer;" | "valueOf(Z)Ljava/lang/Boolean;" | "valueOf(F)Ljava/lang/Float;" =>
             return .Some(single(boxed(mut vm, owner, a)?))
         "valueOf(Ljava/lang/String;)Ljava/lang/Integer;" | "valueOf(Ljava/lang/String;)Ljava/lang/Long;" => {

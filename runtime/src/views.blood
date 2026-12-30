@@ -23,6 +23,7 @@ struct View {
     text_size: f64 = 18.0
     text_color: u64 = 0
     background: u64 = 0
+    has_background: bool = false
     alpha: f64 = 1.0
     gravity: u64 = 0
     layout_gravity: u64 = 0
@@ -185,7 +186,9 @@ fn apply_attr(mut v: View, key: str, a: Value) {
         "stretchMode" => v.stretch = d
         "textSize" => v.text_size = dimension(a)
         "textColor" => { if a.kind >= 28 { v.text_color = d } }
-        "background" => { if a.kind >= 28 { v.background = d } }
+        "background" => {
+            if a.kind >= 28 { v.background = d; v.has_background = true }
+        }
         "layout_width" => v.width = dimension(a)
         "layout_height" => v.height = dimension(a)
         "layout_weight" => v.weight = dimension(a)
@@ -209,10 +212,8 @@ fn apply_xml(apk: Apk, mut v: View, e: Element) fails { Error } {
         let key = attr.name
         let a = attr.value
         if a.kind == 1 && key != "id" && a.data != 0 {
-            if apk.resources.entries.contains(a.data) {
-                let value = apk.resources.resolve(a.data)?
-                if value.kind != 0 { apply_attr(mut v, key, value) }
-            }
+            let value = apk.resources.resolved([], a, true)?.value
+            if value.kind != 0 && value.kind != 1 && value.kind != 2 { apply_attr(mut v, key, value) }
         } else if a.kind != 2 {
             apply_attr(mut v, key, a)
         }

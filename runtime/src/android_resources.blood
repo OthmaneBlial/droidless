@@ -12,7 +12,13 @@ fn Vm.configuration(mut vm: Vm, h: u64) fails { Error } {
     vm.set(h, "keyboard", 2)?
     vm.set(h, "screenWidthDp", w)?
     vm.set(h, "screenHeightDp", height)?
-    vm.set(h, "smallestScreenWidthDp", if w < height { w } else { height })?
+    let short_side = std.num.min(w,height)
+    let long_side = std.num.max(w,height)
+    let size = if long_side < 470 { 1u64 } else if short_side >= 720 && long_side >= 960 { 4u64 }
+        else if short_side >= 480 && long_side >= 640 { 3u64 } else { 2u64 }
+    let long_bits = if size != 1 && long_side*3/5 + 1 >= short_side { 0x20u64 } else { 0x10u64 }
+    vm.set(h, "screenLayout", size | long_bits | 0x40)?
+    vm.set(h, "smallestScreenWidthDp", short_side)?
     vm.set(h, "densityDpi", 160)?
     vm.set(h, "fontScale", 0x3f800000)?
 }
@@ -94,7 +100,7 @@ fn resource_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWor
         "getBoolean(I)Z" => .Some(truth(v.value.data != 0))
         "getInteger(I)I" => .Some(single(v.value.data))
         "getString(I)Ljava/lang/String;" | "getText(I)Ljava/lang/CharSequence;" => vm_reply(mut vm, value_text(v.value))?
-        "getColor(I)I" => {
+        "getColor(I)I" | "getColor(ILandroid/content/res/Resources$$Theme;)I" => {
             let list = color_list(apk, mut vm, v.value)?
             .Some(single(vm.get(list)?.bits))
         }
@@ -120,7 +126,7 @@ fn configuration_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fa
         }
         "equals(Landroid/content/res/Configuration;)Z" | "equals(Ljava/lang/Object;)Z" => {
             if other == 0 || vm.get(other)?.ty != CONFIG { return .Some(truth(false)) }
-            for key in ["orientation","keyboard","densityDpi","screenWidthDp","screenHeightDp","smallestScreenWidthDp","uiMode","locale"] {
+            for key in ["orientation","keyboard","densityDpi","screenWidthDp","screenHeightDp","smallestScreenWidthDp","screenLayout","uiMode","locale"] {
                 if vm.field(h, key)? != vm.field(other, key)? { return .Some(truth(false)) }
             }
             let x = fp(vm.field(h, "fontScale")?)

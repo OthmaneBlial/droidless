@@ -833,3 +833,57 @@ test "Android Menu events validate stale handles, listeners, invalidation and na
         } catch { failure => { std.sys.Stdio.eprintln(describe(failure)); fail failure } }
     }
 }
+
+test "activity window features, action bar, orientation and default preference identity" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/preferences.apk")?)?
+        let vm = Vm {}
+        launch(apk,mut vm)?
+        let activity = vm.foreground()?
+        let bar = call(apk,mut vm,"","getActionBar()Landroid/app/ActionBar;",[activity])?.bits
+        let _ = call(apk,mut vm,"","setDisplayHomeAsUpEnabled(Z)V",[bar,1])?
+        assert call(apk,mut vm,"","getDisplayOptions()I",[bar])?.bits == 14
+        let _ = call(apk,mut vm,"","hide()V",[bar])?
+        assert call(apk,mut vm,"","isShowing()Z",[bar])?.bits == 0
+        let _ = call(apk,mut vm,"","setRequestedOrientation(I)V",[activity,1])?
+        assert call(apk,mut vm,"","getRequestedOrientation()I",[activity])?.bits == 1
+        let other = vm.alloc("Landroid/app/Activity;")?
+        assert call(apk,mut vm,"","requestWindowFeature(I)Z",[other,1])?.bits == 1
+        assert call(apk,mut vm,"","getActionBar()Landroid/app/ActionBar;",[other])?.bits == 0
+        let prefs = call(apk,mut vm,"Landroid/preference/PreferenceManager;",
+            "getDefaultSharedPreferences(Landroid/content/Context;)Landroid/content/SharedPreferences;",[activity])?.bits
+        assert prefs == preferences(mut vm,"${apk.manifest.package}_preferences",0)?
+        let bg = new_view("Button")
+        assert !bg.has_background
+        apply_attr(mut bg,"background",Value { kind:28, data:0 })
+        assert bg.has_background && bg.background == 0
+    }
+}
+
+test "UK, US and root locale identity, locale formatting and Java non-breaking whitespace" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm {}
+        let us = shared_object(mut vm,LOCALE)?
+        let field = Field { owner:LOCALE, name:"UK", ty:LOCALE, key:"UK:Ljava/util/Locale;" }
+        let uk = platform_field(apk,mut vm,LOCALE,field,Step { op:0x62 })?.bits
+        assert uk != us
+        let country = call(apk,mut vm,"","getCountry()Ljava/lang/String;",[uk])?.bits
+        assert vm.text(country)? == "GB"
+        let root = platform_field(apk,mut vm,LOCALE,Field { owner:LOCALE, name:"ROOT", ty:LOCALE, key:"ROOT:Ljava/util/Locale;" },Step { op:0x62 })?.bits
+        let language = call(apk,mut vm,"","getLanguage()Ljava/lang/String;",[root])?.bits
+        assert vm.text(language)? == ""
+        let fmt = vm.intern("%02d")?
+        let items = vm.alloc("[Ljava/lang/Object;")?
+        let idx = vm.id(items)?
+        let seven = boxed(mut vm,"Ljava/lang/Integer;",7)?
+        vm.heap[idx].items.push(seven)
+        let result = call(apk,mut vm,"Ljava/lang/String;","format(Ljava/util/Locale;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;",[uk,fmt,items])?.bits
+        assert vm.text(result)? == "07"
+        let ty = "Ljava/lang/Character;"
+        assert call(apk,mut vm,ty,"isSpaceChar(C)Z",[0xa0])?.bits == 1
+        assert call(apk,mut vm,ty,"isWhitespace(C)Z",[0xa0])?.bits == 0
+        let c = call(apk,mut vm,ty,"valueOf(C)Ljava/lang/Character;",[0x2007])?.bits
+        assert call(apk,mut vm,"","charValue()C",[c])?.bits == 0x2007
+    }
+}
