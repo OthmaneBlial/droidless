@@ -1,0 +1,195 @@
+namespace droidless
+
+const DIALOG: str = "Landroid/app/Dialog;"
+const LISTENERS: str = "Landroid/app/Dialog$$ListenersHandler;"
+const WINDOW_PARAMS: str = "Landroid/view/WindowManager$$LayoutParams;"
+
+fn Vm.top_dialog(vm: Vm) -> u64 fails { Error } {
+    if vm.activities.is_empty() { return 0 }
+    let n = vm.dialogs.len()
+    while n > 0 {
+        n -= 1
+        let h = vm.dialogs[n]
+        if vm.field(h,"hidden")? == 0 && vm.field(h,"host")? == vm.foreground()? { return h }
+    }
+    0
+}
+
+fn Vm.input_owner(vm: Vm) -> u64 fails { Error } {
+    let d = vm.top_dialog()?
+    if d != 0 { return d }
+    vm.foreground()?
+}
+
+fn Vm.viewport(vm: Vm) -> Rect fails { Error } {
+    let width = vm.width.to_f64()
+    let height = vm.height.to_f64()
+    let h = vm.top_dialog()?
+    if h == 0 { return Rect { width, height } }
+    let win = vm.field(h,"window")?
+    let attrs = vm.field(win,"attributes")?
+    let w = if attrs == 0 { -2 } else { vm.field(attrs,"width")?.to_i32() }
+    let y = if attrs == 0 { -2 } else { vm.field(attrs,"height")?.to_i32() }
+    let content = desired(vm,vm.field(h,"content")?,0)?
+    let available = std.num.max(1.0,width-32.0)
+    let size = if w == -1 { width } else if w < 1 { std.num.min(available,560.0) } else { std.num.min(width,w.to_f64()) }
+    let rows = if y == -1 { height } else if y < 1 { std.num.clamp(content.height+32.0,96.0,height) } else { std.num.min(height,y.to_f64()) }
+    Rect { width: size, height: rows }
+}
+
+fn new_dialog(apk: Apk, mut vm: Vm, h: u64, base: u64, theme: u64) needs { Platform } fails { Error } {
+    let style = theme
+    if style == 0 {
+        let t = call(apk,mut vm,"",GET_THEME,[base])?.bits
+        let styles = vm.get(t)?.items
+        let attr = apk.resources.attribute(styles.view_of(),0x01010308)?
+        style = apk.resources.resolved(styles.view_of(),attr,true)?.id
+    }
+    let ctx = vm.alloc("Landroid/view/ContextThemeWrapper;")?
+    vm.set(h,"context",ctx)?
+    vm.set(ctx,"base",base)?
+    vm.set(ctx,"style",style)?
+    vm.set(h,"cancelable",1)?
+    let win = vm.window(h)?
+    vm.set(win,"context",ctx)?
+    let key = vm.intern("window")?
+    let service = call(apk,mut vm,"","getSystemService(Ljava/lang/String;)Ljava/lang/Object;",[base,key])?.bits
+    vm.set(win,"manager",service)?
+    let target = vm.child(h,"listeners",LISTENERS)?
+    let i = vm.id(target)?
+    // Only the handler and listener are retained by a queued message.
+    vm.heap[i].bits = h
+    let looper = vm.field(vm.thread,"looper")?
+    if looper == 0 { fail thrown("RuntimeException","no Looper for Dialog") }
+    vm.set(target,"looper",looper)?
+}
+
+fn send_listener(mut vm: Vm, h: u64, key: str) fails { Error } {
+    let source = vm.field(h,key)?
+    if source == 0 { return }
+    let msg = copy_message(mut vm,source)?
+    let target = vm.field(msg,"target")?
+    let now = vm.now
+    let _ = schedule(mut vm,target,msg,now)?
+}
+
+fn set_listener(mut vm: Vm, h: u64, key: str, what: u64, listener: u64) fails { Error } {
+    let handler = vm.field(h,"listeners")?
+    let msg = if listener == 0 { 0u64 } else { message(mut vm,[handler,what,listener])? }
+    vm.set(h,key,msg)?
+}
+
+fn dispatch_listener(apk: Apk, mut vm: Vm, handler: u64, msg: u64) needs { Platform } fails { Error } {
+    let h = vm.get(handler)?.bits
+    let dialog = if (vm.id(h) ?? NONE) == NONE { 0u64 } else { h }
+    let target = vm.field(msg,"obj")?
+    let method = match vm.field(msg,"what")? {
+        0x43 => "onCancel", 0x44 => "onDismiss", 0x53 => "onShow"
+        _ => fail problem("invalid Dialog message")
+    }
+    let _ = call(apk,mut vm,"","$method(Landroid/content/DialogInterface;)V",[target,dialog])?
+}
+
+fn create_dialog(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Error } {
+    if vm.field(h,"created")? != 0 { return }
+    let _ = call(apk,mut vm,"","onCreate(Landroid/os/Bundle;)V",[h,0])?
+    vm.set(h,"created",1)?
+}
+
+fn show_dialog(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Error } {
+    vm.set(h,"hidden",0)?
+    if vm.dialogs.contains(h) { return }
+    if vm.dialogs.len() >= 32 { fail problem("Dialog stack limit") }
+    vm.set(h,"cancelled",0)?
+    create_dialog(apk,mut vm,h)?
+    let _ = call(apk,mut vm,"","onStart()V",[h])?
+    let win = vm.window(h)?
+    let _ = call(apk,mut vm,"","getDecorView()Landroid/view/View;",[win])?
+    let host = vm.foreground()?
+    vm.set(h,"host",host)?
+    let _ = vm.child(h,"token","Landroid/os/Binder;")?
+    let focus = vm.focus
+    vm.set(h,"restoreFocus",focus)?
+    vm.focus = 0
+    vm.dialogs.push(h)
+    let _ = call(apk,mut vm,"","onAttachedToWindow()V",[h])?
+    send_listener(mut vm,h,"showMessage")?
+}
+
+fn dismiss_dialog(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Error } {
+    for n in 0..vm.dialogs.len() {
+        if vm.dialogs[n] != h { continue }
+        if vm.top_dialog()? == h { vm.focus = vm.field(h,"restoreFocus")? }
+        let _ = vm.dialogs.remove(n) ?? fail modified()
+        vm.set(h,"restoreFocus",0)?
+        vm.set(h,"token",0)?
+        let _ = call(apk,mut vm,"","onDetachedFromWindow()V",[h])?
+        let _ = call(apk,mut vm,"","onStop()V",[h])?
+        send_listener(mut vm,h,"dismissMessage")?
+        return
+    }
+}
+
+fn dialog_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    match sig {
+        "<init>(Landroid/content/Context;)V" | "<init>(Landroid/content/Context;I)V" =>
+            new_dialog(apk,mut vm,h,b,reg(args,2) ?? 0)?
+        "<init>(Landroid/content/Context;ZLandroid/content/DialogInterface$$OnCancelListener;)V" => {
+            new_dialog(apk,mut vm,h,b,0)?
+            vm.set(h,"cancelable",reg(args,2)?)?
+            set_listener(mut vm,h,"cancelMessage",0x43,reg(args,3)?)?
+        }
+        "getWindow()Landroid/view/Window;" => return .Some(single(vm.window(h)?))
+        "getContext()Landroid/content/Context;" => return .Some(single(vm.field(h,"context")?))
+        "setOwnerActivity(Landroid/app/Activity;)V" => vm.set(h,"ownerActivity",b)?
+        "getOwnerActivity()Landroid/app/Activity;" => return .Some(single(vm.field(h,"ownerActivity")?))
+        "create()V" => create_dialog(apk,mut vm,h)?
+        "show()V" => show_dialog(apk,mut vm,h)?
+        "hide()V" => vm.set(h,"hidden",1)?
+        "isShowing()Z" => return .Some(truth(vm.dialogs.contains(h) && vm.field(h,"hidden")? == 0))
+        "dismiss()V" => dismiss_dialog(apk,mut vm,h)?
+        "cancel()V" => {
+            if vm.field(h,"cancelled")? == 0 && vm.field(h,"cancelMessage")? != 0 {
+                vm.set(h,"cancelled",1)?
+                send_listener(mut vm,h,"cancelMessage")?
+            }
+            let _ = call(apk,mut vm,"","dismiss()V",[h])?
+        }
+        "setCancelable(Z)V" => vm.set(h,"cancelable",b)?
+        "setCanceledOnTouchOutside(Z)V" => {
+            if b != 0 { vm.set(h,"cancelable",1)? }
+            vm.set(h,"outside",b)?
+        }
+        "setOnCancelListener(Landroid/content/DialogInterface$$OnCancelListener;)V" => set_listener(mut vm,h,"cancelMessage",0x43,b)?
+        "setOnDismissListener(Landroid/content/DialogInterface$$OnDismissListener;)V" => set_listener(mut vm,h,"dismissMessage",0x44,b)?
+        "setOnShowListener(Landroid/content/DialogInterface$$OnShowListener;)V" => set_listener(mut vm,h,"showMessage",0x53,b)?
+        "setOnKeyListener(Landroid/content/DialogInterface$$OnKeyListener;)V" => vm.set(h,"keyListener",b)?
+        "setCancelMessage(Landroid/os/Message;)V" => vm.set(h,"cancelMessage",b)?
+        "setDismissMessage(Landroid/os/Message;)V" => vm.set(h,"dismissMessage",b)?
+        "onCreate(Landroid/os/Bundle;)V" | "onStart()V" | "onStop()V" | "onContentChanged()V" |
+        "onAttachedToWindow()V" | "onDetachedFromWindow()V" | "onWindowAttributesChanged(Landroid/view/WindowManager$$LayoutParams;)V" => {}
+        "onBackPressed()V" => {
+            if vm.field(h,"cancelable")? != 0 { let _ = call(apk,mut vm,"","cancel()V",[h])? }
+        }
+        "dispatchTouchEvent(Landroid/view/MotionEvent;)Z" => return .Some(truth(dispatch_activity_touch(apk,mut vm,h,b)?))
+        "onTouchEvent(Landroid/view/MotionEvent;)Z" => return .Some(truth(false))
+        "requestWindowFeature(I)Z" => {
+            let win = vm.window(h)?
+            return window_api(apk,mut vm,"requestFeature(I)Z",[win,b])?
+        }
+        "getLayoutInflater()Landroid/view/LayoutInflater;" | "getCurrentFocus()Landroid/view/View;" |
+        "findViewById(I)Landroid/view/View;" | "setTitle(Ljava/lang/CharSequence;)V" |
+        "setContentView(I)V" | "setContentView(Landroid/view/View;)V" |
+        "setContentView(Landroid/view/View;Landroid/view/ViewGroup$$LayoutParams;)V" |
+        "addContentView(Landroid/view/View;Landroid/view/ViewGroup$$LayoutParams;)V" => {
+            let win = vm.window(h)?
+            let list: Vec<u64> = [win]
+            for i in 1..args.len() { list.push(args[i]) }
+            return window_api(apk,mut vm,sig,list.view_of())?
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}

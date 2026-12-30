@@ -22,7 +22,11 @@ fn begin(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<Resu
         return .None
     }
     let base = apk.base(ty)?
-    if vm.trace_framework { vm.trace.push("framework: $base->$sig\n") }
+    if vm.trace_framework {
+        vm.trace.push("framework: $base->$sig")
+        if args.len() == 2 && sig.ends_with("(I)Z") { vm.trace.push(" (${args[1].to_i32()})") }
+        vm.trace.push("\n")
+    }
     if vm.callback_depth >= 48 { fail problem("framework callback depth limit or cycle: $base->$sig") }
     vm.callback_depth += 1
     let result = try { framework(apk, mut vm, base, sig, args)? } catch {
@@ -173,7 +177,7 @@ fn unwind(apk: Apk, mut vm: Vm, base: u64, move err: Error) fails { Error } {
         }
         vm.frames.truncate(i)
     }
-    fail Error { message: details, guest: fault, exception: err.exception }
+    fail Error { message: details, guest: fault, exception: err.exception, exit_code: err.exit_code }
 }
 
 fn execute(apk: Apk, mut vm: Vm, base: u64) -> ResultWord needs { Platform } fails { Error } {

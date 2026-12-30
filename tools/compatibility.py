@@ -500,7 +500,7 @@ with tempfile.TemporaryDirectory(prefix="droidless-notepad-") as app_data:
             ("cancel", show_delete + ["--click", "Cancel", "--advance-ms", "250"], False),
             ("cancel-restart", open_folders, False),
             ("cancel-back", open_folders + ["--back"], False),
-            ("confirmed", show_delete + ["--click", "Delete Folder", "--advance-ms", "250"], True),
+            ("confirmed", show_delete + ["--click", "Delete Folder", "--advance-ms", "250", *settle_rows], True),
             ("delete-restart", open_folders, True),
             ("delete-back", open_folders + ["--back"], True),
         ]:
@@ -520,20 +520,20 @@ with tempfile.TemporaryDirectory(prefix="droidless-notepad-") as app_data:
                     raise SystemExit("Notepad did not display its original complete folder-delete dialog")
                 for label in ["Cancel", "Delete Folder"]:
                     buttons = [node for node in visible if node["view"]["text"] == label
-                               and node["view"]["kind"] == "Button" and node["view"]["listener"] is not None]
+                               and node["view"]["kind"] == "Button" and node["view"]["listener"]]
                     if len(buttons) != 1:
                         raise SystemExit("Notepad dialog did not bind its original " + label + " button")
                 if "EditFolderViewHolder;->clickLeftButton" not in process.stderr:
                     raise SystemExit("Notepad did not execute its original saved-folder delete listener")
-                for stage in ["Landroid/view/ViewGroup;->setClipToPadding(Z)V",
+                for stage in ["Landroid/widget/FrameLayout;->setClipToPadding(Z)V",
                               "Landroid/app/Dialog;->onStart()V", "Landroid/app/Dialog;->onAttachedToWindow()V",
                               "Landroid/text/Layout;->getEllipsisCount(I)I"]:
                     if "framework: " + stage not in process.stderr:
                         raise SystemExit("Notepad dialog did not complete " + stage)
                 queries = [line for line in process.stderr.splitlines()
-                           if line.startswith("framework: Landroid/view/View;->canScrollVertically(I)Z ")]
-                if not all(any(line.endswith(", Bits(" + direction + ")]") for line in queries)
-                           for direction in ["4294967295", "1"]):
+                           if line.startswith("framework: ") and ";->canScrollVertically(I)Z " in line]
+                if not all(any(line.endswith(f"({direction})") for line in queries)
+                           for direction in (-1, 1)):
                     raise SystemExit("Notepad dialog did not query both original scroll-indicator directions")
             elif phase.endswith("back"):
                 if not {"Notes", revised_title, probe_titles[1]} <= set(labels):

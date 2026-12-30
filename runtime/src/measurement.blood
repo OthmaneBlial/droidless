@@ -176,6 +176,6 @@ fn custom_layout(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
     if !vm.custom_layout { return }
     let root = vm.content()?
     if root == 0 { return }
-    let viewport = Rect { width: vm.width.to_f64(), height: vm.height.to_f64() }
+    let viewport = vm.viewport()?
     layout_subtree(apk,mut vm,root,viewport,0)?
 }

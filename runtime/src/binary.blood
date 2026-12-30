@@ -4,6 +4,7 @@ namespace droidless
 @derive(Show)
 pub struct Error {
     message: str
+    exit_code: Option<i32> = .None
     guest: u64 = 0
     exception: str = ""
 }

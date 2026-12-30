@@ -132,6 +132,7 @@ function draw(node, active, inherited = 0) {
 function show({frame, timing, error, images: added, activeImages}) {
   clearTimeout(watchdog);
   if (error) return stop(apk.name + ' · ' + error, true);
+  if (frame.exit !== undefined) return stop(`The app exited with code ${frame.exit}. Reopen the APK to restart.`, frame.exit !== 0);
   if (!frame.tree && !frame.picker) return stop('The app closed. Choose a file to start again.');
   clearTimeout(clock);
   if (--pending) arm();

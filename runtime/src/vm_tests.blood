@@ -663,3 +663,102 @@ test "declared fields resolve on the requested class, box primitive reads and re
         assert err.exception == "Ljava/lang/NoSuchFieldException;"
     }
 }
+
+test "Dialog queues copied messages, holds a weak owner and recovers after listener errors" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/images.apk")?)?
+        try {
+            let vm = Vm {}
+            launch(apk,mut vm)?
+            let host = vm.foreground()?
+            let t = "Lorg/droidless/images/DialogListenerContract;"
+            let _ = call(apk,mut vm,t,"prepare(Landroid/app/Activity;)Landroid/app/Dialog;",[host])?
+            pump(apk,mut vm)?
+            assert call(apk,mut vm,t,"delivered()I",[])?.bits == 1
+            for phase in ["orphan","custom"] {
+                let _ = call(apk,mut vm,t,"$phase(Landroid/app/Activity;)V",[host])?
+                vm.collect()
+                pump(apk,mut vm)?
+                assert call(apk,mut vm,t,"${phase}Delivered()I",[])?.bits == 1
+            }
+            let _ = call(apk,mut vm,t,"fault(Landroid/app/Activity;)Landroid/app/Dialog;",[host])?
+            let .Err(err) = try pump(apk,mut vm) else { fail problem("ignored cancel fault") }
+            assert err.message.contains("cancel callback failed")
+            let _ = call(apk,mut vm,t,"recover(Landroid/app/Activity;)V",[host])?
+            vm.collect()
+            pump(apk,mut vm)?
+            assert call(apk,mut vm,t,"orphanDelivered()I",[])?.bits == 1
+        } catch { failure => { std.sys.Stdio.eprintln(describe(failure)); fail failure } }
+    }
+}
+
+test "Dialog owns a themed Window, stable content, virtual scroll metrics and retained attributes" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/images.apk")?)?
+        try {
+            let vm = Vm {}
+            launch(apk,mut vm)?
+            let host = vm.foreground()?
+            let t = "Lorg/droidless/images/DialogWindowContract;"
+            let d = call(apk,mut vm,t,"run(Landroid/app/Activity;)Landroid/app/Dialog;",[host])?.bits
+            assert vm.top_dialog()? == 0 && vm.field(d,"created")? == 1
+            let _ = call(apk,mut vm,"Lorg/droidless/images/ScrollQueryContract;","run(Landroid/app/Activity;)Landroid/view/View;",[host])?
+        } catch { failure => { std.sys.Stdio.eprintln(describe(failure)); fail failure } }
+    }
+}
+
+test "Dialog modal stack routes clicks and Back to the active guest" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/images.apk")?)?
+        try {
+            let vm = Vm {}
+            launch(apk,mut vm)?
+            let host = vm.foreground()?
+            let t = "Lorg/droidless/images/DialogSurfaceContract;"
+            let d = call(apk,mut vm,t,"begin(Landroid/app/Activity;)Landroid/app/Dialog;",[host])?.bits
+            settle(apk,mut vm)?
+            assert vm.top_dialog()? == d && snapshot(vm)?.contains("Separate dialog")
+            assert vm.viewport()?.width == 240.0 && vm.viewport()?.height == 160.0
+            let _ = call(apk,mut vm,t,"hide()V",[])?
+            assert vm.top_dialog()? == 0
+            let _ = call(apk,mut vm,t,"show()V",[])?
+            event(apk,mut vm,"outside",d,"")?
+            assert vm.top_dialog()? == d
+            let _ = call(apk,mut vm,t,"push()Landroid/app/Dialog;",[])?
+            settle(apk,mut vm)?
+            assert snapshot(vm)?.contains("Upper dialog") && !snapshot(vm)?.contains("Background action")
+            assert (try event(apk,mut vm,"--click",0,"Background action")).is_err()
+            event(apk,mut vm,"--back",0,"")?
+            assert vm.top_dialog()? == d
+            event(apk,mut vm,"--click",0,"Confirm dialog")?
+            assert vm.top_dialog()? == 0 && snapshot(vm)?.contains("Background action")
+            let state = call(apk,mut vm,t,"state()Ljava/lang/String;",[])?.bits
+            assert vm.text(state)? == "2:2:2:1:0:SSCDD"
+        } catch { failure => { std.sys.Stdio.eprintln(describe(failure)); fail failure } }
+    }
+}
+
+test "Dialog failures unwind and guest exit never terminates the runtime" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/images.apk")?)?
+        let vm = Vm {}
+        launch(apk,mut vm)?
+        let host = vm.foreground()?
+        let t = "Lorg/droidless/images/DialogSurfaceContract;"
+        for n in 1..3 {
+            let start = try call(apk,mut vm,t,"failed(Landroid/app/Activity;I)Landroid/app/Dialog;",[host,n])
+            let .Err(failed) = start else { fail problem("ignored Dialog lifecycle failure") }
+            assert failed.message.contains("failure") && vm.frames.is_empty() && vm.top_dialog()? == 0
+            let _ = call(apk,mut vm,t,"recover()V",[])?
+            assert vm.top_dialog()? != 0
+            if n == 2 {
+                let err = try call(apk,mut vm,t,"failDismiss()V",[])
+                assert err.is_err()
+            } else { let _ = call(apk,mut vm,t,"dismiss()V",[])? }
+            assert vm.frames.is_empty() && vm.top_dialog()? == 0
+        }
+        let exit = try call(apk,mut vm,"Ljava/lang/System;","exit(I)V",[42])
+        let .Err(err) = exit else { fail problem("ignored exit") }
+        assert (err.exit_code ?? -1) == 42 && err.exception.is_empty()
+    }
+}

@@ -49,6 +49,7 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
     let h = reg(args, 0)?
     let b = reg(args, 1) ?? 0
     match sig {
+        "onWindowAttributesChanged(Landroid/view/WindowManager$$LayoutParams;)V" => {}
         "<init>()V" | "onRestart()V" | "onContentChanged()V" | "onActivityResult(IILandroid/content/Intent;)V" => {}
         "onCreate(Landroid/os/Bundle;)V" | "onStart()V" | "onResume()V" | "onPause()V" |
         "onStop()V" | "onDestroy()V" => observers(apk, mut vm, sig, h, b)?
@@ -153,6 +154,7 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     if owner == DB_STMT { return statement_api(mut vm, sig, args)? }
     if owner == CONTENT_VALUES { return values_api(mut vm, sig, args)? }
     if owner == DB_CURSOR { return cursor_api(mut vm, sig, args)? }
+    if owner == DIALOG || owner == "Landroid/content/DialogInterface;" { return dialog_api(apk,mut vm,sig,args)? }
     if owner == WINDOW { return window_api(apk, mut vm, sig, args)? }
     if owner == INFLATER { return inflater_api(apk, mut vm, sig, args)? }
     if app_service(apk, mut vm, owner, sig, args)? is .Some(v) { return .Some(v) }
@@ -173,6 +175,9 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     }
     if owner == "Landroid/app/Activity;" {
         if activity_call(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }
+    }
+    if owner == WINDOW_PARAMS && sig == "getTitle()Ljava/lang/CharSequence;" {
+        return .Some(single(vm.field(reg(args,0)?,"title")?))
     }
     if apk.is_a(owner, LAYOUT_PARAMS) { return layout_api(apk, mut vm, sig, args)? }
     if apk.is_a(owner, "Landroid/view/View;") {

@@ -8,6 +8,11 @@ fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> Result
         return single(empty_list(mut vm)?)
     }
     if s.op >= 0x52 && s.op < 0x60 && apk.is_a(owner, LAYOUT_PARAMS) {
+        if owner == WINDOW_PARAMS && f.key == "flags:I" {
+            if s.op < 0x59 { return single(vm.field(s.obj,f.name)?) }
+            vm.set(s.obj,f.name,s.value.bits)?
+            return ResultWord {}
+        }
         match f.key {
             "width:I" | "height:I" | "weight:F" | "gravity:I" | "leftMargin:I" | "topMargin:I" | "rightMargin:I" | "bottomMargin:I" => {
                 if s.op < 0x59 { return single(vm.field(s.obj, f.name)?) }
@@ -238,7 +243,7 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     if owner == THREAD || owner == "Ljava/lang/ThreadLocal;" || owner == "Ljava/lang/ThreadGroup;" {
         if thread_api(apk, mut vm, owner, sig, args)? is .Some(v) { return v }
     }
-    if owner == HANDLER {
+    if owner == HANDLER || owner == LISTENERS {
         if handler_api(apk, mut vm, sig, args)? is .Some(v) { return v }
     }
     if owner == MESSAGE {
@@ -249,6 +254,8 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     }
     if owner == "Landroid/os/SystemClock;" && (sig == "uptimeMillis()J" || sig == "elapsedRealtime()J") { return wide(vm.now) }
     if owner == "Ljava/lang/System;" {
+        // Guest process termination unwinds to the session. It cannot exit its host.
+        if sig == "exit(I)V" { fail Error { message: "guest exit", exit_code: .Some(primitive(a)?.to_i32()) } }
         if sig == "arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V" {
             array_copy(apk, mut vm, args)?
             return ResultWord {}

@@ -11,6 +11,15 @@ fn Vm.window(mut vm: Vm, owner: u64) -> u64 fails { Error } {
     win
 }
 
+fn Vm.window_attributes(mut vm: Vm, win: u64) -> u64 fails { Error } {
+    let old = vm.field(win,"attributes")?
+    if old != 0 { return old }
+    let params = vm.child(win,"attributes",WINDOW_PARAMS)?
+    vm.set(params,"width",0xfffffffe)?
+    vm.set(params,"height",0xfffffffe)?
+    params
+}
+
 fn window_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     let win = reg(args, 0)?
     let b = reg(args, 1) ?? 0
@@ -24,8 +33,40 @@ fn window_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord>
             vm.set(win, "callback", b)?
         }
         "getContext()Landroid/content/Context;" => return .Some(single(ctx))
-        "getWindowManager()Landroid/view/WindowManager;" => return .Some(single(service_object(mut vm, ctx, "window")?))
-        "getLayoutInflater()Landroid/view/LayoutInflater;" => return .Some(single(vm.inflater(ctx)?))
+        "getWindowManager()Landroid/view/WindowManager;" => {
+            let manager = vm.field(win,"manager")?
+            return .Some(single(if manager != 0 { manager } else { service_object(mut vm,ctx,"window")? }))
+        }
+        "getAttributes()Landroid/view/WindowManager$$LayoutParams;" => return .Some(single(vm.window_attributes(win)?))
+        "setTitle(Ljava/lang/CharSequence;)V" => {
+            let p = vm.window_attributes(win)?
+            vm.set(p,"title",b)?
+        }
+        "setAttributes(Landroid/view/WindowManager$$LayoutParams;)V" | "setLayout(II)V" | "setGravity(I)V" |
+        "addFlags(I)V" | "clearFlags(I)V" | "setFlags(II)V" => {
+            let p = vm.window_attributes(win)?
+            if sig.starts_with("setAttributes") {
+                if vm.get(b)?.ty != WINDOW_PARAMS { fail problem("invalid Window attributes") }
+                for key in ["width","height","gravity","flags","title"] {
+                    let v = vm.field(b,key)?
+                    vm.set(p,key,v)?
+                }
+            } else if sig == "setLayout(II)V" {
+                vm.set(p,"width",b)?
+                vm.set(p,"height",reg(args,2)?)?
+            } else if sig == "setGravity(I)V" {
+                vm.set(p,"gravity",b)?
+            } else {
+                let prior = vm.field(p,"flags")?
+                let bits = if sig.starts_with("clear") { 0u64 } else { b }
+                let mask = reg(args,2) ?? b
+                vm.set(p,"flags",(prior & (mask ^ 0xffffffff)) | (bits & mask))?
+            }
+            let cb = vm.field(win,"callback")?
+            if cb != 0 { let _ = call(apk,mut vm,"","onWindowAttributesChanged(Landroid/view/WindowManager$$LayoutParams;)V",[cb,p])? }
+        }
+        "getLayoutInflater()Landroid/view/LayoutInflater;" =>
+            return .Some(call(apk,mut vm,INFLATER,"from(Landroid/content/Context;)Landroid/view/LayoutInflater;",[ctx])?)
         "getDecorView()Landroid/view/View;" | "peekDecorView()Landroid/view/View;" => {
             if root != 0 || sig.starts_with("peek") { return .Some(single(root)) }
             let frame = vm.alloc("Landroid/widget/FrameLayout;")?
@@ -35,12 +76,24 @@ fn window_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord>
             return .Some(single(frame))
         }
         "findViewById(I)Landroid/view/View;" => return .Some(single(vm.find(root, b)?))
-        "getCurrentFocus()Landroid/view/View;" => return .Some(single(vm.focus))
+        "getCurrentFocus()Landroid/view/View;" => {
+            let focus = vm.focus
+            if focus == 0 || vm.window_token(focus)? != vm.field(h,"token")? { return .Some(single(0)) }
+            return .Some(single(focus))
+        }
+        "addContentView(Landroid/view/View;Landroid/view/ViewGroup$$LayoutParams;)V" |
         "setContentView(I)V" | "setContentView(Landroid/view/View;)V" | "setContentView(Landroid/view/View;Landroid/view/ViewGroup$$LayoutParams;)V" => {
             let content = if sig == "setContentView(I)V" { inflate(apk, mut vm, ctx, b, 0)? } else { b }
             let _ = vm.view_id(content)?
             if args.len() == 3 { vm.set_params(content, args[2])? }
-            vm.set(h, "content", content)?
+            if apk.is_a(vm.get(h)?.ty,DIALOG) {
+                let container = call(apk,mut vm,"","getDecorView()Landroid/view/View;",[win])?.bits
+                if !sig.starts_with("add") {
+                    let items = vm.get(container)?.items.clone()
+                    for child in items { vm.detach(container,child)? }
+                }
+                vm.attach(container,content,-1)?
+            } else { vm.set(h, "content", content)? }
             let cb = vm.field(win, "callback")?
             if cb != 0 { let _ = call(apk, mut vm, "", "onContentChanged()V", [cb])? }
         }

@@ -12,7 +12,7 @@ struct Touch {
 
 fn has_touch(apk: Apk, vm: Vm) -> bool fails { Error } {
     if vm.activities.is_empty() { return false }
-    let ty = vm.get(vm.foreground()?)?.ty
+    let ty = vm.get(vm.input_owner()?)?.ty
     if apk.resolve(ty, DETECT).is_some() || apk.resolve(ty, DISPATCH_TOUCH).is_some() { return true }
     for h in vm.reachable()? {
         if vm.field(h, "onTouchListener")? != 0 { return true }
@@ -96,7 +96,7 @@ fn dispatch_view_touch(apk: Apk, mut vm: Vm, h: u64, id: u64) -> bool needs { Pl
 fn dispatch_activity_touch(apk: Apk, mut vm: Vm, h: u64, id: u64) -> bool needs { Platform } fails { Error } {
     let root = vm.field(h, "content")?
     if root != 0 {
-        let box = Rect { width: vm.width.to_f64(), height: vm.height.to_f64() }
+        let box = vm.viewport()?
         vm.set_bounds(root, box)?
         if call(apk, mut vm, "", DISPATCH_TOUCH, [root,id])?.bits != 0 { return true }
     }
@@ -104,7 +104,7 @@ fn dispatch_activity_touch(apk: Apk, mut vm: Vm, h: u64, id: u64) -> bool needs 
 }
 
 fn touch(apk: Apk, mut vm: Vm, action: u64, x: f32, y: f32) needs { Platform } fails { Error } {
-    let owner = vm.foreground()?
+    let owner = vm.input_owner()?
     let root = vm.content()?
     if action != 0 && (vm.touch.owner != owner || vm.touch.root != root) {
         if action == 3 { return }

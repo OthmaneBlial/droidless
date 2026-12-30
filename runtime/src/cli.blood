@@ -203,8 +203,13 @@ pub fn main() {
             if !vm.trace.is_empty() { std.sys.Stdio.eprintln(vm.trace.trim()) }
             if !output.is_empty() { std.sys.Stdio.write_out("$output\n")? }
         } catch {
-            Error { message, exception, .. } => {
+            Error { message, exception, exit_code, .. } => {
                 if !vm.trace.is_empty() { std.sys.Stdio.eprintln(vm.trace.trim()) }
+                if exit_code is .Some(code) {
+                    if code == 0 { return }
+                    std.sys.Stdio.eprintln("DROIDLESS: guest exited with code $code")
+                    provide { std.os.Libc } { std.os.exit(code.to_u8()) }
+                }
                 let prefix = if exception.is_empty() { "" } else { "$exception " }
                 let file = ""
                 for arg in args { if arg.ends_with(".apk") { file = "$arg: " } }

@@ -51,8 +51,20 @@ fn view_geometry(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
         "getPaddingTop()I" => return .Some(integer(vm.views[i].padding[1].to_i32()))
         "getPaddingRight()I" | "getPaddingEnd()I" => return .Some(integer(vm.views[i].padding[2].to_i32()))
         "getPaddingBottom()I" => return .Some(integer(vm.views[i].padding[3].to_i32()))
-        "getScrollX()I" => return .Some(single(vm.field(h, "scrollX")?))
-        "getScrollY()I" => return .Some(single(vm.field(h, "scrollY")?))
+        "canScrollVertically(I)Z" | "canScrollHorizontally(I)Z" => {
+            let axis = if sig.contains("Vertically") { "Vertical" } else { "Horizontal" }
+            let offset = call(apk,mut vm,"","compute${axis}ScrollOffset()I",[h])?.bits.to_i32()
+            let range = call(apk,mut vm,"","compute${axis}ScrollRange()I",[h])?.bits.to_i32()
+            let extent = call(apk,mut vm,"","compute${axis}ScrollExtent()I",[h])?.bits.to_i32()
+            let limit = (range.to_i64() - extent.to_i64()).to_i32()
+            return .Some(truth(limit != 0 && (if b.to_i32() < 0 { offset > 0 } else { offset < (limit.to_i64()-1).to_i32() })))
+        }
+        "computeHorizontalScrollRange()I" | "computeHorizontalScrollExtent()I" =>
+            return rect_api(mut vm, RECT,"getWidth()I",args)?
+        "computeVerticalScrollRange()I" | "computeVerticalScrollExtent()I" =>
+            return rect_api(mut vm, RECT,"getHeight()I",args)?
+        "computeHorizontalScrollOffset()I" | "getScrollX()I" => return .Some(single(vm.field(h, "scrollX")?))
+        "computeVerticalScrollOffset()I" | "getScrollY()I" => return .Some(single(vm.field(h, "scrollY")?))
         "scrollTo(II)V" => {
             vm.set(h, "scrollX", b)?
             vm.set(h, "scrollY", c)?

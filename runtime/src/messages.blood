@@ -24,9 +24,20 @@ fn schedule(mut vm: Vm, handler: u64, h: u64, due: u64) -> bool fails { Error } 
     true
 }
 
+fn copy_message(mut vm: Vm, source: u64) -> u64 fails { Error } {
+    if vm.get(source)?.ty != MESSAGE { fail problem("invalid Message template") }
+    let h = vm.alloc(MESSAGE)?
+    for key in ["target","what","arg1","arg2","obj","callback"] {
+        let v = vm.field(source,key)?
+        vm.set(h,key,v)?
+    }
+    h
+}
+
 fn message_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
     let a = reg(args, 0) ?? 0
     match sig {
+        "obtain(Landroid/os/Message;)Landroid/os/Message;" => return .Some(single(copy_message(mut vm,a)?))
         "obtain()Landroid/os/Message;" | "obtain(Landroid/os/Handler;)Landroid/os/Message;" |
         "obtain(Landroid/os/Handler;I)Landroid/os/Message;" | "obtain(Landroid/os/Handler;ILjava/lang/Object;)Landroid/os/Message;" |
         "obtain(Landroid/os/Handler;III)Landroid/os/Message;" | "obtain(Landroid/os/Handler;IIILjava/lang/Object;)Landroid/os/Message;" =>
@@ -110,7 +121,9 @@ fn handler_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord
             if sig.starts_with("has") { return .Some(truth(false)) }
         }
         "dispatchMessage(Landroid/os/Message;)V" => handle_message(apk, mut vm, a, b)?
-        "handleMessage(Landroid/os/Message;)V" => {}
+        "handleMessage(Landroid/os/Message;)V" => {
+            if vm.get(a)?.ty == LISTENERS { dispatch_listener(apk,mut vm,a,b)? }
+        }
         _ => return .None
     }
     .Some(ResultWord {})

@@ -68,6 +68,10 @@ fn add_view(apk: Apk, mut vm: Vm, h: u64, context: u64) -> u64 fails { Error } {
     let last = parts[parts.len() - 1]
     let id = vm.views.len()
     vm.heap[i].view = id
+    if apk.is_a(base,"Landroid/widget/Button;") || base == "Landroid/widget/EditText;" {
+        vm.heap[i].fields.insert("focusable",1)
+        if base == "Landroid/widget/EditText;" { vm.heap[i].fields.insert("focusableInTouchMode",1) }
+    }
     vm.heap[i].fields.insert("context", context)
     vm.views.push(new_view(last[0..last.len() - 1].clone()))
     id
@@ -125,7 +129,7 @@ fn Vm.foreground(vm: Vm) -> u64 fails { Error } {
 
 fn Vm.content(vm: Vm) -> u64 fails { Error } {
     if vm.activities.is_empty() { return 0 }
-    vm.field(vm.foreground()?, "content")?
+    vm.field(vm.input_owner()?, "content")?
 }
 
 fn Vm.reachable(vm: Vm) -> Vec<u64> fails { Error } {

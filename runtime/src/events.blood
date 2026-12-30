@@ -40,14 +40,22 @@ fn event(apk: Apk, mut vm: Vm, action: str, id: u64, text: str) needs { Platform
             let h = edit(vm,id)?
             change_focus(apk,mut vm,h)?
         }
+        "outside" | "close" => {
+            if id == 0 || vm.top_dialog()? != id { fail problem("inactive Dialog") }
+            if action == "close" {
+                let _ = call(apk,mut vm,"","onBackPressed()V",[id])?
+            } else if vm.field(id,"outside")? != 0 && vm.field(id,"cancelable")? != 0 {
+                let _ = call(apk,mut vm,"","cancel()V",[id])?
+            }
+        }
         "--back" => {
-            let h = vm.foreground()?
+            let h = vm.input_owner()?
             let _ = call(apk, mut vm, "", "onBackPressed()V", [h])?
         }
         _ => fail problem("unsupported input $action")
     }
     settle(apk, mut vm)?
-    if vm.touch.owner != 0 && (vm.activities.is_empty() || vm.foreground()? != vm.touch.owner || vm.content()? != vm.touch.root) {
+    if vm.touch.owner != 0 && (vm.activities.is_empty() || vm.input_owner()? != vm.touch.owner || vm.content()? != vm.touch.root) {
         vm.touch = Touch {}
     }
     vm.collect()

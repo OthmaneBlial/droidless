@@ -95,6 +95,10 @@ fn phase(apk: Apk, mut vm: Vm, h: u64, stage: str) needs { Platform } fails { Er
         "Pause" => fragment_phase(apk, mut vm, h, 3)?
         "Stop" => fragment_phase(apk, mut vm, h, 2)?
         "Destroy" => {
+            let dialogs = vm.dialogs.clone()
+            for dialog in dialogs {
+                if vm.field(dialog,"host")? == h { dismiss_dialog(apk,mut vm,dialog)? }
+            }
             fragment_phase(apk, mut vm, h, 0)?
             vm.set(h, "token", 0)?
         }

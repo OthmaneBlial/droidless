@@ -22,7 +22,9 @@ fn theme_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> 
         "resolveAttribute(ILandroid/util/TypedValue;Z)Z" => {
             let base = vm.get(h)?.items
             let raw = apk.resources.attribute(base.view_of(), b)?
-            let v = apk.resources.resolved(base.view_of(), raw, reg(args, 3)? != 0)?
+            let resolve = reg(args,3)? != 0
+            let v = apk.resources.resolved(base.view_of(),raw,resolve) ?? return .Some(truth(false))
+            if !resolve { v.id = 0 }
             return .Some(truth(vm.record_value(reg(args, 2)?, v)?))
         }
         _ => return .None

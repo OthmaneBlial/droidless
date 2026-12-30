@@ -182,6 +182,7 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
         "getChildCount()I" => return .Some(single(vm.get(a)?.items.len()))
         "getChildAt(I)Landroid/view/View;" => return .Some(single(vm.get(a)?.items.get(b) ?? 0))
         "requestFocus()Z" => {
+            if vm.field(a,"focusable")? == 0 || vm.views[i].visible != 0 { return .Some(truth(false)) }
             change_focus(apk, mut vm, a)?
             return .Some(truth(true))
         }

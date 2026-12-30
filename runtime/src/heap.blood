@@ -52,6 +52,7 @@ struct Vm {
     jobs: Vec<Job> = []
     waiting: Wait = Wait {}
     views: Vec<View> = []
+    dialogs: Vec<u64> = []
     activities: Vec<u64> = []
     starts: Vec<u64> = []
     application: u64 = 0
@@ -171,6 +172,7 @@ fn Vm.collect(mut vm: Vm) {
     vm.mark(mut marked, mut work, vm.application)
     if vm.now >= vm.toast_until { vm.toast = 0 }
     vm.mark(mut marked, mut work, vm.toast)
+    for h in vm.dialogs { vm.mark(mut marked, mut work, h) }
     for h in vm.activities { vm.mark(mut marked, mut work, h) }
     for h in vm.starts { vm.mark(mut marked, mut work, h) }
     for h in vm.roots { vm.mark(mut marked, mut work, h) }

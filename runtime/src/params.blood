@@ -8,6 +8,9 @@ fn Vm.window_token(vm: Vm, h: u64) -> u64 fails { Error } {
     for _ in 0..129 {
         let p = vm.field(v, "parent")?
         if p == 0 {
+            for d in vm.dialogs {
+                if vm.field(d,"content")? == v { return vm.field(d,"token")? }
+            }
             for a in vm.activities {
                 if vm.field(a, "content")? == v { return vm.field(a, "token")? }
             }

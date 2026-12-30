@@ -66,7 +66,12 @@ pub fn dispatch(handle: u64, op: [u8], id: u64, input: [u8]) -> u32 needs { Plat
     try {
         if input.len() > MIB || op.len() > 64 { fail problem("input size limit") }
         request(mut s, utf8(op)?, id, utf8(input)?)?
-    } catch { e => s.reply = fault_json(e) }
+    } catch { e => {
+        if e.exit_code is .Some(code) {
+            s.reply = "{\"tree\":null,\"picker\":false,\"exit\":$code,\"trace\":${std.json.encode(s.vm.trace)}}"
+            s.apk = .None
+        } else { s.reply = fault_json(e) }
+    } }
     let n = s.reply.len().to_u32()
     if std.hot.try_box_put(handle, move s).is_some() { return 0 }
     n

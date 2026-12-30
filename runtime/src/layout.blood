@@ -211,6 +211,6 @@ fn snapshot(vm: Vm) -> str fails { Error } {
     let root = vm.content()?
     if root == 0 { return "null" }
     let out = ""
-    node_json(vm, root, Rect { width: vm.width.to_f64(), height: vm.height.to_f64() }, mut out, 0)?
+    node_json(vm, root, vm.viewport()?, mut out, 0)?
     out
 }
