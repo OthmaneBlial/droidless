@@ -522,6 +522,25 @@ test "adapter rebinding keeps old cells through errors and drops focus before de
     }
 }
 
+test "repeated refresh reuses collected view storage and rejects stale cell clicks" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/grids.apk")?)?
+        let vm = Vm {}
+        launch(apk, mut vm)?
+        let grid = 0u64
+        for h in vm.reachable()? { if vm.view(h)?.kind == "GridView" { grid = h } }
+        let old = vm.get(grid)?.items[2]
+        let initial = vm.views.len()
+        for _ in 0..100 { event(apk, mut vm, "--click", 0, "Refresh photos")? }
+        assert vm.views.len() <= initial + 8
+        assert vm.get(grid)?.items[2] != old
+        assert (try vm.view(old)).is_err()
+        assert (try event(apk, mut vm, "click", old, "")).is_err()
+        event(apk, mut vm, "--click", 0, "Photo 3")?
+        assert snapshot(vm)?.contains("Selected photo 3")
+    }
+}
+
 test "a document URI is not a directory grant and stale IDs cannot cross selections" {
     let vm = Vm {}
     let encoded = encode_segment("folder1/café 100%.jpg")

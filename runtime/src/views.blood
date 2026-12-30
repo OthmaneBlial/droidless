@@ -68,10 +68,10 @@ fn add_view(apk: Apk, mut vm: Vm, h: u64, context: u64) -> u64 fails { Error } {
         vm.custom_layout = apk.resolve(vm.heap[i].ty,"onMeasure(II)V").is_some() || apk.resolve(vm.heap[i].ty,"onLayout(ZIIII)V").is_some()
     }
     if !apk.is_a(base, "Landroid/view/View;") { fail problem("unsupported widget $base") }
-    if vm.views.len() >= 100000 { fail problem("view limit reached") }
     let parts = base.split("/")
     let last = parts[parts.len() - 1]
-    let id = vm.views.len()
+    let id = vm.free_views.pop() ?? vm.views.len()
+    if id >= 100000 { fail problem("view limit reached") }
     if base == SPINNER { vm.watch_views.insert(h) }
     vm.heap[i].view = id
     if apk.is_a(base,"Landroid/widget/Button;") || base == "Landroid/widget/EditText;" {
@@ -79,7 +79,9 @@ fn add_view(apk: Apk, mut vm: Vm, h: u64, context: u64) -> u64 fails { Error } {
         if base == "Landroid/widget/EditText;" { vm.heap[i].fields.insert("focusableInTouchMode",1) }
     }
     vm.heap[i].fields.insert("context", context)
-    vm.views.push(new_view(last[0..last.len() - 1].clone()))
+    let view = new_view(last[0..last.len() - 1].clone())
+    if id == vm.views.len() { vm.views.push(move view) }
+    else { vm.views[id] = move view }
     id
 }
 

@@ -52,6 +52,7 @@ struct Vm {
     jobs: Vec<Job> = []
     waiting: Wait = Wait {}
     views: Vec<View> = []
+    free_views: Vec<u64> = []
     dialogs: Vec<u64> = []
     activities: Vec<u64> = []
     starts: Vec<u64> = []
@@ -199,6 +200,13 @@ fn Vm.collect(mut vm: Vm) {
     while i != 0 {
         i -= 1
         if !marked[i] {
+            let view = vm.heap[i].view
+            if view != NONE {
+                // Reuse storage, never the guest handle retained by an old host control.
+                vm.views[view] = View { kind: "" }
+                vm.free_views.push(view)
+                let _ = vm.watch_views.remove(vm.heap[i].handle)
+            }
             if vm.heap[i].ty == MOTION { let _ = vm.motions.remove(vm.heap[i].handle) }
             if vm.heap[i].ty == VELOCITY { let _ = vm.velocities.remove(vm.heap[i].handle) }
             if vm.heap[i].ty == BITMAP { vm.image_bytes -= vm.heap[i].bytes.len() }
