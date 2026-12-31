@@ -143,6 +143,7 @@ with tempfile.TemporaryDirectory() as tmp:
             steps = [{"keyBackground": "7"}]
             for key, display in zip(case["keys"], case["displays"], strict=True):
                 steps.extend([{"click": key}, {"expect": display}])
+            steps.append({"keyBackground": "7", "reuse": True})
             replay(calc, steps, trace=case["trace_sha256"], size=reference["size"])
         replay(apk("KasCalc.apk", "com.kasroudra.kascalc"),
                [{"click": "9"}, {"click": "√"}, {"expect": "3.0"}])

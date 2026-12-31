@@ -27,8 +27,7 @@ typedef struct {
     const char *description;
     const char *error_text;
     size_t click_target;
-    const uint8_t *image;
-    size_t image_len;
+    __unsafe_unretained NSImage *image;
 } NativeView;
 
 static NSFont *viewFont(const NativeView *node) {
@@ -485,9 +484,7 @@ void dl_view(void *opaque, const NativeView *node) {
     view.accessibilityHelp = error;
     view.layer.borderWidth = error ? 2 : node->stroke_width;
     view.layer.borderColor = error ? NSColor.systemRedColor.CGColor : color(node->stroke).CGColor;
-    NSData *imageData = node->image_len ? [NSData dataWithBytes:node->image length:node->image_len] : nil;
-    if (node->image_len && getenv("DROIDLESS_NATIVE_TRACE")) fprintf(stderr, "native image handle=%zu bytes=%zu\n", node->handle, node->image_len);
-    NSImage *image = imageData ? [[NSImage alloc] initWithData:imageData] : nil;
+    NSImage *image = node->image;
     view.layer.cornerRadius = node->radius;
     if (node->choice) {
         NSControl *control = (NSControl *)view;

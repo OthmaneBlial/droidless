@@ -145,8 +145,11 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
         for (NSView *v in surface.subviews) {
             if ([v isKindOfClass:NSButton.class] && [[(NSButton *)v title] isEqualToString:action[@"keyBackground"]]) key = (NSButton *)v;
         }
+        static __weak NSImage *first;
         NSImage *background = [key valueForKey:@"backgroundBitmap"];
         verify(key && key.imagePosition == NSNoImage && background.valid, @"Missing key background %@", action);
+        if (action[@"reuse"]) verify(background == first, @"Unchanged key background was decoded again");
+        first = background;
     } else if (action[@"icons"]) {
         int count = 0;
         for (NSView *v in surface.subviews) {

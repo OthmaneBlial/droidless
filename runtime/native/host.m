@@ -10,7 +10,16 @@ extern uint32_t droidless_effect(uint64_t, uint64_t, uint8_t *, size_t);
 extern uint32_t droidless_image(uint64_t, uint64_t, uint8_t *, size_t);
 extern uint32_t droidless_read(uint64_t, uint8_t *, size_t);
 
-typedef struct { uint64_t session; void *window; int status; bool picker, consumed; uint64_t keyTarget; double origin, wake; NSMutableDictionary<NSNumber *, NSSound *> *sounds; } Surface;
+typedef struct {
+    uint64_t session;
+    void *window;
+    int status;
+    bool picker, consumed;
+    uint64_t keyTarget;
+    double origin, wake;
+    NSMutableDictionary<NSNumber *, NSSound *> *sounds;
+    NSMapTable<NSNumber *, NSImage *> *images;
+} Surface;
 
 static void drawNode(Surface *s, NSDictionary *node, size_t parentTarget, double alpha) {
     NSDictionary *v = node[@"view"], *r = node[@"rect"];
@@ -52,16 +61,21 @@ static void drawNode(Surface *s, NSDictionary *node, size_t parentTarget, double
         }
     }
     uint64_t bitmap = [v[@"image"] unsignedLongLongValue];
-    __attribute__((objc_precise_lifetime)) NSMutableData *image = nil;
-    if (bitmap) {
-        size_t length = droidless_image(s->session, bitmap, NULL, 0);
-        if (length && length <= 16 * 1024 * 1024) {
-            image = [NSMutableData dataWithLength:length];
-            if (droidless_image(s->session, bitmap, image.mutableBytes, length) == length) {
-                view.image = image.bytes;
-                view.image_len = length;
+    // Bitmap handles are unique per session. A recycled bitmap reports zero length.
+    // The controls own the decoded image for exactly as long as they display it.
+    __attribute__((objc_precise_lifetime)) NSImage *image = nil;
+    size_t length = bitmap ? droidless_image(s->session, bitmap, NULL, 0) : 0;
+    if (length && length <= 16 * 1024 * 1024) {
+        image = [s->images objectForKey:@(bitmap)];
+        if (!image) {
+            NSMutableData *data = [NSMutableData dataWithLength:length];
+            if (droidless_image(s->session, bitmap, data.mutableBytes, length) == length) {
+                image = [[NSImage alloc] initWithData:data];
+                if (image) [s->images setObject:image forKey:@(bitmap)];
+                if (getenv("DROIDLESS_NATIVE_TRACE")) fprintf(stderr, "native decode bitmap=%llu bytes=%zu\n", bitmap, length);
             }
         }
+        view.image = image;
     }
     dl_view(s->window, &view);
     for (NSDictionary *child in node[@"children"]) drawNode(s, child, view.click_target, view.alpha);
@@ -226,7 +240,8 @@ void droidless_alert(const uint8_t *message, size_t length) {
 
 int32_t droidless_window(uint64_t session, uint32_t width, uint32_t height) {
     @autoreleasepool {
-        Surface s = { .session = session, .sounds = [NSMutableDictionary dictionary] };
+        Surface s = { .session = session, .sounds = [NSMutableDictionary dictionary],
+                      .images = [NSMapTable strongToWeakObjectsMapTable] };
         s.window = dl_open("Droidless", width, height, &s, receive, 0);
         DroidlessHost *host = (__bridge DroidlessHost *)s.window;
         host.window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
