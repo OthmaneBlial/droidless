@@ -48,8 +48,21 @@ const url = process.argv[2] || 'http://127.0.0.1:8766/';
             assert(await film.evaluate(v => [...v.textTracks[0].cues].some(c => c.text.includes('Notepad'))));
             assert.equal(await film.evaluate(v => [...v.textTracks[0].cues].at(-1).text), 'It stays on your device.');
             await page.locator('.chapters a[aria-current="time"]').filter({hasText: 'note'}).waitFor();
+            assert.deepEqual(await film.evaluate(v => [...v.textTracks].map(t => t.language)), ['en', 'fr']);
+            await film.evaluate(v => {
+              v.textTracks[0].mode = 'hidden';
+              v.textTracks[1].mode = 'showing';
+            });
             await chapters.first().click();
-            await page.waitForFunction(() => document.getElementById('film').currentTime < 3);
+            await page.waitForFunction(() => {
+              const v = document.querySelector('#film');
+              return v.currentTime < 3 && v.textTracks[1].activeCues?.[0]?.text === 'Sept plus cinq, ça fait douze.';
+            });
+            assert(await film.evaluate(v => {
+              const [en, fr] = v.textTracks;
+              return en.cues.length === fr.cues.length && [...fr.cues].every((c, i) =>
+                c.text.trim() && c.startTime === en.cues[i].startTime && c.endTime === en.cues[i].endTime);
+            }));
             await film.evaluate(v => { v.currentTime = v.duration - 0.3; });
             await page.waitForFunction(() => document.getElementById('film').ended);
           }
