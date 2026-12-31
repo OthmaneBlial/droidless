@@ -1150,7 +1150,8 @@
           "click": "Refresh"
         },
         {
-          "expect": "15"
+          "expect": "15",
+          "fits": true
         },
         {
           "swipe": [
@@ -1181,7 +1182,8 @@
         },
         {
           "expect": "Laps:\n1.",
-          "contains": true
+          "contains": true,
+          "fits": true
         }
       ],
       "callbacks": [

@@ -22,7 +22,7 @@ fn wrap_axis(v: View) -> u64 {
     0
 }
 
-fn desired(vm: Vm, h: u64, depth: u64, wrap: u64 = 0) -> Rect fails { Error } {
+fn desired(vm: Vm, h: u64, depth: u64, wrap: u64 = 0, parent_width: f64 = 0.0) -> Rect fails { Error } {
     if depth > 128 { fail problem("layout depth exceeded") }
     let v = vm.view(h)?
     if v.visible == 8 { return Rect {} }
@@ -44,7 +44,7 @@ fn desired(vm: Vm, h: u64, depth: u64, wrap: u64 = 0) -> Rect fails { Error } {
         height = match v.kind {
             "NumberPicker" | "Spinner" | "SeekBar" | "Button" | "EditText" | "AutoCompleteTextView" | "CheckBox" | "RadioButton" | "Switch" | "ToggleButton" => std.num.max(40.0, font + 20.0)
             "ImageView" | "ImageButton" => 80.0
-            "TextView" | "CheckedTextView" => wrapped_height(vm,h,v,font)?
+            "TextView" | "CheckedTextView" => wrapped_height(vm,h,v,font,parent_width)?
             _ => 0.0
         }
     }
@@ -95,9 +95,10 @@ fn placement(vm: Vm, h: u64, rect: Rect) -> Vec<Rect> fails { Error } {
     let available = if vertical { height } else { w }
     let used = 0.0f64
     let weights = 0.0f64
+    let wrap_width = if v.kind == "ScrollView" { w } else { 0.0 }
     for child in children {
         let item = vm.view(child)?
-        let size = desired(vm, child, 0,wrap)?
+        let size = desired(vm, child, 0,wrap,wrap_width)?
         rows.push(size)
         if item.visible == 8 { continue }
         let length = if vertical { item.height } else { item.width }

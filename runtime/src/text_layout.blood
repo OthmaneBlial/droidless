@@ -52,11 +52,12 @@ priv fn text_lines(chars: [u16], capacity: u64, single_line: bool) -> Vec<u64> {
     offsets
 }
 
-fn wrapped_height(vm: Vm, h: u64, v: View, font: f64) -> f64 fails { Error } {
+fn wrapped_height(vm: Vm, h: u64, v: View, font: f64, parent_width: f64 = 0.0) -> f64 fails { Error } {
     let count = std.num.max(1u64,vm.field(h,"minLines")?)
-    if v.height == -2.0 && vm.field(h,"singleLine")? == 0 && (v.width > 0.0 || v.text.contains("\n")) {
-        let w = positive(v.width-v.padding[0]-v.padding[2])
-        let capacity = if v.width < 0.0 { MIB } else { std.num.max(1u64,(w/(font*0.6)).to_u64()) }
+    let width = if v.width < 0.0 && parent_width > 0.0 { parent_width-v.margins[0]-v.margins[2] } else { v.width }
+    if v.height == -2.0 && vm.field(h,"singleLine")? == 0 && (width > 0.0 || v.text.contains("\n")) {
+        let w = positive(width-v.padding[0]-v.padding[2])
+        let capacity = if width < 0.0 { MIB } else { std.num.max(1u64,(w/(font*0.6)).to_u64()) }
         let chars = std.utf16.utf8_to_utf16(v.text)
         let lines = text_lines(chars.view_of(),capacity,false)
         count = std.num.max(vm.field(h,"minLines")?,std.num.min(lines.len()-1,vm.default_field(h,"maxLines",0x7fffffff)?))
@@ -152,6 +153,9 @@ test "fixed width captions reserve room for wrapped words unless single line" {
     let h = vm.alloc("Landroid/widget/TextView;")?
     let v = View { kind: "TextView", text: "Shutter speed without filter", width: 130.0, height: -2.0 }
     assert wrapped_height(vm,h,v,19.0)? > 80.0
+    v.width = -1.0
+    assert wrapped_height(vm,h,v,19.0,130.0)? > 80.0
+    v.width = 130.0
     vm.set(h,"singleLine",1)?
     assert wrapped_height(vm,h,v,19.0)? == 35.0
 }
