@@ -14,9 +14,16 @@ Python 3.15.3 runs the local replay scripts.
 
 ## Reproduce the historical build
 
-Only this reference checkout needs Cargo. From a current checkout with the
+Only the historical build needs Cargo. Start in a full Git checkout with the
 four [catalogued](../compatibility/catalog.json) public APKs under
-`artifacts/apks/`, create a separate temporary reference directory.
+`artifacts/apks/` and the [Blood CLI](../docs/build.md) built.
+
+Keep the 25 original checks and their 12 fixture APKs together. The
+[baseline driver](https://github.com/OthmaneBlial/droidless/blob/9e45e65490782b8fb804016bbbd35a3e93af4e37/tools/check-contract.py)
+was added in the commit immediately after the reference build. Seven fixtures
+have since changed. For example, today's reflection fixture calls
+`Object.clone()`, which the historical engine cannot run. The final two
+commands separately exercise the newer keyboard and multi-DEX cases.
 
 ```sh
 root=$PWD
@@ -31,7 +38,13 @@ git archive cf809ff87f694e3a598e749faff1e103109adf25 | tar -xf - -C "$old"
   python3 tools/check-calculator.py --binary "$bin"
   python3 -u tools/compatibility.py --binary "$bin"
 )
-python3 tools/check-contract.py --reference --binary "$old/target/local-ci/release/droidless"
+git show 9e45e65490782b8fb804016bbbd35a3e93af4e37:tools/check-contract.py > "$old/tools/check-contract.py"
+bin="$old/target/local-ci/release/droidless"
+python3 "$old/tools/check-contract.py" --reference --binary "$bin" > "$old/reference.txt"
+python3 "$old/tools/check-contract.py" --binary "$root/target/blood/droidless" > "$old/blood.txt"
+diff -u "$old/reference.txt" "$old/blood.txt"
+python3 tools/check-contract.py --reference --binary "$bin" KasCalc counter-multidex
+python3 tools/check-contract.py KasCalc counter-multidex
 ```
 
 The measured local release CLI had SHA-256
