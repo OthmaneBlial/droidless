@@ -145,7 +145,7 @@
       "origin": "third-party",
       "artifact_url": "https://f-droid.org/repo/org.voidptr.swpieview_15.apk",
       "fetch": "tools/fetch-swpieview.sh",
-      "verified_path": "Pick a folder with JPEG, PNG or WebP images. Open a thumbnail and go Back. The automated Mac check supplies the folder path, while Chrome uses a folder chooser.",
+      "verified_path": "Pick a folder with JPEG, PNG or WebP images. Open a thumbnail, swipe between images, toggle the controls and go Back. The automated Mac check supplies the folder path, while Chrome uses a folder chooser.",
       "file": "swpieview-1.3.2.apk",
       "status": "interactive-subset",
       "notes": "The native test supplies a directory to the CLI. Swipe and tap through pictures in Chrome. Slideshow reaches a worker UI access error."
