@@ -43,3 +43,31 @@ done
 ```
 
 [Grid and note output before and after slot reuse](view-reuse.txt) · [Resolution comparison](resolution.txt)
+
+## AppKit bitmap reuse
+
+With APK button backgrounds enabled, Simple Calculator made the native host decode the same PNGs on every redraw. In a one-second macOS `sample` profile taken after the first frame, 127 of 730 main-thread samples were inside `-[NSImage initWithData:]`. Each key press repainted 17 backgrounds. A repeat with 130 cycles of `7+5=c` recorded 11,067 initializations including startup.
+
+The [AppKit bridge](../runtime/native/host.m) now looks up the decoded image by the guest bitmap handle in a session-local weak map. A length check rejects a recycled bitmap. The controls retain the image while it is displayed. The same 650 actions then needed 17 decodes, with zero of 706 main-thread samples in the initializer. The native tests check object identity on a key before and after the callbacks. The original trace is unchanged.
+
+On the same M2, the sum of 37 button actions fell from **321.6 ms** (320.8–323.3) to **94.0 ms** (93.4–94.3). Median peak RSS moved from 93.8 to 86.5 MiB. First frame stayed close at 193.6 and 193.9 ms. These are separate release runs, each with a warm-up and 11 measured rounds. The [before](native-before-reuse.json) and [after](native.json) results used the same APK hashes and reference executable. The Apple sample counts are diagnostic, excluded from these timings. Compare [the three workloads](README.md#native-release-results) before generalizing.
+
+To reproduce the redraw counts, fetch the same three APKs as for the release comparison and run the following from the repository root. The test driver exits after the final key and leaves the JSON and trace in a temporary directory.
+
+```sh
+runs=$(mktemp -d)
+for rev in c3d6e61 81e6b9b; do
+  mkdir "$runs/$rev"
+  git archive "$rev" | tar -xf - -C "$runs/$rev"
+  (cd "$runs/$rev" && sh tools/build.sh)
+  app="$runs/$rev/target/blood/droidless"
+  python3 tools/bench-calculator.py --binary "$app" --out "$runs/$rev/bench.json"
+  DROIDLESS_BACKGROUND=1 DROIDLESS_NATIVE_TRACE=1 \
+    DROIDLESS_KEYS=$(python3 -c 'print("7+5=c"*130)') \
+    DYLD_INSERT_LIBRARIES="$PWD/target/benchmark/AppKit.dylib" \
+    "$app" run --size 192x400 --ephemeral artifacts/apks/SimpleCalculator.apk \
+    > "$runs/$rev/keys.json" 2> "$runs/$rev/keys.log"
+  python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["displays"] == ["7","","5","12",""]*130' "$runs/$rev/keys.json"
+  grep -Ec '^native (image handle|decode bitmap)=' "$runs/$rev/keys.log"
+done
+```
