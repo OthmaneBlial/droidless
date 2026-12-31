@@ -1,0 +1,209 @@
+namespace droidless
+
+const OVERLAY: str = "Landroid/gesture/GestureOverlayView;"
+const LIBRARY: str = "Landroid/gesture/GestureLibrary;"
+const PREDICTION: str = "Landroid/gesture/Prediction;"
+const GESTURE: str = "Landroid/gesture/Gesture;"
+
+// Resample a single stroke at uniform distances. Translation and scale cancel,
+// but the direction and point order must survive (opposite swipes differ).
+fn stroke_vector(points: [u64]) -> Vec<u64> fails { Error } {
+    if points.len() < 4 || points.len() > 8192 || points.len() % 2 != 0 { fail format_error("gesture point count") }
+    let distance: Vec<f64> = [0.0]
+    let length = 0.0f64
+    for n in 1..(points.len()/2) {
+        let i = n*2
+        let dx = fp(points[i]).to_f64() - fp(points[i-2]).to_f64()
+        let dy = fp(points[i+1]).to_f64() - fp(points[i-1]).to_f64()
+        length += (dx*dx + dy*dy).sqrt()
+        distance.push(length)
+    }
+    if !length.is_finite() || length <= 0.0 { fail format_error("invalid gesture path") }
+    let index = 1u64
+    let samples: Vec<f64> = []
+    let means = [0.0f64,0.0f64]
+    for n in 0..16 {
+        let t = n.to_f64()/15.0 * length
+        while index+1 < distance.len() && (distance[index] < t || distance[index] == distance[index-1]) { index += 1 }
+        let segment = distance[index] - distance[index-1]
+        let ratio = if segment == 0.0 { 1.0 } else { (t - distance[index-1])/segment }
+        for axis in 0..2 {
+            let at = 2*index+axis
+            let a = fp(points[at-2]).to_f64()
+            let v = a + (fp(points[at]).to_f64()-a)*ratio
+            means[axis] += v/16.0
+            samples.push(v)
+        }
+    }
+    let sum = 0.0f64
+    for i in 0..samples.len() {
+        samples[i] -= means[i%2]
+        sum += samples[i]*samples[i]
+    }
+    if sum == 0.0 { fail format_error("empty gesture sample") }
+    let result: Vec<u64> = []
+    for value in samples { result.push(float32((value/sum.sqrt()).to_f32()).bits) }
+    result
+}
+
+fn gesture_count(bytes: [u8], at: u64) -> u64 fails { Error } {
+    std.bytes.load_u32_be(span(bytes,at,4)?,0).to_u64()
+}
+
+// GestureStore v1 writes a Java DataOutputStream. Only single strokes are supported.
+fn load_strokes(mut vm: Vm, h: u64, bytes: [u8]) fails { Error } {
+    if std.bytes.load_u16_be(span(bytes,0,2)?,0) != 1 { fail format_error("unsupported gesture library version") }
+    let entries = gesture_count(bytes,2)?
+    if entries > 64 { fail format_error("too many gesture names") }
+    let at = 6u64
+    let samples: Vec<u64> = []
+    for _ in 0..entries {
+        let size = std.bytes.load_u16_be(span(bytes,at,2)?,0).to_u64()
+        at += 2
+        let name = vm.intern(utf8(span(bytes,at,size)?)?)?
+        at += size
+        let count = gesture_count(bytes,at)?
+        at += 4
+        if samples.len()+count > 64 { fail format_error("too many gesture samples") }
+        for _ in 0..count {
+            at += 8 // gesture ID
+            if gesture_count(bytes,at)? != 1 { fail problem("unsupported multi-stroke gesture") }
+            let n = gesture_count(bytes,at+4)?
+            at += 8
+            if n < 2 || n > 4096 { fail format_error("gesture point count") }
+            let input = span(bytes,at,n*16)?
+            at += n*16
+            let points: Vec<u64> = []
+            for j in 0..n {
+                points.push(gesture_count(input,16*j)?)
+                points.push(gesture_count(input,16*j+4)?)
+            }
+            let vector = stroke_vector(points.view_of())?
+            let sample = vm.alloc(GESTURE)?
+            vm.set(sample,"name",name)?
+            let i = vm.id(sample)?
+            vm.heap[i].items = move vector
+            samples.push(sample)
+        }
+    }
+    if at != bytes.len() { fail format_error("trailing gesture library data") }
+    let i = vm.id(h)?
+    vm.heap[i].items = move samples
+}
+
+fn predict_gesture(mut vm: Vm, h: u64, stroke: u64) -> u64 fails { Error } {
+    let vector = stroke_vector(vm.get(stroke)?.items.view_of())?
+    let samples = vm.get(h)?.items.clone()
+    let results: Vec<u64> = []
+    for sample in samples {
+        let name = vm.field(sample,"name")?
+        let data = vm.get(sample)?.items
+        if data.len() != vector.len() { fail problem("invalid gesture template") }
+        let distance = 0.0f64
+        for j in 0..vector.len() {
+            let delta = fp(data[j]).to_f64() - fp(vector[j]).to_f64()
+            distance += delta*delta
+        }
+        // shortcut: inverse chord length for fixed-orientation gestures. Rotation
+        // tolerance and Android's other orientation modes are outside this subset.
+        let score = 1.0/std.num.max(distance.sqrt(),0.00000001)
+        let duplicate = false
+        let position = 0u64
+        let j = 0u64
+        while j < results.len() {
+            let prior = results[j]
+            let previous = std.f64.from_bits(vm.field(prior,"score")?)
+            if vm.field(prior,"name")? == name {
+                if previous >= score { duplicate = true; break }
+                let _ = results.remove(j) ?? fail problem("invalid gesture result")
+                continue
+            }
+            if previous >= score { position += 1 }
+            j += 1
+        }
+        if duplicate { continue }
+        let prediction = vm.alloc(PREDICTION)?
+        vm.set(prediction,"name",name)?
+        vm.set(prediction,"score",score.to_bits())?
+        results.insert(position,prediction) ?? fail problem("invalid prediction order")
+    }
+    let list = vm.alloc("Ljava/util/ArrayList;")?
+    let i = vm.id(list)?
+    vm.heap[i].items = move results
+    list
+}
+
+fn library_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    if owner == "Landroid/gesture/GestureLibraries;" && sig == "fromRawResource(Landroid/content/Context;I)Landroid/gesture/GestureLibrary;" {
+        if !apk.is_a(vm.get(h)?.ty,"Landroid/content/Context;") { fail problem("expected gesture Context") }
+        let library = vm.alloc(LIBRARY)?
+        vm.set(library,"resource",b)?
+        return .Some(single(library))
+    }
+    if owner == LIBRARY && sig == "load()Z" {
+        let id = vm.field(h,"resource")?
+        let path = apk.resources.string(id)?
+        let .Some(data) = apk.files.get_view(path) else { fail resource_fault(id) }
+        load_strokes(mut vm,h,data.view_of())?
+        return .Some(truth(true))
+    }
+    if owner == LIBRARY && sig == "recognize(Landroid/gesture/Gesture;)Ljava/util/ArrayList;" {
+        if vm.get(b)?.ty != GESTURE { fail problem("expected Gesture") }
+        return .Some(single(predict_gesture(mut vm,h,b)?))
+    }
+    if owner == OVERLAY {
+        if sig == "setGestureVisible(Z)V" {
+            if b != 0 { fail problem("unsupported gesture ink rendering") }
+            vm.set(h,"noInk",1)?
+            return .Some(ResultWord {})
+        }
+        if sig == "addOnGesturePerformedListener(Landroid/gesture/GestureOverlayView$$OnGesturePerformedListener;)V" {
+            if vm.field(h,"gestureListener")? != 0 { fail problem("multiple gesture listeners unsupported") }
+            if !apk.is_a(vm.get(b)?.ty,"Landroid/gesture/GestureOverlayView$$OnGesturePerformedListener;") { fail problem("expected gesture listener") }
+            vm.set(h,"gestureListener",b)?
+            return .Some(ResultWord {})
+        }
+    }
+    .None
+}
+
+fn trace_stroke(mut vm: Vm, h: u64, m: Motion) -> bool fails { Error } {
+    if m.action == 3 { vm.set(h,"stroke",0)?; return false }
+    if m.action == 0 {
+        if vm.field(h,"noInk")? == 0 { fail problem("unsupported gesture ink rendering") }
+        let stroke = vm.alloc(GESTURE)?
+        vm.set(h,"stroke",stroke)?
+    }
+    let stroke = vm.field(h,"stroke")?
+    if stroke == 0 { return false }
+    let i = vm.id(stroke)?
+    if vm.heap[i].items.len() >= 8192 { fail problem("gesture input exceeds 4096 points") }
+    vm.heap[i].items.push(float32(m.x).bits)
+    vm.heap[i].items.push(float32(m.y).bits)
+    let dx = m.x-fp(vm.heap[i].items[0])
+    let dy = m.y-fp(vm.heap[i].items[1])
+    if dx*dx+dy*dy >= 32.0f32*32.0f32 { vm.set(stroke,"intercept",1)? }
+    vm.field(stroke,"intercept")? != 0
+}
+
+test "gesture store rejects bad lengths and ranks a translated stroke by direction" {
+    let vm = Vm {}
+    let h = vm.alloc(LIBRARY)?
+    let store: Vec<u8> = [0,1, 0,0,0,1, 0,1,65, 0,0,0,1, 0,0,0,0,0,0,0,1, 0,0,0,1, 0,0,0,2,
+        0,0,0,0, 0,0,0,0, 0,0,0,0,0,0,0,0, 63,128,0,0, 0,0,0,0, 0,0,0,0,0,0,0,1]
+    let data = store.view_of()
+    for n in 0..data.len() { assert (try load_strokes(mut vm,h,data[0..n])).is_err() }
+    load_strokes(mut vm,h,data)?
+    let stroke = vm.alloc(GESTURE)?
+    let i = vm.id(stroke)?
+    for dx in [50.0f32,-50.0f32] {
+        vm.heap[i].items = [float32(20.0).bits,0,float32(20.0+dx).bits,0]
+        let results = predict_gesture(mut vm,h,stroke)?
+        assert vm.get(results)?.items.len() == 1
+        let hit = vm.get(results)?.items[0]
+        assert vm.text(vm.field(hit,"name")?)? == "A"
+        assert (std.f64.from_bits(vm.field(hit,"score")?) > 1.0) == (dx > 0.0)
+    }
+}

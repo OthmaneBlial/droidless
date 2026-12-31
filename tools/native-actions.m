@@ -23,6 +23,7 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
     }
     NSView *surface = window.contentView;
     if (i == steps.count) {
+        verify(![steps.lastObject[@"closes"] boolValue], @"Expected the Activity to close");
         verify(root == window, @"Dialog still open at end of replay");
         [root performClose:nil];
         return;

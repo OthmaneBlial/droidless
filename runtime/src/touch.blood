@@ -15,7 +15,7 @@ fn has_touch(apk: Apk, vm: Vm) -> bool fails { Error } {
     let ty = vm.get(vm.input_owner()?)?.ty
     if apk.resolve(ty, DETECT).is_some() || apk.resolve(ty, DISPATCH_TOUCH).is_some() { return true }
     for h in vm.reachable()? {
-        if vm.field(h, "onTouchListener")? != 0 ||
+        if vm.field(h, "onTouchListener")? != 0 || vm.field(h,"gestureListener")? != 0 ||
             (vm.field(h,"longClickable")? != 0 && vm.field(h,"onLongClickListener")? != 0) { return true }
         let view = vm.get(h)?.ty
         if apk.classes.contains(view) && (apk.resolve(view, DETECT).is_some() ||
@@ -69,10 +69,12 @@ fn view_touch(apk: Apk, mut vm: Vm, h: u64, id: u64) -> bool needs { Platform } 
 
 fn dispatch_view_touch(apk: Apk, mut vm: Vm, h: u64, id: u64) -> bool needs { Platform } fails { Error } {
     let m = vm.motion_at(id)?
+    let listener = vm.field(h,"gestureListener")?
+    let tracing = listener != 0 && trace_stroke(mut vm,h,m)?
     let target = vm.field(h, "touchChild")?
     if m.action != 2 { vm.set(h, "touchChild", 0)? }
     if m.action == 0 || target != 0 {
-        let intercept = apk.resolve(vm.get(h)?.ty, INTERCEPT).is_some() &&
+        let intercept = tracing || apk.resolve(vm.get(h)?.ty, INTERCEPT).is_some() &&
             call(apk, mut vm, "", INTERCEPT, [h,id])?.bits != 0
         let children = vm.get(h)?.items.clone()
         let rows = displayed(vm, h, vm.touch_bounds(h)?)?
@@ -97,6 +99,16 @@ fn dispatch_view_touch(apk: Apk, mut vm: Vm, h: u64, id: u64) -> bool needs { Pl
                 return true
             }
         }
+    }
+    if listener != 0 {
+        if m.action == 1 {
+            let stroke = vm.field(h,"stroke")?
+            vm.set(h,"stroke",0)?
+            if tracing {
+                let _ = call(apk,mut vm,"","onGesturePerformed(Landroid/gesture/GestureOverlayView;Landroid/gesture/Gesture;)V",[listener,h,stroke])?
+            }
+        }
+        return true
     }
     let listener = vm.field(h, "onTouchListener")?
     if listener != 0 && vm.view(h)?.enabled && call(apk, mut vm, "", "onTouch(Landroid/view/View;Landroid/view/MotionEvent;)Z", [listener,h,id])?.bits != 0 { return true }

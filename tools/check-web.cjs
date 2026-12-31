@@ -365,6 +365,7 @@ async function corpus(browser) {
       } else if (step.click) {
         await screen.getByText(step.click, {exact: true}).click();
       } else throw Error('Unsupported step ' + JSON.stringify(step));
+      if (step.closes) await page.locator('#status').filter({hasText: 'The app closed.'}).waitFor();
       if (step.wait_ms) await page.waitForTimeout(step.wait_ms);
       await page.locator('#stage[aria-busy=false]').waitFor();
       assert.equal(await page.locator('#status.error').count(), 0, await page.locator('#status').textContent());

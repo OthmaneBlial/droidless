@@ -78,6 +78,16 @@ fn view_geometry(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
         }
         "computeHorizontalScrollOffset()I" | "getScrollX()I" => return .Some(single(vm.field(h, "scrollX")?))
         "computeVerticalScrollOffset()I" | "getScrollY()I" => return .Some(single(vm.field(h, "scrollY")?))
+        "fullScroll(I)Z" => {
+            let axis = scroll_axis(vm.view(h)?.kind)
+            if (axis == 1 && (b == 17 || b == 66)) || (axis == 2 && (b == 33 || b == 130)) {
+                let edge = if b == 66 || b == 130 { vm.field(h,"scrollLimit")? } else { 0u64 }
+                let previous = vm.field(h,if axis == 1 { "scrollX" } else { "scrollY" })?
+                update_scroll(apk,mut vm,h,edge.to_i32(),edge.to_i32())?
+                return .Some(truth(previous != edge))
+            }
+            return .Some(truth(false))
+        }
         "scrollTo(II)V" => update_scroll(apk,mut vm,h,b.to_i32(),c.to_i32())?
         "scrollBy(II)V" => {
             let x = vm.field(h,"scrollX")?.to_i32().to_i64()+b.to_i32().to_i64()
@@ -103,6 +113,8 @@ fn view_geometry(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
         }
         "getMinimumWidth()I" | "getSuggestedMinimumWidth()I" => return .Some(single(vm.field(h, "minWidth")?))
         "getMinimumHeight()I" | "getSuggestedMinimumHeight()I" => return .Some(single(vm.field(h, "minHeight")?))
+        "setMaxWidth(I)V" => vm.set(h,"maxWidth",std.num.max(0i32,b.to_i32()).to_u64()+1)?
+        "setMaxHeight(I)V" => vm.set(h,"maxHeight",std.num.max(0i32,b.to_i32()).to_u64()+1)?
         "setMinimumWidth(I)V" | "setMinWidth(I)V" => vm.set(h, "minWidth", b)?
         "setMinimumHeight(I)V" | "setMinHeight(I)V" => vm.set(h, "minHeight", b)?
         "setMeasuredDimension(II)V" => {

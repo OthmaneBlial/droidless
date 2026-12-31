@@ -752,8 +752,8 @@
       "artifact_url": "https://f-droid.org/repo/dubrowgn.microtimer_9.apk",
       "file": "MicroTimer.apk",
       "status": "blocked",
-      "blocker": "unsupported API Ljava/lang/Class;->getCanonicalName()Ljava/lang/String;",
-      "location": "Ldubrowgn/microtimer/MainActivity;->onCreate(Landroid/os/Bundle;)V (DEX 1, pc 0x00aa)"
+      "blocker": "unsupported implicit intent android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+      "location": "Ldubrowgn/microtimer/MainActivity;->onCreate(Landroid/os/Bundle;)V (DEX 1, pc 0x036b)"
     },
     {
       "package": "omegacentauri.mobi.simplestopwatch",
@@ -1121,9 +1121,77 @@
       "origin": "third-party",
       "artifact_url": "https://f-droid.org/archive/An.stop_10.apk",
       "file": "Anstop.apk",
-      "status": "blocked",
-      "blocker": "unsupported API Ljava/text/DecimalFormat;->setMinimumIntegerDigits(I)V",
-      "location": "LAn/stop/Clock$LapFormatter;-><init>()V (DEX 1, pc 0x000f)"
+      "status": "interactive-subset",
+      "notes": "Swipe to countdown, set 15 seconds, refresh, swipe back, start the stopwatch, record a lap and stop.",
+      "actions": [
+        {
+          "expect": "Laps:"
+        },
+        {
+          "swipe": [
+            34,
+            302,
+            304,
+            302
+          ],
+          "wait_ms": 890
+        },
+        {
+          "expect": "Seconds:",
+          "wait_ms": 390
+        },
+        {
+          "choose": [
+            2,
+            15
+          ]
+        },
+        {
+          "click": "Refresh"
+        },
+        {
+          "expect": "15"
+        },
+        {
+          "swipe": [
+            304,
+            319,
+            34,
+            319
+          ],
+          "wait_ms": 890
+        },
+        {
+          "expect": "Laps:",
+          "wait_ms": 390
+        },
+        {
+          "click": "Start/Stop",
+          "wait_ms": 790
+        },
+        {
+          "expect": "Started at:",
+          "contains": true
+        },
+        {
+          "click": "- Lap! -"
+        },
+        {
+          "click": "Start/Stop"
+        },
+        {
+          "expect": "Laps:\n1.",
+          "contains": true
+        }
+      ],
+      "callbacks": [
+        "LAn/stop/Anstop;->onGesturePerformed(Landroid/gesture/GestureOverlayView;Landroid/gesture/Gesture;)V",
+        "LAn/stop/Anstop$9;->onAnimationEnd(Landroid/view/animation/Animation;)V",
+        "LAn/stop/Anstop;->countdown()V",
+        "LAn/stop/Anstop$refreshButtonListener;->onClick(Landroid/view/View;)V",
+        "LAn/stop/Anstop$startButtonListener;->onClick(Landroid/view/View;)V",
+        "LAn/stop/Anstop$lapButtonListener;->onClick(Landroid/view/View;)V"
+      ]
     },
     {
       "package": "ivl.android.moneybalance",
@@ -1917,9 +1985,26 @@
       "origin": "third-party",
       "artifact_url": "https://f-droid.org/archive/net.xenotropic.quizznworldcap_1.apk",
       "file": "WorldCapitals.apk",
-      "status": "blocked",
-      "blocker": "unsupported API Ljava/util/Random;-><init>()V",
-      "location": "Lnet/xenotropic/quizznworldcap/MyDB;-><init>(Landroid/content/Context;)V (DEX 1, pc 0x0005)"
+      "status": "ui-created",
+      "notes": "License screen only. Refuse closes the activity. No quiz or acceptance of terms.",
+      "actions": [
+        {
+          "expect": "License Agreement"
+        },
+        {
+          "expect": "Refuse"
+        },
+        {
+          "expect": "Accept"
+        },
+        {
+          "click": "Refuse",
+          "closes": true
+        }
+      ],
+      "callbacks": [
+        "Lnet/xenotropic/quizznworldcap/Flashcards;->onCreate(Landroid/os/Bundle;)V"
+      ]
     },
     {
       "package": "com.gmail.altakey.effy",

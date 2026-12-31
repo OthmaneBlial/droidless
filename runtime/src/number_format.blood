@@ -44,12 +44,21 @@ fn number_text(vm: Vm, h: u64, raw: str) -> str fails { Error } {
     let symbols = vm.field(h,"symbols")?
     let sep = if symbols == 0 { "." } else { utf16([vm.default_field(symbols,"point",46)?.to_u16()])? }
     let comma = if symbols == 0 { "," } else { utf16([vm.default_field(symbols,"comma",44)?.to_u16()])? }
-    let len = parts[0].len()
+    let frac = if parts.len() == 2 { parts[1].clone() } else { "" }
+    let lower = vm.default_field(h,"minInteger",1)?
+    let upper = vm.default_field(h,"maxInteger",309)?
+    let available = if lower == 0 && parts[0] == "0" { 0u64 } else { parts[0].len() }
+    let keep = std.num.min(available,upper)
+    let len = std.num.max(lower,keep)
+    if len == 0 && min == 0 && frac.is_empty() { out.push("0") }
     for i in 0..len {
         if i != 0 && group && (len-i)%3 == 0 { out.push(comma) }
-        out.push(parts[0][i..i+1])
+        if i < len-keep { out.push("0") }
+        else {
+            let at = parts[0].len() - (len-i)
+            out.push(parts[0][at..at+1])
+        }
     }
-    let frac = if parts.len() == 2 { parts[1].clone() } else { "" }
     if !frac.is_empty() || min > 0 { out.push(sep) }
     out.push(frac)
     if min > frac.len() { for _ in frac.len()..min { out.push("0") } }
@@ -100,6 +109,17 @@ fn number_format(mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWor
             if b == 0 { fail null_error() }
             vm.set(a,"currency",b)?
         }
+        "getMinimumIntegerDigits()I" => return .Some(single(vm.default_field(a,"minInteger",1)?))
+        "getMaximumIntegerDigits()I" => return .Some(single(vm.default_field(a,"maxInteger",309)?))
+        "setMinimumIntegerDigits(I)V" | "setMaximumIntegerDigits(I)V" => {
+            let count = std.num.max(0i32,b.to_i32()).to_u64()
+            if count > 309 { fail problem("unsupported integer digit count $count") }
+            let lower = vm.default_field(a,"minInteger",1)?
+            let upper = vm.default_field(a,"maxInteger",309)?
+            let minimum = sig.starts_with("setMinimum")
+            vm.set(a,"minInteger",if minimum { count } else { std.num.min(count,lower) })?
+            vm.set(a,"maxInteger",if minimum { std.num.max(count,upper) } else { count })?
+        }
         "setMinimumFractionDigits(I)V" | "setMaximumFractionDigits(I)V" => {
             let digits = std.num.max(0i32,b.to_i32()).to_u64()
             let lo = vm.field(a,"minimum")?
@@ -121,6 +141,18 @@ fn number_format(mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWor
         _ => return .None
     }
     .Some(ResultWord {})
+}
+
+test "NumberFormat pads clock fields and truncates excess integer digits before grouping" {
+    let vm = Vm {}
+    let h = vm.alloc(DECIMAL_FORMAT)?
+    let _ = number_format(mut vm,DECIMAL_FORMAT,"setMinimumIntegerDigits(I)V",[h,2])?
+    let _ = number_format(mut vm,DECIMAL_FORMAT,"setMaximumIntegerDigits(I)V",[h,2])?
+    assert number_text(vm,h,"7")? == "07" && number_text(vm,h,"-1207")? == "-07"
+    let _ = number_format(mut vm,DECIMAL_FORMAT,"setMaximumIntegerDigits(I)V",[h,0])?
+    assert number_text(vm,h,"0.425")? == ".425" && number_text(vm,h,"70")? == "0"
+    let _ = number_format(mut vm,DECIMAL_FORMAT,"setMinimumIntegerDigits(I)V",[h,4])?
+    assert number_text(vm,h,"-35")? == "-0,035"
 }
 
 test "NumberFormat groups money, honors currency and rounds ties to even" {

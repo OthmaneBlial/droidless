@@ -11,6 +11,8 @@ fn Vm.list_data(vm: Vm, h: u64) -> u64 fails { Error } {
 
 const COW: str = "Ljava/util/concurrent/CopyOnWriteArrayList;"
 const FIFO: str = "Ljava/util/concurrent/LinkedBlockingQueue;"
+const SYNC_MAP: str = "Ldroidless/runtime/SynchronizedMap;"
+const MAP_SET: str = "Ldroidless/runtime/MapSet;"
 const CURSOR: str = "Ljava/util/Iterator;"
 
 fn modified() -> Error { Error { exception: "Ljava/util/ConcurrentModificationException;", message: "collection changed" } }
@@ -32,7 +34,8 @@ fn locate(apk: Apk, mut vm: Vm, h: u64, query: u64, step: u64, start: u64, rever
     for j in 0..count {
         let n = (if reverse { count - 1 - j } else { j }) * step + start
         let stored = if snapshot { copy[n] } else { vm.heap[i].items[n] }
-        let same = if vm.heap[i].ty == "Ljava/util/Hashtable;" { equal(apk, mut vm, stored, query)? }
+        let same = if vm.heap[i].ty == "Ljava/util/IdentityHashMap;" { stored == query }
+            else if vm.heap[i].ty == "Ljava/util/Hashtable;" { equal(apk, mut vm, stored, query)? }
             else { equal(apk, mut vm, query, stored)? }
         if !snapshot && vm.heap[i].bits != version { fail modified() }
         if same { return n }
@@ -89,27 +92,28 @@ fn iterate(apk: Apk, mut vm: Vm, sig: str, h: u64) -> Option<ResultWord> needs {
     let src = vm.field(h, "owner")?
     let pos = vm.field(h, "pos")?
     let n = vm.get(src)?.items.len()
+    let step = if apk.is_a(vm.get(src)?.ty,"Ljava/util/Map;") { 2u64 } else { 1u64 }
     if sig == "hasNext()Z" { return .Some(truth(pos != n)) }
     if sig == "remove()V" && vm.field(h, "immutable")? != 0 { fail immutable() }
     if vm.get(src)?.bits != vm.field(h, "version")? { fail modified() }
     match sig {
         "next()Ljava/lang/Object;" => {
             if pos >= n { fail exhausted() }
-            vm.set(h, "pos", pos + 1)?
+            vm.set(h, "pos", pos + step)?
             vm.set(h, "canRemove", 1)?
             return .Some(single(vm.get(src)?.items[pos]))
         }
         "remove()V" => {
             if pos == 0 || vm.field(h, "canRemove")? == 0 { fail thrown("IllegalStateException", "call next before remove") }
-            if apk.is_a(vm.get(src)?.ty, "Ljava/util/Set;") {
+            if step == 2 || apk.is_a(vm.get(src)?.ty, "Ljava/util/Set;") {
                 let i = vm.id(src)?
-                let _ = vm.heap[i].items.remove(pos - 1) ?? fail modified()
+                for _ in 0..step { let _ = vm.heap[i].items.remove(pos - step) ?? fail modified() }
                 vm.heap[i].bits += 1
             } else {
                 let _ = call(apk, mut vm, "", "remove(I)Ljava/lang/Object;", [src, pos - 1])?
             }
             vm.set(h, "canRemove", 0)?
-            vm.set(h, "pos", pos - 1)?
+            vm.set(h, "pos", pos - step)?
             let version = vm.get(src)?.bits
             vm.set(h, "version", version)?
             return .Some(ResultWord {})
@@ -129,6 +133,11 @@ fn readonly(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> n
     let h = vm.alloc(CURSOR)?
     vm.set(h, "inner", result.bits)?
     .Some(single(h))
+}
+
+fn backing_map(vm: Vm, h: u64) -> u64 fails { Error } {
+    if vm.get(h)?.ty == SYNC_MAP { return vm.field(h,"backing")? }
+    h
 }
 
 fn map_methods(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
@@ -166,13 +175,14 @@ fn map_methods(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<R
             return .Some(single(list))
         }
         "putAll(Ljava/util/Map;)V" | "<init>(Ljava/util/Map;)V" => {
-            let pairs = vm.get(key)?.items.clone()
-            let version = vm.get(key)?.bits
+            let source = backing_map(vm,key)?
+            let pairs = vm.get(source)?.items.clone()
+            let version = vm.get(source)?.bits
             if !apk.is_a(vm.get(key)?.ty, "Ljava/util/Map;") { fail problem("expected Map source") }
             for n in 0..(pairs.len() / 2) {
                 let _ = call(apk, mut vm, "", "put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
                     [h, pairs[n * 2], pairs[n * 2 + 1]])?
-                if vm.get(key)?.bits != version { fail modified() }
+                if vm.get(source)?.bits != version { fail modified() }
             }
         }
         "containsKey(Ljava/lang/Object;)Z" | "containsValue(Ljava/lang/Object;)Z" |
@@ -216,7 +226,7 @@ fn fifo_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> n
     let n = vm.heap[i].items.len()
     match sig {
         "<init>()V" | "<init>(I)V" => {
-            let limit = if args.len() == 1 { 2147483647 } else { b.to_i32() }
+            let limit = if args.len() == 1 || vm.heap[i].ty == "Ljava/util/ArrayDeque;" { 2147483647 } else { b.to_i32() }
             if limit <= 0 { fail thrown("IllegalArgumentException", "queue capacity") }
             vm.set(h, "limit", limit.to_u64())?
         }
@@ -278,7 +288,7 @@ fn list_methods(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<
         }
     }
     let bounds = thrown("IndexOutOfBoundsException", "index ${b.to_i32()}, size $n")
-    if ty == FIFO {
+    if ty == FIFO || ty == "Ljava/util/ArrayDeque;" {
         if fifo_api(apk, mut vm, sig, args)? is .Some(r) { return .Some(r) }
     }
     match sig {
@@ -387,14 +397,55 @@ fn empty_list(mut vm: Vm) -> u64 fails { Error } {
     list
 }
 
+fn synchronized_call(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    if ty != SYNC_MAP { return map_methods(apk,mut vm,ty,sig,args)? }
+    let delegated = Vec.with_capacity<u64>(args.len())
+    delegated.push(vm.field(args[0],"backing")?)
+    for i in 1..args.len() { delegated.push(args[i]) }
+    .Some(call(apk,mut vm,"",sig,delegated.view_of())?)
+}
+
 fn collections(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     if ty == "Ljava/util/Collections;" && sig == "emptyList()Ljava/util/List;" { return .Some(single(empty_list(mut vm)?)) }
     if args.is_empty() { return .None }
     let h = args[0]
+    if ty == MAP_SET {
+        let map = vm.field(h,"backing")?
+        let key = reg(args,1) ?? 0
+        match sig {
+            "add(Ljava/lang/Object;)Z" => {
+                let yes = boxed(mut vm,"Ljava/lang/Boolean;",1)?
+                let old = call(apk,mut vm,"","put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",[map,key,yes])?
+                return .Some(truth(old.bits == 0))
+            }
+            "contains(Ljava/lang/Object;)Z" => return .Some(call(apk,mut vm,"","containsKey(Ljava/lang/Object;)Z",[map,key])?)
+            "remove(Ljava/lang/Object;)Z" => return .Some(truth(call(apk,mut vm,"","remove(Ljava/lang/Object;)Ljava/lang/Object;",[map,key])?.bits != 0))
+            "iterator()Ljava/util/Iterator;" => {
+                let storage = backing_map(vm,map)?
+                return .Some(single(cursor(mut vm,storage)?))
+            }
+            "clear()V" | "isEmpty()Z" | "size()I" => return .Some(call(apk,mut vm,"",sig,[map])?)
+            _ => return .None
+        }
+    }
     if ty == CURSOR { return iterate(apk, mut vm, sig, h)? }
     if ty.starts_with("Ldroidless/runtime/Unmodifiable") { return readonly(apk, mut vm, sig, args)? }
     if ty == "Ljava/util/Collections;" {
         match sig {
+            "synchronizedMap(Ljava/util/Map;)Ljava/util/Map;" => {
+                if !apk.is_a(vm.get(h)?.ty,"Ljava/util/Map;") { fail problem("expected Map source") }
+                if vm.get(h)?.ty == SYNC_MAP { fail problem("nested synchronized maps unsupported") }
+                let sync = vm.alloc(SYNC_MAP)?
+                vm.set(sync,"backing",h)?
+                return .Some(single(sync))
+            }
+            "newSetFromMap(Ljava/util/Map;)Ljava/util/Set;" => {
+                if !apk.is_a(vm.get(h)?.ty,"Ljava/util/Map;") { fail problem("expected Map source") }
+                if call(apk,mut vm,"","isEmpty()Z",[h])?.bits == 0 { fail thrown("IllegalArgumentException","map must be empty") }
+                let set = vm.alloc(MAP_SET)?
+                vm.set(set,"backing",h)?
+                return .Some(single(set))
+            }
             "singleton(Ljava/lang/Object;)Ljava/util/Set;" | "singletonList(Ljava/lang/Object;)Ljava/util/List;" => {
                 let set = sig.starts_with("singleton(")
                 let items = vm.alloc(if set { "Ljava/util/HashSet;" } else { "Ljava/util/ArrayList;" })?
@@ -440,11 +491,12 @@ fn collections(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<R
         if sig == "getKey()Ljava/lang/Object;" { return .Some(single(vm.field(h, "key")?)) }
         if sig == "getValue()Ljava/lang/Object;" { return .Some(single(vm.field(h, "value")?)) }
     }
-    if ty == "Ljava/util/Hashtable;" {
+    if ty == "Ljava/util/Hashtable;" || ty == SYNC_MAP {
         let i = vm.id(h)?
+        if vm.heap[i].monitor > 0 && vm.heap[i].locker != vm.thread { fail block(mut vm,"monitor",h,0) }
         vm.heap[i].locker = vm.thread
         vm.heap[i].monitor += 1
-        let result = try map_methods(apk, mut vm, ty, sig, args)
+        let result = try synchronized_call(apk,mut vm,ty,sig,args)
         vm.heap[i].monitor -= 1
         match result { .Ok(v) => return v, .Err(e) => fail e }
     }
@@ -480,5 +532,30 @@ test "ordered collections use compareTo equality, preserve key identity and iter
         assert call(apk,mut vm,"","remove(Ljava/lang/Object;)Z",[set,copy])?.bits == 1
         assert call(apk,mut vm,"","containsKey(Ljava/lang/Object;)Z",[map,b])?.bits == 1
         assert (try call(apk,mut vm,"",add,[set,0])).is_err()
+    }
+}
+
+test "a map-backed set keeps identity and removes both key and value through its iterator" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/collections.apk")?)?
+        let vm = Vm {}
+        let map = vm.alloc("Ljava/util/IdentityHashMap;")?
+        let construct = "newSetFromMap(Ljava/util/Map;)Ljava/util/Set;"
+        let sync = call(apk,mut vm,"Ljava/util/Collections;","synchronizedMap(Ljava/util/Map;)Ljava/util/Map;",[map])?.bits
+        let set = call(apk,mut vm,"Ljava/util/Collections;",construct,[sync])?.bits
+        let a = vm.string("same")?
+        let b = vm.string("same")?
+        let add = "add(Ljava/lang/Object;)Z"
+        assert call(apk,mut vm,"",add,[set,a])?.bits == 1
+        assert call(apk,mut vm,"",add,[set,b])?.bits == 1
+        assert call(apk,mut vm,"",add,[set,b])?.bits == 0
+        assert (try call(apk,mut vm,"Ljava/util/Collections;",construct,[map])).is_err()
+        let it = call(apk,mut vm,"","iterator()Ljava/util/Iterator;",[set])?.bits
+        assert call(apk,mut vm,"","next()Ljava/lang/Object;",[it])?.bits == a
+        let _ = call(apk,mut vm,"","remove()V",[it])?
+        assert vm.get(map)?.items.len() == 2 && vm.get(map)?.items[0] == b
+        assert call(apk,mut vm,"","next()Ljava/lang/Object;",[it])?.bits == b
+        assert call(apk,mut vm,"","remove(Ljava/lang/Object;)Z",[set,b])?.bits == 1
+        assert call(apk,mut vm,"","isEmpty()Z",[map])?.bits == 1
     }
 }

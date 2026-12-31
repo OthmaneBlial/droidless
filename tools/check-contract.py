@@ -150,6 +150,13 @@ def replay_steps(name, cmd, actions, persist_after=None):
             cmd.append("--back")
         elif "click" in action:
             cmd.extend(["--click", action["click"]])
+            if action.get("closes"):
+                if step != len(actions) or persist_after:
+                    raise ValueError("A close must end an ephemeral replay")
+                p = subprocess.run(cmd, capture_output=True, timeout=30, text=True)
+                if p.returncode or json.loads(p.stdout) is not None:
+                    raise ValueError(f"{name} did not close cleanly at step {step}")
+                return p
         elif "menu" in action:
             cmd.extend(["--menu-item", action["menu"]])
         elif "expect" in action or "background" in action or "icons" in action:

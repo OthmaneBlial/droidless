@@ -216,6 +216,11 @@ test "scroll containers retain layout bounds, clamp input and hand off at a nest
         assert placement(vm,parent,rect)?[0].y == 0.0 && displayed(vm,parent,rect)?[0].y == -200.0
         let _ = call(apk,mut vm,"","scrollBy(II)V",[parent,0,integer(-25).bits])?
         assert vm.field(parent,"scrollY")? == 175
+        assert call(apk,mut vm,"","fullScroll(I)Z",[parent,130])?.bits == 1
+        assert vm.field(parent,"scrollY")? == 200
+        assert call(apk,mut vm,"","fullScroll(I)Z",[parent,130])?.bits == 0
+        assert call(apk,mut vm,"","fullScroll(I)Z",[inner,17])?.bits == 1
+        assert vm.field(inner,"scrollX")? == 0
         vm.views[idx].height = 50.0
         settle(apk,mut vm)?
         assert vm.field(parent,"scrollY")? == 0

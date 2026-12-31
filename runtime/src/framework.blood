@@ -1,6 +1,9 @@
 namespace droidless
 
 fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> ResultWord fails { Error } {
+    if owner == PREDICTION && ((s.op == 0x54 && f.key == "name:Ljava/lang/String;") || (s.op == 0x53 && f.key == "score:D")) {
+        return as_kind(f.ty,vm.field(s.obj,f.name)?)
+    }
     if owner == TYPEFACE && s.op == 0x62 && f.key.ends_with(":Landroid/graphics/Typeface;") {
         let bits = match f.name {
             "DEFAULT" | "SANS_SERIF" => 0u64
@@ -317,6 +320,9 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
         }
         return ResultWord {}
     }
+    if owner == RW_LOCK || owner == READ_HANDLE || owner == MUTEX {
+        if lock_api(mut vm,owner,sig,a)? is .Some(v) { return v }
+    }
     if owner == "Ljava/util/concurrent/Executors;" && sig == "newCachedThreadPool()Ljava/util/concurrent/ExecutorService;" {
         return single(vm.alloc("Ljava/util/concurrent/ThreadPoolExecutor;")?)
     }
@@ -329,6 +335,7 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     if owner == DECIMAL_FORMAT || owner == NUMBER_FORMAT || owner == DECIMAL_SYMBOLS {
         if number_format(mut vm,owner,sig,args)? is .Some(v) { return v }
     }
+    if owner == ANDROID_DATE_FORMAT && android_date(mut vm,sig,args)? is .Some(v) { return v }
     if owner == CALENDAR || owner == GREGORIAN || owner == DATE_FORMAT || owner == SIMPLE_DATE {
         if calendar_api(apk,mut vm,owner,sig,args)? is .Some(v) { return v }
     }
@@ -405,7 +412,11 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     if owner.starts_with("Landroid/") {
         if android_call(apk, mut vm, owner, sig, args)? is .Some(v) { return v }
     }
-    if owner == "Ljava/lang/Math;" || owner == "Ljava/lang/StrictMath;" { return math_api(sig, args)? }
+    if owner == RANDOM { return random_call(mut vm,sig,args)? }
+    if owner == "Ljava/lang/Math;" || owner == "Ljava/lang/StrictMath;" {
+        if sig == "random()D" { return random_call(mut vm,sig,args)? }
+        return math_api(sig, args)?
+    }
     if owner == EDITABLE_TEXT || owner == "Landroid/text/SpannableString;" || owner == "Landroid/text/SpannedString;" {
         if sequence_api(apk, mut vm, sig,args)? is .Some(v) { return v }
     }

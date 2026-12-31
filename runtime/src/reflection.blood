@@ -9,6 +9,40 @@ fn java_name(ty: str) -> str {
     }
 }
 
+// DEX class names may themselves contain '$$'. Only nesting metadata identifies a member.
+fn canonical_name(apk: Apk, ty: str, depth: u64 = 0) -> Option<str> fails { Error } {
+    if depth > 64 { fail format_error("class nesting limit") }
+    if ty.starts_with("[") {
+        let name = canonical_name(apk,component(ty)?.to_owned(),depth+1)? ?? return .None
+        return .Some("${name}[]")
+    }
+    let .Some(loc) = apk.classes.lookup(ty) else { return .Some(java_name(ty).replace("$$",".")) }
+    let d = apk.dex[loc.module]
+    let outer = ""
+    let inner = ""
+    for entry in apk.class_at(loc).annotations {
+        if entry.visibility != 2 { continue }
+        let kind = d.types[entry.bits]
+        if kind == "Ldalvik/annotation/EnclosingMethod;" { return .None }
+        for i in 0..entry.names.len() {
+            let item = entry.items[i]
+            let key = d.strings[entry.names[i]]
+            if kind == "Ldalvik/annotation/InnerClass;" && key == "name" {
+                if item.kind == 30 { return .None }
+                if item.kind != 23 { fail format_error("invalid InnerClass name") }
+                inner = d.strings[item.bits].clone()
+            }
+            if kind == "Ldalvik/annotation/EnclosingClass;" && key == "value" {
+                if item.kind != 24 { fail format_error("invalid EnclosingClass type") }
+                outer = d.types[item.bits].clone()
+            }
+        }
+    }
+    if outer.is_empty() || inner.is_empty() { return .Some(java_name(ty)) }
+    let parent = canonical_name(apk,outer,depth+1)? ?? return .None
+    .Some("$parent.$inner")
+}
+
 fn package_name(ty: str) -> str {
     if !ty.starts_with("L") { return "" }
     let name = java_name(ty)
@@ -86,6 +120,10 @@ fn reflection(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option
                 }
             }
             return .Some(single(list))
+        }
+        "getCanonicalName()Ljava/lang/String;" => {
+            let name = canonical_name(apk,ty)? ?? return .Some(single(0))
+            return vm_reply(mut vm,move name)?
         }
         "getSimpleName()Ljava/lang/String;" => {
             let name = java_name(ty).replace("$$", ".").split(".")
@@ -171,6 +209,15 @@ fn instantiate(apk: Apk, mut vm: Vm, ty: str) -> u64 needs { Platform } fails { 
     let h = vm.alloc(ty)?
     let _ = call(apk, mut vm, ty, "<init>()V", [h])?
     h
+}
+
+test "Class.getCanonicalName handles member annotations and arrays without initialization" {
+    provide { std.sys.Host } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/reflection.apk")?)?
+        assert (canonical_name(apk,"[[I")? ?? "") == "int[][]"
+        let ty = "[Lorg/droidless/reflection/ReflectionContract$$Thing;"
+        assert (canonical_name(apk,ty)? ?? "") == "org.droidless.reflection.ReflectionContract.Thing[]"
+    }
 }
 
 fn shared_object(mut vm: Vm, ty: str) -> u64 fails { Error } {

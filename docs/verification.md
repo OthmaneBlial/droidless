@@ -50,6 +50,8 @@ python3 tools/check-native.py --long-timers
 node tools/check-web.cjs --long-timers
 ```
 
+The [78af686 build](https://github.com/OthmaneBlial/droidless/commit/78af68656367e0956bd068d873f185e59842c39a) passed both real-time runs on 31 December 2026. AppKit took 30 min 10 s with programmatic control actions in a locked session. Headless Chrome took 30 min 13 s. Each run includes startup and waits of 1,503 and 303 seconds. Both displayed `Working` → `Your tomato is up!` → `Break` → `Break is over` → `0:0`. Keep the app open during this test. Timers are scoped to a running session.
+
 ## Differences from the historical reference
 
 - The [pinned baseline](../benchmarks/rust-reference.md) records the pre-migration commands and results. Its [verification history](https://github.com/OthmaneBlial/droidless/blob/cf809ff87f694e3a598e749faff1e103109adf25/docs/verification.md) applies to that checkout.

@@ -1,0 +1,72 @@
+namespace droidless
+
+// java.util.Random's specified arithmetic for repeatable guest UI and quiz code.
+const RANDOM: str = "Ljava/util/Random;"
+const RANDOM_MASK: u64 = 0xffffffffffff
+
+fn seed_random(mut vm: Vm, h: u64, seed: u64) fails { Error } {
+    let i = vm.id(h)?
+    vm.heap[i].bits = (seed ^ 0x5deece66d) & RANDOM_MASK
+}
+
+@overflow(wrap)
+fn random_bits(mut vm: Vm, h: u64, bits: u64) -> u64 fails { Error } {
+    if bits == 0 || bits > 32 { fail problem("invalid generator bit count") }
+    let i = vm.id(h)?
+    let state = (vm.heap[i].bits * 0x5deece66d + 11) & RANDOM_MASK
+    vm.heap[i].bits = state
+    state >> (48-bits)
+}
+
+fn random_fraction(mut vm: Vm, h: u64) -> ResultWord fails { Error } {
+    let first = random_bits(mut vm,h,26)?
+    let next = random_bits(mut vm,h,27)?
+    float64(((first << 27) + next).to_f64() / 9007199254740992.0)
+}
+
+@overflow(wrap)
+fn random_call(mut vm: Vm, sig: str, args: [u64]) -> ResultWord fails { Error } {
+    if sig == "random()D" {
+        if vm.statics.lookup(RANDOM) is .Some(saved) { return random_fraction(mut vm,saved)? }
+        let state = shared_object(mut vm,RANDOM)?
+        let seed = vm.epoch+vm.now
+        seed_random(mut vm,state,seed)?
+        return random_fraction(mut vm,state)?
+    }
+    let h = reg(args,0)?
+    match sig {
+        "<init>()V" => {
+            let seed = (vm.epoch+vm.now) ^ (h*0x9e3779b9)
+            seed_random(mut vm,h,seed)?
+        }
+        "<init>(J)V" | "setSeed(J)V" => seed_random(mut vm,h,pair(args,1)?)?
+        "nextDouble()D" => return random_fraction(mut vm,h)?
+        "nextInt()I" => return single(random_bits(mut vm,h,32)?)
+        "nextInt(I)I" => {
+            let n = int_at(args,1)?
+            if n <= 0 { fail thrown("IllegalArgumentException","bound must be positive") }
+            let bound = n.to_u64()
+            if bound & (bound-1) == 0 { return single((bound*random_bits(mut vm,h,31)?) >> 31) }
+            let limit = 0x80000000u64 - (0x80000000u64 % bound)
+            for _ in 0..128 {
+                let v = random_bits(mut vm,h,31)?
+                if v < limit { return single(v % bound) }
+            }
+            fail problem("random draw retry limit")
+        }
+        _ => fail problem("unsupported API $RANDOM->$sig")
+    }
+    ResultWord {}
+}
+
+test "java.util.Random matches the JDK for a seeded mix of ranges and doubles" {
+    let vm = Vm {}
+    let h = vm.alloc(RANDOM)?
+    let _ = random_call(mut vm,"<init>(J)V",[h,23177,0])?
+    assert random_call(mut vm,"nextInt()I",[h])?.bits.to_i32() == -951552335
+    assert random_call(mut vm,"nextInt(I)I",[h,64])?.bits == 28
+    assert random_call(mut vm,"nextInt(I)I",[h,25])?.bits == 2
+    assert std.f64.from_bits(random_call(mut vm,"nextDouble()D",[h])?.bits) == 0.6450280489012603
+    assert random_call(mut vm,"nextInt(I)I",[h,1200000000])?.bits == 998983412
+    assert (try random_call(mut vm,"nextInt(I)I",[h,0])) is .Err(_)
+}

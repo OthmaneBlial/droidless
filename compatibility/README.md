@@ -30,12 +30,13 @@ These results are for the Blood runtime. Each pass requires the interaction and 
 | [Pomodoro 1.2](https://github.com/lithium/pomodoro) | Start work → watch the countdown → stop → restart and stop | Pass | Pass | Pass | In-session alarms only, no system ringtone or vibration |
 | [OpenTimer 2.2](https://github.com/wkillerud/hiofenigma-android) | Set six seconds → start → see countdown → hold to reset | Pass | Pass | Pass | No alarm outside the session |
 | [KanaDrill 1.1.0](https://archive.softwareheritage.org/browse/origin/https://github.com/jorgecastillo/KanaDrill/directory/) | Choose linear order → Train → あ, い, う → reopen → あ, い | Pass | Pass | Pass | Linear training only |
+| [Anstop 1.5](https://github.com/jdmonin/anstop) | Swipe to countdown → set 15 s → Refresh → swipe back → start, lap, stop | Pass | Pass | Pass | Single-stroke gestures, no motion sensors |
 
 The [Counter sample](../examples/counter/) and [other fixtures](../fixtures/generated/) are maintained here and counted separately. A pass refers to the path in that row. This is a compatibility experiment. Only use trusted APKs and isolated test data.
 
 ## Other public APKs
 
-Across 43 third-party binaries, 26 have a verified multi-action path. [SmallestAPK](https://github.com/krossovochkin/SmallestAPK/tree/c6e1063d8b6c3b3ad852db534a8ccd63b877e92e) displays **OK** headless, in AppKit and Chrome. It has no interactive path. The 16 cases below check the first failure on all three targets. A rejection during native startup happens before AppKit draws a window.
+Across 43 third-party binaries, 27 have a verified multi-action path. [SmallestAPK](https://github.com/krossovochkin/SmallestAPK/tree/c6e1063d8b6c3b3ad852db534a8ccd63b877e92e) displays **OK** headless, in AppKit and Chrome. [Quizz’n World Capitals 1.0](https://github.com/xenotropic/quizzn) displays the license agreement with both buttons on all three targets. Choosing **Refuse** closes the activity. No terms are accepted. Neither screen counts as an interactive path. The 14 cases below check the first failure on all three targets. A rejection during native startup happens before AppKit draws a window.
 
 The file stem in the second column is accepted by both commands. The [catalog](catalog.json) records the source, artifact URL, digest, full signature and first guest program counter when execution reached a DEX call.
 
@@ -46,7 +47,6 @@ python3 tools/check-contract.py --binary target/blood/droidless --corpus Scribbl
 
 | APK | File stem | Trigger | Headless | Native | Chrome | First blocker |
 |:--|:--|:--|:--:|:--:|:--:|:--|
-| Anstop 1.5 | `Anstop` | Open | Blocked | Blocked | Blocked | `DecimalFormat.setMinimumIntegerDigits` |
 | Budget 3.0 | `Budget` | Open | Blocked | Blocked | Blocked | `Activity.getLoaderManager` |
 | Color Picker 2.2 | `ColorPicker` | Open | Blocked | Blocked | Blocked | `AbsoluteLayout` |
 | Dew Point 1.06-21 | `DewPoint` | Open | Blocked | Blocked | Blocked | `classes.dex: format: DEX SHA-1 mismatch` |
@@ -56,9 +56,8 @@ python3 tools/check-contract.py --binary target/blood/droidless --corpus Scribbl
 | Giant Stopwatch 1.31 | `Stopwatch` | Open | Blocked | Blocked | Blocked | `classes.dex: format: DEX SHA-1 mismatch` |
 | HandyNotes 1.6 | `HandyNotes` | Open | Blocked | Blocked | Blocked | `manifest has no enabled MAIN/LAUNCHER Activity` |
 | Mathdroid 2.9.3 | `Mathdroid` | Open | Blocked | Blocked | Blocked | `EnumMap.<init>` |
-| Micro Timer 1.9 | `MicroTimer` | Open | Blocked | Blocked | Blocked | `Class.getCanonicalName` |
+| Micro Timer 1.9 | `MicroTimer` | Open | Blocked | Blocked | Blocked | `unsupported implicit intent android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` |
 | Pizza Cost 1.05-12 | `PizzaCost` | Open | Blocked | Blocked | Blocked | `classes.dex: format: DEX SHA-1 mismatch` |
-| Quizz'n World Capitals 1.0 | `WorldCapitals` | Open | Blocked | Blocked | Blocked | `Random.<init>` |
 | RPN 2.0.4 | `Rpn` | Refuse | Blocked | Blocked | Blocked | `ObjectOutputStream.<init>` |
 | Scribbler 0.1.8 | `Scribbler` | Start → Notification · Scribbler · Tap to start scribbling | Blocked | Blocked | Blocked | `Paint.setAntiAlias` |
 | Simple Deadlines 2.3.2 | `Deadlines` | Open | Blocked | Blocked | Blocked | `ActionBar.setNavigationMode` |

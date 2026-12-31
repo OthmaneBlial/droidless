@@ -48,6 +48,25 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
             let ctx = vm.field(a, "context")?
             return .Some(call(apk, mut vm, "", GET_RES, [ctx])?)
         }
+        "startAnimation(Landroid/view/animation/Animation;)V" | "clearAnimation()V" => {
+            start_slide(apk,mut vm,a,b)?
+            return .Some(ResultWord {})
+        }
+        "findViewWithTag(Ljava/lang/Object;)Landroid/view/View;" => {
+            if b == 0 { return .Some(single(0)) }
+            let todo: Vec<u64> = [a]
+            let remaining = vm.views.len()
+            while !todo.is_empty() {
+                if remaining == 0 { fail problem("view hierarchy changed during tag lookup") }
+                remaining -= 1
+                let h = todo.pop() ?? break
+                let tag = vm.field(h,"tag")?
+                if equal(apk,mut vm,b,tag)? { return .Some(single(h)) }
+                let children = vm.get(h)?.items
+                for i in 0..children.len() { todo.push(children[children.len()-i-1]) }
+            }
+            return .Some(single(0))
+        }
         "findViewById(I)Landroid/view/View;" => return .Some(single(vm.find(a, b)?))
         "getId()I" => return .Some(single(vm.views[i].id))
         "setId(I)V" => vm.views[i].id = b

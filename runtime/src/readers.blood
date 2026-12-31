@@ -64,7 +64,14 @@ fn file_text(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
 fn reader_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     let h = reg(args,0)?
     let b = reg(args,1) ?? 0
-    if owner == INPUT_READER && sig == "<init>(Ljava/io/InputStream;)V" {
+    if owner == INPUT_READER && (sig == "<init>(Ljava/io/InputStream;)V" || sig == "<init>(Ljava/io/InputStream;Ljava/lang/String;)V") {
+        if args.len() == 3 {
+            if args[2] == 0 { fail null_error() }
+            let charset = std.text.ascii_upper_str(vm.text(args[2])?)
+            if charset != "UTF-8" && charset != "UTF8" {
+                fail Error {exception:"Ljava/io/UnsupportedEncodingException;",message:charset}
+            }
+        }
         if vm.field(b,"opened")? == 0 || vm.field(b,"output")? != 0 { fail problem("unsupported InputStreamReader source") }
         vm.set(h,"stream",b)?
         return .Some(ResultWord {})

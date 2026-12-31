@@ -18,6 +18,16 @@ fn animation_api(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option
     let a = reg(args,0) ?? 0
     let b = reg(args,1) ?? 0
     if ty == "Landroid/view/animation/AnimationUtils;" {
+        if sig == "makeInAnimation(Landroid/content/Context;Z)Landroid/view/animation/Animation;" ||
+            sig == "makeOutAnimation(Landroid/content/Context;Z)Landroid/view/animation/Animation;" {
+            if a == 0 { fail null_error() }
+            let anim = vm.alloc(ANIMATION)?
+            vm.set(anim,"horizontal",1)?
+            vm.set(anim,"in",truth(sig.starts_with("makeIn")).bits)?
+            vm.set(anim,"right",b)?
+            vm.set(anim,"duration",300)?
+            return .Some(single(anim))
+        }
         if sig == "currentAnimationTimeMillis()J" { return .Some(wide(vm.now)) }
         if sig != "loadInterpolator(Landroid/content/Context;I)Landroid/view/animation/Interpolator;" { return .None }
         if a == 0 { fail null_error() }
@@ -107,4 +117,49 @@ fn animation_api(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option
         _ => return .None
     }
     .Some(ResultWord {})
+}
+
+// View animations offset the rendered rect only. Layout coordinates stay stable.
+fn slide_frame(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Error } {
+    let a = vm.field(h,"slide")?
+    if a == 0 { return }
+    let start = vm.field(a,"start")?
+    let duration = vm.field(a,"duration")?
+    let end = delay(start,duration)
+    let listener = vm.field(a,"listener")?
+    if vm.now < start {
+        enqueue(mut vm,Job {thread:vm.main_thread,task:h,delivery:"slide",due:start})?
+        return
+    }
+    if vm.field(a,"begun")? == 0 {
+        vm.set(a,"begun",1)?
+        if listener != 0 {
+            let _ = call(apk,mut vm,"","onAnimationStart(Landroid/view/animation/Animation;)V",[listener,a])?
+            if vm.field(h,"slide")? != a { return }
+        }
+    }
+    if vm.now >= end {
+        vm.set(h,"slide",0)?
+        vm.set(h,"slideX",0)?
+        if listener != 0 { let _ = call(apk,mut vm,"","onAnimationEnd(Landroid/view/animation/Animation;)V",[listener,a])? }
+        return
+    }
+    let t = (vm.now-start).to_f64()/duration.to_f64()
+    let entering = vm.field(a,"in")? != 0
+    let fraction = if entering { -(1.0-t)*(1.0-t) } else { t*t }
+    let direction = if vm.field(a,"right")? != 0 { 1.0f64 } else { -1.0f64 }
+    vm.set(h,"slideX",float32((fraction*direction).to_f32()).bits)?
+    enqueue(mut vm,Job {thread:vm.main_thread,task:h,delivery:"slide",due:std.num.min(delay(vm.now,16),end)})?
+}
+
+fn start_slide(apk: Apk, mut vm: Vm, h: u64, a: u64) needs { Platform } fails { Error } {
+    if a != 0 && (vm.get(a)?.ty != ANIMATION || vm.field(a,"horizontal")? == 0) { fail problem("unsupported View animation") }
+    cancel_delivery(mut vm,h,"slide")?
+    vm.set(h,"slide",a)?
+    vm.set(h,"slideX",0)?
+    if a == 0 { return }
+    let start = delay(vm.now,vm.field(a,"offset")?)
+    vm.set(a,"start",start)?
+    vm.set(a,"begun",0)?
+    slide_frame(apk,mut vm,h)?
 }

@@ -93,6 +93,8 @@ fn run_job(apk: Apk, mut vm: Vm, mut job: Job) needs { Platform } fails { Error 
             vm.set(thread, "woke", 1)?
         }
         let _ = execute(apk, mut vm, 0)?
+    } else if job.delivery == "slide" {
+        slide_frame(apk,mut vm,job.task)?
     } else if job.delivery == "hold" {
         let h = job.task
         if vm.touch.owner != 0 && vm.field(h,"pressed")? != 0 && vm.field(h,"longClickable")? != 0 &&

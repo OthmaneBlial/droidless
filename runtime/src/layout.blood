@@ -73,6 +73,10 @@ fn desired(vm: Vm, h: u64, depth: u64, wrap: u64 = 0) -> Rect fails { Error } {
     }
     w += v.padding[0] + v.padding[2]
     height += v.padding[1] + v.padding[3]
+    let max_w = vm.field(h,"maxWidth")?
+    let max_h = vm.field(h,"maxHeight")?
+    if max_w != 0 { w = std.num.min(w,(max_w-1).to_f64()) }
+    if max_h != 0 { height = std.num.min(height,(max_h-1).to_f64()) }
     // A wrapping LinearLayout measures weighted zero-size children at their intrinsic size.
     if v.width >= 0.0 && !(wrap == 1 && v.width == 0.0 && v.weight > 0.0) { w = v.width }
     if v.height >= 0.0 && !(wrap == 2 && v.height == 0.0 && v.weight > 0.0) { height = v.height }
@@ -318,9 +322,11 @@ fn view_json(v: View, control: i32, caps: bool = false) -> str {
     std.json.encode(display)
 }
 
-fn render_node(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64, mut anchor: Rect, clips: Clips, inherited: u64 = 0xff20212a) fails { Error } {
+fn render_node(vm: Vm, h: u64, bounds: Rect, mut out: str, depth: u64, mut anchor: Rect, clips: Clips, inherited: u64 = 0xff20212a) fails { Error } {
     if depth > 128 || out.len() > 32 * MIB { fail problem("view snapshot limit reached") }
     let v = vm.view(h)?
+    let rect = bounds
+    rect.x += fp(vm.field(h,"slideX")?).to_f64()*rect.width
     if h == vm.focus && v.visible == 0 { anchor = rect }
     let control: i32 = match v.kind {
         "Button" | "ImageButton" | "Switch" | "RadioButton" | "CheckBox" | "ToggleButton" => 1

@@ -238,6 +238,9 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     if owner == DATE_DIALOG { return date_dialog(apk,mut vm,sig,args)? }
     if owner == ALERT_BUILDER || owner == ALERT { return alert_api(apk,mut vm,owner,sig,args)? }
     if owner == DIALOG || owner == "Landroid/content/DialogInterface;" { return dialog_api(apk,mut vm,sig,args)? }
+    if owner.starts_with("Landroid/gesture/") {
+        if library_api(apk,mut vm,owner,sig,args)? is .Some(v) { return .Some(v) }
+    }
     if owner == MEDIA_PLAYER { return media_player(apk,mut vm,sig,args)? }
     if owner == "Landroid/media/RingtoneManager;" && sig == "getRingtone(Landroid/content/Context;Landroid/net/Uri;)Landroid/media/Ringtone;" {
         // Neither host exposes a system tone provider. Android reports an unavailable tone as null.
@@ -287,6 +290,8 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
         return .Some(single(vm.alloc("Landroid/view/Display;")?))
     }
     if owner == "Landroid/util/DisplayMetrics;" && sig == "<init>()V" { return .Some(ResultWord {}) }
+    if owner == "Landroid/view/Display;" && sig == "getWidth()I" { return .Some(single(vm.width)) }
+    if owner == "Landroid/view/Display;" && sig == "getHeight()I" { return .Some(single(vm.height)) }
     if owner == "Landroid/view/Display;" && sig == "getMetrics(Landroid/util/DisplayMetrics;)V" {
         vm.set(args[1], "widthPixels", vm.width)?
         vm.set(args[1], "heightPixels", vm.height)?

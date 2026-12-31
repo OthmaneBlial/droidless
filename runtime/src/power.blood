@@ -25,6 +25,10 @@ fn power_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord
         return .Some(ResultWord {})
     }
     if owner == POWER {
+        if sig == "isIgnoringBatteryOptimizations(Ljava/lang/String;)Z" {
+            let _ = vm.text(b)?
+            return .Some(truth(false))
+        }
         if sig == "isInteractive()Z" || sig == "isScreenOn()Z" { return .Some(truth(true)) }
         if sig != "newWakeLock(ILjava/lang/String;)Landroid/os/PowerManager$$WakeLock;" { return .None }
         let level = b & 65535

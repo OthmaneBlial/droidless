@@ -20,6 +20,7 @@ fn service_object(mut vm: Vm, ctx: u64, name: str) -> u64 fails { Error } {
         "clipboard" => CLIPBOARD
         "input_method" => "Landroid/view/inputmethod/InputMethodManager;"
         "alarm" => ALARM
+        "sensor" => "Landroid/hardware/SensorManager;"
         "power" => POWER
         "vibrator" => VIBRATOR
         "notification" => NOTICES
@@ -32,6 +33,11 @@ fn service_object(mut vm: Vm, ctx: u64, name: str) -> u64 fails { Error } {
 fn app_service(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     let h = reg(args, 0) ?? 0
     let b = reg(args, 1) ?? 0
+    if owner == "Landroid/hardware/SensorManager;" {
+        // This guest advertises no physical sensors.
+        if sig == "getSensorList(I)Ljava/util/List;" { return .Some(single(vm.alloc("Ljava/util/ArrayList;")?)) }
+        if sig == "unregisterListener(Landroid/hardware/SensorEventListener;)V" { return .Some(ResultWord {}) }
+    }
     // Never bridge the host pasteboard. This text is rooted only in the current VM.
     if owner == CLIPBOARD || owner == LEGACY_CLIPBOARD {
         match sig {

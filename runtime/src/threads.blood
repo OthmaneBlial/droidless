@@ -179,3 +179,50 @@ fn monitor_call(mut vm: Vm, sig: str, args: [u64]) fails { Error } {
     }
     fail reason
 }
+
+// Read-only handles admit concurrent readers. Reject writeLock until a writer queue exists.
+const READ_HANDLE: str = "Ljava/util/concurrent/locks/ReentrantReadWriteLock$$ReadLock;"
+const RW_LOCK: str = "Ljava/util/concurrent/locks/ReentrantReadWriteLock;"
+const MUTEX: str = "Ljava/util/concurrent/locks/ReentrantLock;"
+
+fn lock_api(mut vm: Vm, ty: str, sig: str, h: u64) -> Option<ResultWord> fails { Error } {
+    if sig == "<init>()V" && (ty == RW_LOCK || ty == MUTEX) { return .Some(ResultWord {}) }
+    if ty == RW_LOCK && sig == "readLock()Ljava/util/concurrent/locks/ReentrantReadWriteLock$$ReadLock;" {
+        return .Some(single(vm.child(h,"readLock",READ_HANDLE)?))
+    }
+    if sig != "lock()V" && sig != "unlock()V" { return .None }
+    let take = sig == "lock()V"
+    if ty == READ_HANDLE {
+        let key = "read:${vm.thread}"
+        let depth = vm.field(h,key)?
+        if !take && depth == 0 { fail thrown("IllegalMonitorStateException","read lock not held") }
+        vm.set(h,key,if take { depth+1 } else { depth-1 })?
+    } else if ty == MUTEX {
+        let lock = vm.child(h,"gate","Ljava/lang/Object;")?
+        let i = vm.id(lock)?
+        if take {
+            if vm.heap[i].monitor > 0 && vm.heap[i].locker != vm.thread { fail block(mut vm,"monitor",lock,0) }
+            vm.heap[i].locker = vm.thread
+            vm.heap[i].monitor += 1
+        } else {
+            if vm.heap[i].monitor == 0 || vm.heap[i].locker != vm.thread { fail thrown("IllegalMonitorStateException","lock not held") }
+            vm.heap[i].monitor -= 1
+        }
+    } else { return .None }
+    .Some(ResultWord {})
+}
+
+test "read lock depths are per thread and exclusive locks reenter" {
+    let vm = Vm {}
+    for ty in [READ_HANDLE,MUTEX] {
+        let h = vm.alloc(ty)?
+        let _ = lock_api(mut vm,ty,"lock()V",h)?
+        let _ = lock_api(mut vm,ty,"lock()V",h)?
+        vm.thread = 2
+        assert (try lock_api(mut vm,ty,"unlock()V",h)).is_err()
+        vm.thread = 0
+        let _ = lock_api(mut vm,ty,"unlock()V",h)?
+        let _ = lock_api(mut vm,ty,"unlock()V",h)?
+        assert (try lock_api(mut vm,ty,"unlock()V",h)).is_err()
+    }
+}

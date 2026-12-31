@@ -72,8 +72,12 @@ fn calendar_api(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<
             vm.set(formatter,"style",if args.is_empty() { 2u64 } else { a })?
             return .Some(single(formatter))
         }
-        if sig == "format(Ljava/util/Date;)Ljava/lang/String;" {
-            let t = civil(vm.field(b,"time")?.to_i64())?
+        if sig == "format(Ljava/util/Date;)Ljava/lang/String;" || sig == "format(Ljava/lang/Object;)Ljava/lang/String;" {
+            let ms = if apk.is_a(vm.get(b)?.ty,DATE) { vm.field(b,"time")? }
+                else if vm.get(b)?.ty == "Ljava/lang/Long;" { vm.get(b)?.bits }
+                else { fail thrown("IllegalArgumentException","expected date or time in milliseconds") }
+            let t = civil(ms.to_i64())?
+            if vm.field(a,"clock")? != 0 { return vm_reply(mut vm,clock_text(t,false,true))? }
             let fmt = vm.get(a)?.text
             let text = if fmt.is_empty() { display_date(t,vm.field(a,"style")?)? } else { std.time.format_civil(t,fmt) }
             return vm_reply(mut vm,move text)?
@@ -152,4 +156,51 @@ test "a TreeSet de-duplicates Gregorian days via the erased Calendar comparison"
         assert vm.get(days)?.items.len() == 2
         assert vm.field(vm.get(days)?.items[0],"time")?.to_i64() == civil_ms(2026,1,1)?
     }
+}
+
+const ANDROID_DATE_FORMAT: str = "Landroid/text/format/DateFormat;"
+
+// Device locale is en-US and the guest clock uses UTC.
+priv fn clock_text(t: std.time.DateTime, seconds: bool, upper: bool) -> str {
+    let hour = (t.time.hour.to_i32()+11)%12+1
+    let time = std.time.format_civil(t,if seconds { "%M:%S" } else { "%M" })
+    let suffix = if t.time.hour < 12 { if upper { "AM" } else { "am" } } else { if upper { "PM" } else { "pm" } }
+    "$hour:$time $suffix"
+}
+
+fn android_date(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    match sig {
+        "getDateFormatOrder(Landroid/content/Context;)[C" => {
+            let order = vm.array("[C",3)?
+            let i = vm.id(order)?
+            vm.heap[i].items = [77,100,121]
+            return .Some(single(order))
+        }
+        "is24HourFormat(Landroid/content/Context;)Z" => return .Some(truth(false))
+        "getTimeFormat(Landroid/content/Context;)Ljava/text/DateFormat;" => {
+            let fmt = vm.alloc(SIMPLE_DATE)?
+            vm.set(fmt,"clock",1)?
+            return .Some(single(fmt))
+        }
+        "format(Ljava/lang/CharSequence;J)Ljava/lang/CharSequence;" => {
+            let pattern = vm.text(reg(args,0)?)?
+            let t = civil(pair(args,1)?.to_i64())?
+            let value = match pattern {
+                "HH:mm" => std.time.format_civil(t,"%H:%M")
+                "h:mm a" => clock_text(t,false,false)
+                "EEE MMM dd yyyy h:mm:ss aa" | "EEEE MMM dd yyyy h:mm:ss aa" => {
+                    let date = std.time.format_civil(t,if pattern.starts_with("EEEE") { "%A %b %d %Y" } else { "%a %b %d %Y" })
+                    "$date ${clock_text(t,true,false)}"
+                }
+                _ => fail problem("unsupported Android DateFormat pattern $pattern")
+            }
+            return vm_reply(mut vm,move value)?
+        }
+        _ => return .None
+    }
+}
+
+test "guest US time distinguishes midnight and noon" {
+    assert clock_text(civil(0)?,false,true) == "12:00 AM"
+    assert clock_text(civil(43201000)?,true,false) == "12:00:01 pm"
 }
