@@ -140,13 +140,28 @@ fn options(args: [str], mut vm: Vm) -> Options fails { Error } {
     opts
 }
 
+@derive(std.Json)
+struct WindowFault { error: str }
+
 extern service Screen {
     fn pick(mut out: [u8]) -> i32 = "droidless_pick_apk"
-    fn alert(message: [u8]) = "droidless_alert"
+    fn retry(message: [u8]) -> bool = "droidless_retry"
     fn root(path: [u8], package: [u8]) -> u32 = "droidless_root"
     fn directory(path: [u8]) -> u32 = "droidless_directory"
     fn release(root: u32) = "droidless_release_root"
     fn show(handle: u64, width: u32, height: u32) -> i32 = "droidless_window"
+}
+
+// The last native read consumes the handle. A temporary take would leave
+// the slot reserved across retries in the same process.
+fn finish_window(handle: u64, status: i32) -> Session fails { Error } {
+    let .Some(session) = std.hot.try_box_into_inner<Session>(handle) else { fail problem("native session lost") }
+    if status == 2 {
+        let fault = std.json.decode<WindowFault>(session.reply) ?? fail problem("invalid window diagnostic")
+        fail problem(fault.error)
+    }
+    if status != 0 { fail problem("window session failed") }
+    session
 }
 
 fn report(mut vm: Vm, start: u64, loaded: u64, ready: u64, acted: u64) {
@@ -192,8 +207,7 @@ fn cli(args: [str], mut vm: Vm) -> str needs { std.sys.Fs, std.sys.Clock, Screen
         let handle = retain(Session { apk: .Some(move app), vm: std.mem.replace(mut vm, Vm {}), reply: move reply })
         if handle == 0 { fail problem("no native session available") }
         let status = Screen.show(handle, w, h)
-        let .Some(session) = std.hot.try_box_take<Session>(handle) else { fail problem("native session lost") }
-        if status != 0 { fail problem("window session failed") }
+        let session = finish_window(handle, status)?
         if session.apk is .Some(guest) {
             vm = std.mem.replace(mut session.vm, Vm {})
             vm.trace = ""
@@ -219,29 +233,35 @@ fn cli(args: [str], mut vm: Vm) -> str needs { std.sys.Fs, std.sys.Clock, Screen
     output
 }
 
+// A failed launch or callback returns to the picker only in the app bundle.
+// Each attempt owns its own VM and storage grants. The CLI stays non-modal.
+fn open_from_finder() -> bool needs { std.sys.Fs, std.sys.Clock, Screen, Platform } {
+    let buffer = Vec.filled<u8>(4096, 0)
+    loop {
+        let size = Screen.pick(mut buffer)
+        if size == -1 { return false }
+        if size == 0 { return true }
+        let path = if size < 0 || size.to_u64() > buffer.len() { "" }
+            else { utf8(buffer[0..size.to_u64()]) ?? "" }
+        if path.is_empty() {
+            if !Screen.retry("The selected file path is invalid.") { return true }
+            continue
+        }
+        let vm = Vm {}
+        try {
+            let _ = cli(["run", path.clone()], mut vm)?
+            return true
+        } catch { e => {
+            if e.exit_code is .Some(0) { return true }
+            if !Screen.retry("$path: ${describe(e)}") { return true }
+        } }
+    }
+}
+
 pub fn main() {
     provide { std.sys.Host, Screen, Platform } {
         let args = std.os.args()
-        let picked = false
-        if args.is_empty() {
-            let buffer = Vec.filled<u8>(4096, 0)
-            let size = Screen.pick(mut buffer)
-            if size == 0 { return }
-            if size != -1 {
-                if size < 0 || size.to_u64() > buffer.len() {
-                    Screen.alert("The selected file path is invalid.")
-                    return
-                }
-                let path = utf8(buffer[0..size.to_u64()]) ?? ""
-                if path.is_empty() {
-                    Screen.alert("The selected file path is invalid.")
-                    return
-                }
-                args.push("run")
-                args.push(move path)
-                picked = true
-            }
-        }
+        if args.is_empty() && open_from_finder() { return }
         if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
             std.sys.Stdio.eprintln("Usage: droidless run [--headless] APK [--size WIDTHxHEIGHT] [--click LABEL] [--key CHAR] [--menu-item TITLE] [--tap X Y] [--scroll X Y DY] [--scroll-x X Y DX] [--touch ACTION X Y] [--input TEXT] [--choose-at INDEX VALUE] [--documents FOLDER] [--click-first-image] [--back]\n  [--trace-bytecode] [--trace-methods] [--trace-framework] [--trace-lifecycle] [--stats]\n  [--data-dir DIR | --ephemeral] [--focus-at INDEX] [--input-at INDEX TEXT] [--advance-ms MS]\n  droidless inspect|manifest|dex|methods|classes|resources APK\n  droidless invoke APK METHOD [WORD ...]")
             return
@@ -262,7 +282,6 @@ pub fn main() {
                 let prefix = if exception.is_empty() { "" } else { "$exception " }
                 let file = ""
                 for arg in args { if arg.ends_with(".apk") { file = "$arg: " } }
-                if picked { Screen.alert("$file$prefix$message") }
                 std.sys.Stdio.eprintln("DROIDLESS: $file$prefix$message")
                 provide { std.os.Libc } { std.os.exit(1) }
             }

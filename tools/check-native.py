@@ -41,7 +41,9 @@ def replay(path, actions, *, trace=None, callbacks=(), size="390x720", data=None
         os.environ, DROIDLESS_BACKGROUND="1", DYLD_INSERT_LIBRARIES=str(driver), DROIDLESS_ACTIONS=json.dumps(actions)))
     if blocked:
         reason = blocked["blocker"]
-        if proc.returncode != 1 or reason.encode() not in proc.stderr or blocked.get("location", "").encode() not in proc.stderr:
+        if (proc.returncode != 1 or f"{path.name}: ".encode() not in proc.stderr or
+                reason.encode() not in proc.stderr or blocked.get("location", "").encode() not in proc.stderr or
+                b"window session failed" in proc.stderr):
             raise SystemExit(f"{path.name} expected {reason}, got {proc.returncode} {proc.stderr[-400:]!r}")
         phase = "window" if actions else "before window"
         print(f"BLOCKED native {path.name} ({phase}) {reason}", flush=True)

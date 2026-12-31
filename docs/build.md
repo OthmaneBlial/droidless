@@ -21,7 +21,7 @@ codesign --verify --strict artifacts/DROIDLESS.app
 open artifacts/DROIDLESS.app
 ```
 
-The app opens a local APK picker. You can copy it to `~/Applications`. To supply a path directly, run `artifacts/DROIDLESS.app/Contents/MacOS/DROIDLESS run fixtures/generated/counter.apk`. Escape goes back. Use the Options menu for guest menu items. Run only trusted APKs. Package names select storage and the runtime has no Android security sandbox.
+The app opens a local APK picker. On a load or callback failure, the alert shows the APK path and diagnostic. Select **Choose Another APK** to retry in a fresh session or **Close** to quit. You can copy the app to `~/Applications`. To supply a path directly, run `artifacts/DROIDLESS.app/Contents/MacOS/DROIDLESS run fixtures/generated/counter.apk`. Escape goes back. Use the Options menu for guest menu items. Run only trusted APKs. Package names select storage and the runtime has no Android security sandbox.
 
 To build the archive, fetch the [four public replay inputs](../compatibility/README.md) first.
 

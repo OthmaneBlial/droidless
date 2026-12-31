@@ -909,3 +909,24 @@ test "UK, US and root locale identity, locale formatting and Java non-breaking w
         assert call(apk,mut vm,"","charValue()C",[c])?.bits == 0x2007
     }
 }
+
+test "a rejected window event keeps its diagnostic and releases the session before retry" {
+    provide { std.sys.Host, Platform } {
+        let bytes = std.sys.Fs.read("../fixtures/generated/counter.apk")?
+        let first = open_bytes(bytes, 390, 720, 0)
+        assert dispatch(first, "start", 0, "") > 0
+        assert dispatch(first, "click", 0, "") > 0
+        let message = try {
+            let _ = finish_window(first, 2)?
+            "unexpected success"
+        } catch { e => e.message }
+        assert message == "inactive View"
+        assert std.hot.try_box_put(first, Session {}).is_some()
+        let next = open_bytes(bytes, 390, 720, 0)
+        assert dispatch(next, "start", 0, "") > 0
+        assert dispatch(next, "--click", 0, "Increment") > 0
+        let session = finish_window(next, 0)?
+        assert session.reply.contains("\"text\":\"1\"")
+        assert std.hot.try_box_put(next, Session {}).is_some()
+    }
+}

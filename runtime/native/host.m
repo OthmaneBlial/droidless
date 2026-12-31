@@ -107,8 +107,8 @@ static int refresh(Surface *s, bool options) {
     NSDictionary *frame = size && droidless_read(s->session, data.mutableBytes, size) == size ?
         [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
     if (!frame || frame[@"error"]) {
-        fprintf(stderr, "DROIDLESS: %s\n", [frame[@"error"] UTF8String] ?: "missing frame");
-        s->status = 1;
+        // Blood owns the diagnostic, including the guest stack and APK path.
+        s->status = frame ? 2 : 1;
         return 0;
     }
     if ([frame[@"trace"] length]) fputs([frame[@"trace"] UTF8String], stderr);
@@ -159,6 +159,7 @@ static int refresh(Surface *s, bool options) {
 static int receive(void *context, uint32_t kind, size_t handle, const char *text, const NativeMotion *motion) {
     char point[80];
     Surface *s = context;
+    if (s->status) return 0;
     const char *op;
     switch (kind) {
         case 1: op = "click"; break;
@@ -228,13 +229,15 @@ int32_t droidless_pick_apk(uint8_t *out, size_t capacity) {
     }
 }
 
-void droidless_alert(const uint8_t *message, size_t length) {
+bool droidless_retry(const uint8_t *message, size_t length) {
     @autoreleasepool {
-        if (getenv("DROIDLESS_BACKGROUND")) return;
+        if (getenv("DROIDLESS_BACKGROUND")) return false;
         NSAlert *alert = [NSAlert new];
         alert.messageText = @"Droidless couldn’t run this APK";
         alert.informativeText = [[NSString alloc] initWithBytes:message length:length encoding:NSUTF8StringEncoding];
-        [alert runModal];
+        [alert addButtonWithTitle:@"Choose Another APK…"];
+        [alert addButtonWithTitle:@"Close"].keyEquivalent = @"\033";
+        return [alert runModal] == NSAlertFirstButtonReturn;
     }
 }
 
