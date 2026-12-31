@@ -118,6 +118,8 @@ def replay_public(name):
             cmd.extend(["--input-at", str(focus), action["type"]])
         elif "tap" in action:
             cmd.extend(["--tap", *map(str, action["tap"])])
+        elif "scroll" in action:
+            cmd.extend(["--scroll", *map(str, action["scroll"])])
         elif "swipe" in action:
             x, y, end_x, end_y = action["swipe"]
             for i, phase in enumerate(["down", "move", "move", "up"]):

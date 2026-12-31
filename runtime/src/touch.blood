@@ -65,7 +65,7 @@ fn dispatch_view_touch(apk: Apk, mut vm: Vm, h: u64, id: u64) -> bool needs { Pl
         let intercept = apk.resolve(vm.get(h)?.ty, INTERCEPT).is_some() &&
             call(apk, mut vm, "", INTERCEPT, [h,id])?.bits != 0
         let children = vm.get(h)?.items.clone()
-        let rows = placement(vm, h, vm.touch_bounds(h)?)?
+        let rows = displayed(vm, h, vm.touch_bounds(h)?)?
         for n in 0..children.len() {
             let at = children.len()-1-n
             let child = children[at]

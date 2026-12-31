@@ -38,11 +38,14 @@ static NSFont *viewFont(const NativeView *node) {
 - (BOOL)isFlipped { return YES; }
 @end
 
+static void wheelInput(NSView *surface, NSEvent *event);
+
 @interface DroidlessSurface : FlippedView
 @property NSMapTable<NSView *,NSValue *> *inputClips;
 @property NSMapTable<NSView *,NSValue *> *paintClips;
 @end
 @implementation DroidlessSurface
+- (void)scrollWheel:(NSEvent *)event { wheelInput(self, event); }
 - (NSView *)hitTest:(NSPoint)point {
     NSPoint local = [self convertPoint:point fromView:self.superview];
     if (self.hidden || !NSPointInRect(local, self.bounds)) return nil;
@@ -137,6 +140,17 @@ static void clipView(NSView *view, NSRect clip) {
 static BOOL acceptsInput(DroidlessHost *host) {
     DroidlessHost *owner = host.owner ?: host;
     return owner.running && (owner.activeDialog ?: owner) == host;
+}
+
+static void wheelInput(NSView *surface, NSEvent *event) {
+    DroidlessHost *host = (DroidlessHost *)surface.window.delegate;
+    if (!acceptsInput(host) || host.drawing) return;
+    NSPoint p = [surface convertPoint:event.locationInWindow fromView:nil];
+    CGFloat unit = event.hasPreciseScrollingDeltas ? 1 : 38;
+    char data[128];
+    snprintf(data, sizeof(data), "%.3f,%.3f,%.3f,%.3f", p.x, p.y,
+             -event.scrollingDeltaX * unit, -event.scrollingDeltaY * unit);
+    if (!host.callback(host.context, 14, 0, data, NULL)) (host.owner ?: host).running = NO;
 }
 
 @interface DroidlessTextField : NSTextField

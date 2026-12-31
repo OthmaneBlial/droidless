@@ -89,6 +89,10 @@ fn add_view(apk: Apk, mut vm: Vm, h: u64, context: u64) -> u64 fails { Error } {
     }
     vm.heap[i].fields.insert("context", context)
     let view = new_view(last[0..last.len() - 1].clone())
+    if scroll_axis(view.kind) != 0 {
+        vm.custom_layout = true
+        vm.heap[i].fields.insert("scrollContainer",1)
+    }
     if !view.check_role.is_empty() && view.kind != "CheckedTextView" { vm.heap[i].fields.insert("clickable",1) }
     if id == vm.views.len() { vm.views.push(move view) }
     else { vm.views[id] = move view }
@@ -115,6 +119,9 @@ fn Vm.attach(mut vm: Vm, apk: Apk, parent: u64, h: u64, index: i32, temporary: b
         depth += 1
     }
     let id = vm.id(parent)?
+    if !vm.heap[id].items.is_empty() && (vm.view(parent)?.kind == "ScrollView" || vm.view(parent)?.kind == "HorizontalScrollView") {
+        fail thrown("IllegalStateException","scroll container accepts one direct child")
+    }
     if index < 0 || index.to_u64() == vm.heap[id].items.len() {
         vm.heap[id].items.push(h)
     } else {

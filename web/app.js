@@ -4,6 +4,8 @@ const main = $('main-window'), dialog = $('dialog'), shade = $('shade');
 const width = 390, height = 620;
 const controls = new Map();
 const images = new Map();
+const scrollAreas = [];
+let drag = null;
 let engine, apk, started, watchdog, clock, nextFile;
 let seq = 0, pending = 0, keyTarget = 0;
 const held = new Map();
@@ -26,8 +28,9 @@ function stop(message, error = false) {
   engine = nextFile = null;
   pending = seq = keyTarget = 0;
   held.clear();
-  pointer = null;
-  screen.classList.remove('touch');
+  pointer = drag = null;
+  scrollAreas.length = 0;
+  screen.classList.remove('touch', 'pannable');
   clearTimeout(watchdog);
   $('options').open = false;
   main.replaceChildren();
@@ -67,6 +70,7 @@ function arm() {
 function draw(node, active, parent = main, inherited = 0, alpha = 1) {
   const {handle, control, rect, view: v} = node;
   if (v.visible) return;
+  if (node.scroll && !parent.inert) scrollAreas.push({bounds: node.clips?.input || rect, axis: node.scroll});
   const target = node.target || inherited;
   const tag = ['div', 'button', 'output', 'input', 'img', 'input', 'select'][control];
   let el = controls.get(handle);
@@ -211,6 +215,7 @@ function show({op, frame, timing, error, images: added, activeImages}) {
     screen.focus({preventScroll: true});
   }
   const active = new Set();
+  scrollAreas.length = 0;
   const ids = new Set(activeImages);
   for (const [id, url] of images) {
     if (!ids.has(id)) { URL.revokeObjectURL(url); images.delete(id); }
@@ -256,6 +261,7 @@ function show({op, frame, timing, error, images: added, activeImages}) {
       if (wasOpen) screen.focus({preventScroll: true});
     }
   }
+  screen.classList.toggle('pannable', scrollAreas.length > 0);
   for (const [handle, el] of controls) {
     if (!active.has(handle)) { el.remove(); controls.delete(handle); }
   }
@@ -296,11 +302,46 @@ function open(file) {
   current.postMessage({op: 'open', file, width, height, trace: $('tracing').checked, persist: $('persist').checked});
 }
 
+function guestPoint(event) {
+  const box = (dialog.hidden ? screen : dialog).getBoundingClientRect();
+  const scale = width / screen.getBoundingClientRect().width;
+  return {x: (event.clientX - box.left) * scale, y: (event.clientY - box.top) * scale};
+}
+
+function scrollPoint(event) {
+  const p = guestPoint(event);
+  return scrollAreas.some(({bounds: r}) => p.x >= r.x && p.x < r.x + r.width && p.y >= r.y && p.y < r.y + r.height) ? p : null;
+}
+
+screen.addEventListener('wheel', event => {
+  if (event.ctrlKey || event.target.matches('.scroll-text')) return;
+  const point = scrollPoint(event);
+  if (!point) return;
+  event.preventDefault();
+  const unit = event.deltaMode === 1 ? 36 : event.deltaMode === 2 ? height : 1;
+  send('wheel', 0, [point.x, point.y, event.deltaX * unit, event.deltaY * unit].join(','));
+}, {passive: false});
+
 let pointer = null;
 for (const [type, action] of [['pointerdown', 0], ['pointerup', 1], ['pointermove', 2], ['pointercancel', 3]]) {
   screen.addEventListener(type, event => {
-    if (!screen.classList.contains('touch') || !event.isPrimary) return;
-    if (event.target === shade) return;
+    if (!event.isPrimary || event.target === shade) return;
+    if (!screen.classList.contains('touch')) {
+      if (!scrollAreas.length || event.pointerType !== 'touch') return;
+      if (action === 0 && !event.target.matches('input, textarea, select, .scroll-text')) {
+        const p = scrollPoint(event);
+        drag = p && {id: event.pointerId, start: p, last: p};
+      } else if (drag?.id === event.pointerId) {
+        if (action !== 2) { drag = null; return; }
+        const {x,y} = guestPoint(event);
+        if (!drag.moved && Math.hypot(x-drag.start.x,y-drag.start.y) < 7) return;
+        if (!drag.moved) screen.setPointerCapture(event.pointerId);
+        drag.moved = true;
+        send('wheel', 0, [drag.start.x,drag.start.y,drag.last.x-x,drag.last.y-y].join(','));
+        drag.last = {x,y};
+      }
+      return;
+    }
     if (action === 0) {
       if (event.button !== 0 || event.target.matches('input, textarea, select')) return;
       pointer = event.pointerId;
@@ -308,10 +349,7 @@ for (const [type, action] of [['pointerdown', 0], ['pointerup', 1], ['pointermov
     }
     if (pointer !== event.pointerId) return;
     event.preventDefault();
-    const box = (dialog.hidden ? screen : dialog).getBoundingClientRect();
-    const scale = width / screen.getBoundingClientRect().width;
-    const x = (event.clientX - box.left) * scale;
-    const y = (event.clientY - box.top) * scale;
+    const {x,y} = guestPoint(event);
     send('touch', action, x + ',' + y);
     if (action === 1 || action === 3) pointer = null;
   });
@@ -363,6 +401,12 @@ document.onkeydown = event => {
   const editor = event.target.matches('input, textarea');
   // Let the browser handle IME composition and text edits in the focused field.
   if (editor && (!screen.contains(event.target) || (!event.target.readOnly && event.key !== 'Enter'))) return;
+  if (scrollAreas.length && ['PageDown', 'PageUp'].includes(event.key)) {
+    const {bounds: r, axis} = scrollAreas[0];
+    const distance = (event.key === 'PageDown' ? 1 : -1) * (axis === 1 ? r.width : r.height) * 0.9;
+    event.preventDefault();
+    return send('wheel', 0, [r.x+r.width/2,r.y+r.height/2,axis === 1 ? distance : 0,axis === 2 ? distance : 0].join(','));
+  }
   const key = ({Enter: '\r', Backspace: '\b'})[event.key] || event.key;
   if (keyTarget && key.length === 1 && !event.isComposing) {
     event.preventDefault();

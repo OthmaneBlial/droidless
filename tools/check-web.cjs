@@ -185,6 +185,39 @@ async function notepad(page) {
   console.log('PASS Notepad options menu, Delete, Undo and saved body after reload');
 }
 
+async function scrollGrid(browser) {
+  const page = await browser.newPage({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true});
+  page.setDefaultTimeout(7500);
+  await page.goto(url);
+  // The desktop replay has already checked this APK's digest.
+  await choose(page, resolve(__dirname, '../artifacts/apks/Charmap.apk'));
+  const screen = page.locator('#screen');
+  await screen.locator('select').selectOption('7');
+  await page.locator('#options summary').tap();
+  await page.getByRole('button', {name:'Show Editor',exact:true}).tap();
+  await screen.locator('input').waitFor();
+  await screen.scrollIntoViewIfNeeded();
+  const box = await screen.boundingBox();
+  const last = screen.locator('button[data-key="Ͽ"]');
+  await page.waitForFunction(() => document.querySelector('#screen button[data-key="Ͽ"]')?.inert);
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type,y) => cdp.send('Input.dispatchTouchEvent', {type, touchPoints: type === 'touchEnd' ? [] :
+    [{x:box.x+box.width/2, y:box.y+box.height*y/620}]});
+  await touch('touchStart',490);
+  for (const y of [420,330,240,150,90]) await touch('touchMove',y);
+  await touch('touchEnd');
+  await page.waitForFunction(() => document.querySelector('#screen button[data-key="Ͽ"]').offsetTop === 540);
+  await last.tap();
+  await page.waitForFunction(() => document.querySelector('#screen input').value === 'Ͽ');
+  await screen.focus();
+  await page.keyboard.press('PageUp');
+  await page.waitForFunction(() => document.querySelector('#screen button[data-key="Ͽ"]').inert);
+  await screen.locator('button[data-key="Ω"]').tap();
+  await page.waitForFunction(() => document.querySelector('#screen input').value === 'ϿΩ');
+  console.log('PASS Chrome touch scroll, last cell, PageUp and original grid callback');
+  await page.close();
+}
+
 async function corpus(browser) {
   const page = await browser.newPage({viewport: {width: 1280, height: 840}});
   page.setDefaultTimeout(7500);
@@ -268,6 +301,10 @@ async function corpus(browser) {
         await page.keyboard.type(step.type);
       } else if (step.tap) {
         await page.mouse.click(...point(...step.tap));
+      } else if (step.scroll) {
+        const [x,y,dy] = step.scroll;
+        await page.mouse.move(...point(x,y));
+        await page.mouse.wheel(0,dy);
       } else if (step.swipe) {
         const [x,y,a,b] = step.swipe;
         await page.mouse.move(...point(x,y));
@@ -375,7 +412,10 @@ async function benchmark(browser) {
 
 async function check(browser) {
   if (process.argv.includes('--benchmark')) return benchmark(browser);
-  if (process.argv.includes('--corpus')) return corpus(browser);
+  if (process.argv.includes('--corpus')) {
+    await corpus(browser);
+    return scrollGrid(browser);
+  }
   const errors = [];
   const times = [];
   const sizes = {};

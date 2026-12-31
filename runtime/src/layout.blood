@@ -110,7 +110,11 @@ fn placement(vm: Vm, h: u64, rect: Rect) -> Vec<Rect> fails { Error } {
         let dy = y
         let cw = if item.width == -1.0 { w } else { std.num.min(box.width, w) }
         let ch = if item.height == -1.0 { height } else { std.num.min(box.height, height) }
-        if v.kind == "GridLayout" {
+        if v.kind == "ScrollView" {
+            ch = if vm.field(h,"fillViewport")? != 0 { std.num.max(height,box.height) } else { box.height }
+        } else if v.kind == "HorizontalScrollView" {
+            cw = if vm.field(h,"fillViewport")? != 0 { std.num.max(w,box.width) } else { box.width }
+        } else if v.kind == "GridLayout" {
             let frame = track_box(tracks,i,item,box)
             dx += frame.x
             dy += frame.y
@@ -308,9 +312,10 @@ fn render_node(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64, mut anchor:
     let default_color = ink(v.background,fallback)
     let foreground = if v.text_color == 0 { default_color } else { v.text_color }
     let options = if control >= 5 { "\"choice\":${std.json.encode(choice(vm,h)?)}, " } else { "" }
+    if scroll_axis(v.kind) != 0 && vm.field(h,"scrollLimit")? != 0 { options.push("\"scroll\":${scroll_axis(v.kind)},") }
     if !encloses(clips.paint,rect) || !encloses(clips.input,rect) { options.push("\"clips\":${std.json.encode(clips)},") }
     out.push("{${options}\"foreground\":$foreground,\"handle\":$h,\"live\":$live,\"control\":$control,\"target\":$target,\"view\":${std.json.encode(v)},\"rect\":${std.json.encode(rect)},\"children\":[")
-    let rects = placement(vm, h, rect)?
+    let rects = displayed(vm, h, rect)?
     let children = vm.get(h)?.items
     let padded = clips.padded(vm,h,rect)?
     let constrain = vm.default_field(h,"clipChildren",1)? != 0

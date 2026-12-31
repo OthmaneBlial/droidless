@@ -59,16 +59,26 @@ fn view_geometry(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
             let limit = (range.to_i64() - extent.to_i64()).to_i32()
             return .Some(truth(limit != 0 && (if b.to_i32() < 0 { offset > 0 } else { offset < (limit.to_i64()-1).to_i32() })))
         }
-        "computeHorizontalScrollRange()I" | "computeHorizontalScrollExtent()I" =>
-            return rect_api(mut vm, RECT,"getWidth()I",args)?
-        "computeVerticalScrollRange()I" | "computeVerticalScrollExtent()I" =>
-            return rect_api(mut vm, RECT,"getHeight()I",args)?
+        "computeHorizontalScrollRange()I" | "computeHorizontalScrollExtent()I" |
+        "computeVerticalScrollRange()I" | "computeVerticalScrollExtent()I" => {
+            let horizontal = sig.contains("Horizontal")
+            if scroll_axis(vm.views[i].kind) == (if horizontal { 1u64 } else { 2u64 }) && vm.get(h)?.fields.contains("scrollExtent") {
+                let size = vm.field(h,"scrollExtent")?
+                let extra = if sig.contains("Range") { vm.field(h,"scrollLimit")? } else { 0u64 }
+                return .Some(single(size+extra))
+            }
+            return rect_api(mut vm,RECT,if horizontal { "getWidth()I" } else { "getHeight()I" },args)?
+        }
         "computeHorizontalScrollOffset()I" | "getScrollX()I" => return .Some(single(vm.field(h, "scrollX")?))
         "computeVerticalScrollOffset()I" | "getScrollY()I" => return .Some(single(vm.field(h, "scrollY")?))
-        "scrollTo(II)V" => {
-            vm.set(h, "scrollX", b)?
-            vm.set(h, "scrollY", c)?
+        "scrollTo(II)V" => update_scroll(apk,mut vm,h,b.to_i32(),c.to_i32())?
+        "scrollBy(II)V" => {
+            let x = vm.field(h,"scrollX")?.to_i32().to_i64()+b.to_i32().to_i64()
+            let y = vm.field(h,"scrollY")?.to_i32().to_i64()+c.to_i32().to_i64()
+            let _ = call(apk,mut vm,"","scrollTo(II)V",[h,integer(x.to_i32()).bits,integer(y.to_i32()).bits])?
         }
+        "isFillViewport()Z" => return .Some(truth(vm.field(h,"fillViewport")? != 0))
+        "setFillViewport(Z)V" => vm.set(h,"fillViewport",b)?
         "getMatrix()Landroid/graphics/Matrix;" => return .Some(single(vm.child(h, "matrix", MATRIX)?))
         "getAlpha()F" => return .Some(float32(vm.views[i].alpha.to_f32()))
         "setAlpha(F)V" => {

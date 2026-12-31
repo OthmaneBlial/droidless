@@ -70,3 +70,156 @@ fn scroll_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord>
     }
     .Some(ResultWord {})
 }
+
+fn scroll_axis(kind: str) -> u64 {
+    match kind {
+        "HorizontalScrollView" => 1
+        "ScrollView" | "ListView" | "ExpandableListView" | "GridView" => 2
+        _ => 0
+    }
+}
+
+fn update_scroll(apk: Apk, mut vm: Vm, h: u64, x: i32, y: i32) needs { Platform } fails { Error } {
+    let old_x = vm.field(h,"scrollX")?
+    let old_y = vm.field(h,"scrollY")?
+    let axis = scroll_axis(vm.view(h)?.kind)
+    let limit = vm.field(h,"scrollLimit")?.to_i32()
+    let dx = if axis == 0 { x } else if axis == 1 { std.num.clamp(x,0,limit) } else { 0 }
+    let dy = if axis == 0 { y } else if axis == 2 { std.num.clamp(y,0,limit) } else { 0 }
+    if dx == old_x.to_i32() && dy == old_y.to_i32() { return }
+    let a = integer(dx).bits
+    let b = integer(dy).bits
+    vm.set(h,"scrollX",a)?
+    vm.set(h,"scrollY",b)?
+    let sig = "onScrollChanged(IIII)V"
+    if apk.resolve(vm.get(h)?.ty,sig).is_some() {
+        let _ = call(apk,mut vm,"",sig,[h,a,b,old_x,old_y])?
+    }
+}
+
+fn measure_scroll(apk: Apk, mut vm: Vm, h: u64, bounds: Rect, rows: [Rect]) needs { Platform } fails { Error } {
+    let axis = scroll_axis(vm.view(h)?.kind)
+    if axis == 0 { return }
+    let horizontal = axis == 1
+    let extent = if horizontal { bounds.width } else { bounds.height }
+    let size = extent
+    let children = vm.get(h)?.items
+    let edge = if horizontal { 2u64 } else { 3u64 }
+    for i in 0..rows.len() {
+        let v = vm.view(children[i])?
+        if v.visible == 8 { continue }
+        let end = if horizontal { rows[i].x+rows[i].width } else { rows[i].y+rows[i].height }
+        size = std.num.max(size,end+v.margins[edge]+vm.view(h)?.padding[edge])
+    }
+    if !size.is_finite() || size > 2000000000.0 { fail problem("scroll range limit") }
+    vm.set(h,"scrollExtent",extent.to_u64())?
+    vm.set(h,"scrollLimit",(size-extent).ceil().to_u64())?
+    let x = vm.field(h,"scrollX")?.to_i32()
+    let y = vm.field(h,"scrollY")?.to_i32()
+    update_scroll(apk,mut vm,h,x,y)?
+}
+
+// Layout coordinates stay stable. Drawing, hit testing and wheel targeting use the same shifted rows.
+fn displayed(vm: Vm, h: u64, bounds: Rect) -> Vec<Rect> fails { Error } {
+    let result = placement(vm,h,bounds)?
+    if result.is_empty() { return result }
+    let x = vm.field(h,"scrollX")?.to_i32().to_f64()
+    let y = vm.field(h,"scrollY")?.to_i32().to_f64()
+    if x != 0.0 || y != 0.0 {
+        for i in 0..result.len() {
+            result[i].x -= x
+            result[i].y -= y
+        }
+    }
+    result
+}
+
+@derive(Copy)
+struct Wheel {
+    x: f64
+    y: f64
+    dx: f64
+    dy: f64
+}
+
+fn wheel_at(apk: Apk, mut vm: Vm, h: u64, r: Rect, w: Wheel, depth: u64) -> bool needs { Platform } fails { Error } {
+    if depth > 128 { fail problem("wheel target depth limit") }
+    if w.x < r.x || w.y < r.y || w.x >= r.x+r.width || w.y >= r.y+r.height || vm.view(h)?.visible != 0 { return false }
+    if vm.get(h)?.items.is_empty() { return false }
+    let rows = displayed(vm,h,r)?
+    for i in 0..rows.len() {
+        let n = rows.len()-1-i
+        let child = vm.get(h)?.items[n]
+        if wheel_at(apk,mut vm,child,rows[n],w,depth+1)? { return true }
+    }
+    if !vm.view(h)?.enabled { return false }
+    let limit = vm.field(h,"scrollLimit")?.to_i32()
+    if limit <= 0 { return false }
+    let horizontal = scroll_axis(vm.view(h)?.kind) == 1
+    let key = if horizontal { "scrollX" } else { "scrollY" }
+    let current = vm.field(h,key)?.to_i32()
+    let delta = if horizontal { w.dx } else { w.dy }
+    let next = std.num.clamp(current.to_f64()+delta,0.0,limit.to_f64()).round().to_i32()
+    if next == current { return false }
+    if horizontal { update_scroll(apk,mut vm,h,next,0)? } else { update_scroll(apk,mut vm,h,0,next)? }
+    true
+}
+
+fn wheel_input(apk: Apk, mut vm: Vm, text: str) needs { Platform } fails { Error } {
+    let args = text.split(",")
+    if args.len() != 4 { fail problem("expected X,Y,DX,DY") }
+    let v: [f64;4] = [0.0,0.0,0.0,0.0]
+    for i in 0..4 {
+        v[i] = std.num.parse_f64(args[i]) ?? fail problem("invalid scroll coordinate")
+        if !valid_point(v[i].to_f32()) { fail problem("scroll coordinate out of range") }
+    }
+    let root = vm.content()?
+    if root == 0 { fail problem("no scroll surface") }
+    let rect = vm.viewport()?
+    let _ = wheel_at(apk,mut vm,root,rect,Wheel { x:v[0], y:v[1], dx:v[2], dy:v[3] },0)?
+}
+
+test "scroll containers retain layout bounds, clamp input and hand off at a nested edge" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/grids.apk")?)?
+        let vm = Vm { width:240, height:300 }
+        launch(apk,mut vm)?
+        let host = vm.foreground()?
+        let parent = vm.alloc("Landroid/widget/ScrollView;")?
+        let inner = vm.alloc("Landroid/widget/HorizontalScrollView;")?
+        let item = vm.alloc("Landroid/widget/TextView;")?
+        let _ = add_view(apk,mut vm,parent,host)?
+        let idx = add_view(apk,mut vm,inner,host)?
+        vm.views[idx].height = 500.0
+        vm.views[idx].width = -1.0
+        let child = add_view(apk,mut vm,item,host)?
+        vm.views[child].width = 560.0
+        vm.views[child].height = -1.0
+        vm.attach(apk,inner,item,-1)?
+        vm.attach(apk,parent,inner,-1)?
+        let extra = vm.alloc("Landroid/widget/TextView;")?
+        let _ = add_view(apk,mut vm,extra,host)?
+        assert (try vm.attach(apk,parent,extra,-1)).is_err()
+        vm.set(host,"content",parent)?
+        settle(apk,mut vm)?
+        assert call(apk,mut vm,"","computeVerticalScrollRange()I",[parent])?.bits == 500
+        assert call(apk,mut vm,"","canScrollVertically(I)Z",[parent,1])?.bits == 1
+        assert call(apk,mut vm,"","computeHorizontalScrollExtent()I",[inner])?.bits == 240
+        let rect = vm.viewport()?
+        wheel_input(apk,mut vm,"270,90,600,800")?
+        assert vm.field(parent,"scrollY")? == 0
+        wheel_input(apk,mut vm,"90,90,600,0")?
+        assert vm.field(inner,"scrollX")? == 320
+        wheel_input(apk,mut vm,"90,90,10,800")?
+        assert vm.field(parent,"scrollY")? == 200
+        assert call(apk,mut vm,"","canScrollVertically(I)Z",[parent,1])?.bits == 0
+        assert placement(vm,parent,rect)?[0].y == 0.0 && displayed(vm,parent,rect)?[0].y == -200.0
+        let _ = call(apk,mut vm,"","scrollBy(II)V",[parent,0,integer(-25).bits])?
+        assert vm.field(parent,"scrollY")? == 175
+        vm.views[idx].height = 50.0
+        settle(apk,mut vm)?
+        assert vm.field(parent,"scrollY")? == 0
+        assert (try wheel_input(apk,mut vm,"0,0,0,1e30")).is_err()
+        assert (try wheel_input(apk,mut vm,"0,0,0")).is_err()
+    }
+}

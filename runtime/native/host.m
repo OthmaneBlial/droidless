@@ -125,6 +125,7 @@ static int receive(void *context, uint32_t kind, size_t handle, const char *text
         case 5: op = "--back"; break;
         case 10: op = "focus"; break;
         case 13: op = "choose"; break;
+        case 14: op = "wheel"; break;
         case 11: op = "close"; break;
         case 12: op = "outside"; break;
         case 6:

@@ -469,7 +469,7 @@
       "artifact_url": "https://f-droid.org/archive/com.kkinder.charmap_101.apk",
       "file": "Charmap.apk",
       "status": "interactive-subset",
-      "notes": "Choose Greek and Coptic, switch on Show Editor and compose Ωβ with grid buttons. The clipboard service is isolated to the VM.",
+      "notes": "Choose Greek and Coptic and Show Editor. Enter Ωβ, scroll to the last row, then tap Ͽ to get ΩβϿ.",
       "actions": [
         {
           "choose": [
@@ -488,6 +488,23 @@
         },
         {
           "expect": "Ωβ"
+        },
+        {
+          "scroll": [
+            190,
+            420,
+            340
+          ],
+          "wait_ms": 160
+        },
+        {
+          "tap": [
+            195,
+            560
+          ]
+        },
+        {
+          "expect": "ΩβϿ"
         }
       ],
       "callbacks": [

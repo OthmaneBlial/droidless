@@ -14,7 +14,7 @@ These results are for the Blood runtime. Each pass requires the interaction and 
 | [ND Filter 1.2](https://github.com/nciric/NDFilter) | Change shutter speed and filter → 1/250 s then 1/125 s | Pass | Pass | Pass | Drop-downs for Android number wheels |
 | [Page 1.2](https://github.com/8izzle/page) | Type a draft → Font size → 28 → Save | Pass | Pass | Pass | Sharing and clipboard untested |
 | [Bodha Converter 1.0](https://github.com/dillbyrne/Bodha-Converter) | Enter 255 → Hex → ff → Binary → 11111111 | Pass | Pass | Pass | ASCII table untested |
-| [Charmap 1.0.1](https://github.com/kkinder/Charmap) | Greek and Coptic → Show Editor → Ω then β → Ωβ | Pass | Pass | Pass | Clipboard is private to the VM. Long grids can extend past the viewport |
+| [Charmap 1.0.1](https://github.com/kkinder/Charmap) | Greek and Coptic → Show Editor → Ωβ → scroll → tap the last cell → ΩβϿ | Pass | Pass | Pass | Clipboard is private to the VM |
 | [Cowsay 1.4](https://github.com/rorist/Cowsay-android) | Type Droidless → Say → Think → Paranoid eyes | Pass | Pass | Pass | Image export and sharing untested |
 | [Tallyphant 0.4](https://gitlab.com/CiaranG/tallyphant) | Use + twice and − once → 1, 2, 3, 2 | Pass | Pass | Pass | Editing tally settings untested |
 | [DieDroid 1.3.0](https://github.com/logomancer/diedroid) | Roll a d4 → verify 1 to 4 → roll a d3 in Dice Pool → verify 1 to 3 → Back | Pass | Pass | Pass | Single die per roll |

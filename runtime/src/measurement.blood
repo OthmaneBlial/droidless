@@ -164,8 +164,11 @@ fn layout_subtree(apk: Apk, mut vm: Vm, h: u64, rect: Rect, depth: u64) needs { 
         }
     }
     let children = vm.get(h)?.items.clone()
-    if children.is_empty() { return }
-    let rows = placement(vm, h, Rect { width: rect.width, height: rect.height })?
+    let axis = scroll_axis(vm.view(h)?.kind)
+    if children.is_empty() && axis == 0 { return }
+    let bounds = Rect { width: rect.width, height: rect.height }
+    let rows = placement(vm,h,bounds)?
+    if axis != 0 { measure_scroll(apk,mut vm,h,bounds,rows.view_of())? }
     for i in 0..children.len() {
         let child = children[i]
         if vm.field(child,"parent")? == h { layout_subtree(apk,mut vm,child,rows[i],depth+1)? }

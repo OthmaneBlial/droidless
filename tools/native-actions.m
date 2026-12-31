@@ -7,6 +7,15 @@
     fprintf(stderr, "%s\n", [NSString stringWithFormat:__VA_ARGS__].UTF8String); _Exit(1); \
 } } while (0)
 
+// Feed the same precise deltas to the responder without moving the system pointer.
+@interface TestWheel : NSObject
+@property NSPoint locationInWindow;
+@property CGFloat scrollingDeltaX, scrollingDeltaY;
+@property BOOL hasPreciseScrollingDeltas;
+@end
+@implementation TestWheel
+@end
+
 static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
     NSWindow *root = window;
     for (NSWindow *panel in root.childWindows) {
@@ -50,6 +59,13 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
             (int)lround(c.redComponent*255), (int)lround(c.greenComponent*255), (int)lround(c.blueComponent*255)];
         verify([argb isEqualToString:action[@"background"]], @"Expected %@, saw %@", action, argb);
         printf("PASS %s\n", argb.UTF8String);
+    } else if (action[@"scroll"]) {
+        NSArray *p = action[@"scroll"];
+        TestWheel *wheel = [TestWheel new];
+        wheel.locationInWindow = [surface convertPoint:NSMakePoint([p[0] doubleValue], [p[1] doubleValue]) toView:nil];
+        wheel.scrollingDeltaY = -[p[2] doubleValue];
+        wheel.hasPreciseScrollingDeltas = YES;
+        [surface scrollWheel:(NSEvent *)wheel];
     } else if (action[@"swipe"]) {
         NSArray *p = action[@"swipe"];
         for (int k = 0; k < 4; ++k) {

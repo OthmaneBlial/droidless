@@ -100,6 +100,13 @@ fn options(args: [str], mut vm: Vm) -> Options fails { Error } {
                     fail problem("viewport dimensions must be 128..4096")
                 }
             }
+            "--scroll" | "--scroll-x" => {
+                let x = operand(args,mut i)?.to_owned()
+                let y = operand(args,mut i)?.to_owned()
+                let n = operand(args,mut i)?.to_owned()
+                let delta = if arg == "--scroll" { "0,$n" } else { "$n,0" }
+                opts.actions.push(Action { op:"wheel", text:"$x,$y,$delta" })
+            }
             "--touch" | "--tap" => {
                 let action = if arg == "--tap" { 0u64 } else {
                     match operand(args, mut i)? {
@@ -236,7 +243,7 @@ pub fn main() {
             }
         }
         if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
-            std.sys.Stdio.eprintln("Usage: droidless run [--headless] APK [--size WIDTHxHEIGHT] [--click LABEL] [--key CHAR] [--menu-item TITLE] [--tap X Y] [--touch ACTION X Y] [--input TEXT] [--choose-at INDEX VALUE] [--documents FOLDER] [--click-first-image] [--back]\n  [--trace-bytecode] [--trace-methods] [--trace-framework] [--trace-lifecycle] [--stats]\n  [--data-dir DIR | --ephemeral] [--focus-at INDEX] [--input-at INDEX TEXT] [--advance-ms MS]\n  droidless inspect|manifest|dex|methods|classes|resources APK\n  droidless invoke APK METHOD [WORD ...]")
+            std.sys.Stdio.eprintln("Usage: droidless run [--headless] APK [--size WIDTHxHEIGHT] [--click LABEL] [--key CHAR] [--menu-item TITLE] [--tap X Y] [--scroll X Y DY] [--scroll-x X Y DX] [--touch ACTION X Y] [--input TEXT] [--choose-at INDEX VALUE] [--documents FOLDER] [--click-first-image] [--back]\n  [--trace-bytecode] [--trace-methods] [--trace-framework] [--trace-lifecycle] [--stats]\n  [--data-dir DIR | --ephemeral] [--focus-at INDEX] [--input-at INDEX TEXT] [--advance-ms MS]\n  droidless inspect|manifest|dex|methods|classes|resources APK\n  droidless invoke APK METHOD [WORD ...]")
             return
         }
         let vm = Vm {}

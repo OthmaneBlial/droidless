@@ -138,7 +138,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; overflow: auto;
 #picker #cancel { background: transparent; margin-left: 6px }
 #viewport { overflow: hidden; border-radius: 4px 4px 12px 12px }
 #screen { position: relative; transform-origin: 0 0; background: #f7f8fa; color: var(--ink); overflow: hidden; font-family: system-ui, sans-serif }
-#screen.touch { touch-action: none; user-select: none }
+#screen.touch, #screen.pannable { touch-action: none; user-select: none }
 #screen .surface, #shade { position: absolute; inset: 0; overflow: hidden }
 #shade { background: rgb(20 18 32 / .42) }
 #dialog { background: white; margin: auto; border-radius: 12px; box-shadow: 0 15px 40px rgb(22 16 32 / .25) }

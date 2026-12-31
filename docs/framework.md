@@ -31,6 +31,8 @@ A [CursorAdapter](../runtime/src/cursor_adapter.blood) maps the SQLite result to
 
 [AutoCompleteTextView](../runtime/src/autocomplete.blood) filters array entries at word starts with ASCII case folding. Cursor-backed suggestions use guest `runQueryOnBackgroundThread` and `convertToString`. Trolly exercises both and draws checked rows with the guest text strike flag. Up to six suggestions appear in the guest view tree. Selection replaces the text, notifies text watchers and dismisses the list. Back closes an open list first. MoneyBalance reuses a saved expense title through this path. Its date display uses the UTC `yyyy-MM-dd` subset of `SimpleDateFormat`.
 
+[Scrolling](../runtime/src/scrolling.blood) uses the same offsets for drawing and hit testing. ScrollView and HorizontalScrollView accept one child. Lists and grids use the dimensions of materialized rows. Wheel input is supported on AppKit and Chrome. In Chrome, Page Up and Page Down target the first scrolling container and touch panning works on screens without guest touch handlers. The Charmap test scrolls to the final Greek character, taps that cell and verifies the APK's editor. There is no inertial fling.
+
 [Expandable lists](../runtime/src/expandable.blood) call the APK's group and child view factories. The [group fixture](../examples/grids/Groups.java) checks expansion, selection with a 64-bit child ID and collapse. [GridLayout](../runtime/src/grid_layout.blood) places single-cell children and rejects spans.
 
 The [decimal bridge](../runtime/src/decimal_math.blood) uses Blood's decimal package with a 96-bit coefficient and scale from 0 to 28. The tested BigDecimal path multiplies, divides with DECIMAL64 rounding and removes trailing zeros. [NumberFormat](../runtime/src/number_format.blood) covers a subset of English decimal and currency formatting up to 18 fractional digits.
@@ -47,6 +49,7 @@ The [decimal bridge](../runtime/src/decimal_math.blood) uses Blood's decimal pac
 | Menu | `--menu-item Delete` | [Prepare and select](../runtime/src/menus.blood) an enabled entry |
 | Slider, picker, spinner | `--choose-at 0 28` | [Value change](../runtime/src/choices.blood) or [item selection](../runtime/src/spinner.blood) |
 | Touch | `--tap 100 200` | Down and up in guest coordinates |
+| Scroll | `--scroll 190 420 340` | Move 340 pixels down the innermost scrolling container at (190, 420). Use `--scroll-x` for horizontal movement |
 | Drag | `--touch down 300 300 --advance-ms 30 --touch move 50 300 --touch up 50 300` | [Single-pointer dispatch](../runtime/src/touch.blood) and [gesture detection](../runtime/src/gestures.blood) |
 | Back | `--back` | Topmost [dialog](../runtime/src/dialogs.blood) or foreground Activity |
 
