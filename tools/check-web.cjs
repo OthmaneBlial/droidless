@@ -17,6 +17,35 @@ async function choose(page, file) {
   await (await chooser).setFiles(file);
 }
 
+async function delayedSample(page) {
+  // Finish the earlier request only after the user has selected and used a local file.
+  for (const status of [200, 503]) {
+    const delay = Promise.withResolvers();
+    await page.route('**/counter.apk', async route => {
+      await delay.promise;
+      await route.fulfill(status === 200 ? {path: resolve(__dirname, '../fixtures/generated/counter.apk')} : {status});
+    }, {times: 1});
+    await page.evaluate(() => { window.sampleDone = document.getElementById('sample').onclick(); });
+    await choose(page, apk);
+    await page.locator('[data-key="7"]').click();
+    await page.locator('#screen[data-frame="2"]').waitFor();
+    delay.resolve();
+    await page.evaluate(() => window.sampleDone);
+    await page.keyboard.type('+5=');
+    await page.locator('#screen[data-frame="5"]').waitFor();
+    assert.equal(await page.locator('output').textContent(), '12');
+    assert.equal(await page.locator('#count').textContent(), '381');
+    assert.equal(await page.locator('#status.error').count(), 0);
+  }
+  await page.route('**/counter.apk', route => route.fulfill({status: 503}), {times: 1});
+  await page.click('#sample');
+  await page.locator('#status.error').waitFor();
+  await page.locator('[data-key="c"]').click();
+  await page.locator('#screen[data-frame="6"]').waitFor();
+  assert.equal(await page.locator('output').textContent(), '');
+  console.log('PASS late sample download or failure preserves the selected local APK');
+}
+
 async function selectFolder(page) {
   const chooser = page.waitForEvent('filechooser');
   await page.locator('#select').click();
@@ -656,6 +685,7 @@ async function check(browser) {
       assert.equal(await page.locator('#screen input').inputValue(), '2.0');
       assert.match(await page.locator('#trace').textContent(), /->onKey\(/);
       console.log('PASS invalid archive recovery, keyboard, mobile, Counter, Back and KasCalc onKey');
+      await delayedSample(page);
     }
     await page.close();
   }

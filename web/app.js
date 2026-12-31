@@ -27,7 +27,7 @@ function playEffect(id, blob) {
 }
 const scrollAreas = [];
 let drag = null;
-let engine, apk, started, watchdog, clock, nextFile;
+let engine, apk, started, watchdog, clock, nextFile, sampleRequest;
 let seq = 0, pending = 0, keyTarget = 0;
 const held = new Map();
 
@@ -237,11 +237,7 @@ function show({op, frame, timing, error, images: added, activeImages, effects}) 
   clearTimeout(watchdog);
   if (error) return stop(apk.name + ' · ' + error, true);
   if (nextFile) {
-    if (op === 'shutdown' || frame.exit !== undefined) {
-      const file = nextFile;
-      stop('');
-      open(file);
-    }
+    if (op === 'shutdown' || frame.exit !== undefined) start(nextFile);
     return;
   }
   if (frame.exit !== undefined) return stop(`The app exited with code ${frame.exit}. Reopen the APK to restart.`, frame.exit !== 0);
@@ -330,6 +326,7 @@ function show({op, frame, timing, error, images: added, activeImages, effects}) 
 
 function open(file) {
   if (!file) return;
+  sampleRequest = null;
   // Complete onPause/onStop/onDestroy and commit the outgoing app's writes before reopening.
   if (engine && seq) {
     const closing = Boolean(nextFile);
@@ -337,6 +334,10 @@ function open(file) {
     if (!closing) send('shutdown');
     return;
   }
+  start(file);
+}
+
+function start(file) {
   stop('Opening ' + file.name + '…');
   started = performance.now();
   apk = file;
@@ -414,11 +415,19 @@ document.addEventListener('pointerdown', e => {
 $('open').onclick = () => $('apk').click();
 $('apk').onchange = e => { open(e.target.files[0]); e.target.value = ''; };
 $('sample').onclick = async () => {
+  $('status').classList.remove('error');
+  $('status').textContent = 'Loading Counter…';
+  const request = sampleRequest = fetch('counter.apk');
   try {
-    const response = await fetch('counter.apk');
+    const response = await request;
     if (!response.ok) throw Error();
-    open(new File([await response.blob()], 'counter.apk'));
-  } catch { stop('Could not load the sample. Choose a local APK.', true); }
+    const file = new File([await response.blob()], 'counter.apk');
+    if (sampleRequest === request) open(file);
+  } catch {
+    if (sampleRequest !== request) return;
+    $('status').classList.add('error');
+    $('status').textContent = 'Could not load the sample. Choose a local APK.';
+  }
 };
 $('select').onclick = () => $('folder').click();
 $('folder').onchange = e => {
@@ -477,6 +486,5 @@ window.addEventListener('blur', () => held.clear());
 if (location.search === '?sample') {
   document.body.classList.add('sample');
   $('name').textContent = 'Counter';
-  $('status').textContent = 'Loading the APK…';
   $('sample').click();
 }
