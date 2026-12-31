@@ -17,6 +17,11 @@ fn enter(apk: Apk, mut vm: Vm, ty: str, intent: u64) needs { Platform } fails { 
 
 fn create_screen(apk: Apk, mut vm: Vm, ty: str, h: u64, intent: u64) needs { Platform } fails { Error } {
     vm.set(h, "intent", intent)?
+    // Unstyled Honeycomb through KitKat activities expect a dark system window.
+    if apk.manifest.target_sdk >= 11 && apk.manifest.target_sdk < 21 &&
+        (apk.manifest.themes.get(java_name(ty)) ?? apk.manifest.theme) == 0 {
+        vm.set(h,"darkWindow",1)?
+    }
     let request = vm.field(intent, "request")?
     if request.to_i32() >= 0 {
         let caller = vm.field(intent, "caller")?

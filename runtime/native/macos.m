@@ -17,7 +17,7 @@ typedef struct {
     __unsafe_unretained NSString *hint;
     __unsafe_unretained NSString *checkRole;
     BOOL checked;
-    float radius, stroke_width;
+    float radius, stroke_width, tab_stop;
     uint32_t stroke;
     uint32_t font_family, font_style, paint_flags;
     float x, y, width, height, text_size, alpha, padding[4];
@@ -472,7 +472,7 @@ void dl_view(void *opaque, const NativeView *node) {
         [surface.inputClips removeObjectForKey:view];
         [surface.paintClips removeObjectForKey:view];
     }
-    BOOL surfaceControl = node->kind == 1 || node->kind == 3 || node->kind == 6;
+    BOOL surfaceControl = (node->kind == 1 && !node->checkRole.length) || node->kind == 3 || node->kind == 6;
     NSColor *backing = node->has_background ? color(node->background) :
         (surfaceControl ? color(0xfff6f7fa) : NSColor.clearColor);
     view.layer.backgroundColor = backing.CGColor;
@@ -516,6 +516,8 @@ void dl_view(void *opaque, const NativeView *node) {
         button.font = viewFont(node);
         button.title = text;
         if (node->checkRole.length) {
+            button.appearance = [NSAppearance appearanceNamed:color(node->foreground).brightnessComponent > .75
+                ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
             button.state = node->checked ? NSControlStateValueOn : NSControlStateValueOff;
             button.enabled = button.enabled && node->click_target;
         } else {
@@ -543,16 +545,25 @@ void dl_view(void *opaque, const NativeView *node) {
         }
         if (!field.editable) field.lineBreakMode = NSLineBreakByWordWrapping;
         field.selectable = node->editable != 0;
-        field.font = viewFont(node);
+        field.font = node->tab_stop && !node->font_family && !(node->font_style & 2)
+            ? [NSFont monospacedDigitSystemFontOfSize:node->text_size weight:(node->font_style & 1 ? NSFontWeightBold : NSFontWeightRegular)]
+            : viewFont(node);
         field.textColor = color(node->foreground);
         field.backgroundColor = backing;
         field.alignment = (node->gravity&7)==5 ? NSTextAlignmentRight : ((node->gravity&7)==1 ? NSTextAlignmentCenter : NSTextAlignmentLeft);
         if (![field.stringValue isEqualToString:text]) field.stringValue = text;
         field.accessibilityLabel = description ?: text;
-        if (!field.editable && (node->paint_flags & 24 || field.decorated)) {
-            field.decorated = (node->paint_flags & 24) != 0;
+        if (!field.editable && (node->paint_flags & 24 || node->tab_stop || field.decorated)) {
+            field.decorated = (node->paint_flags & 24) != 0 || node->tab_stop;
             NSMutableAttributedString *value = [field.attributedStringValue mutableCopy];
             NSRange range = NSMakeRange(0, value.length);
+            NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
+            style.alignment = field.alignment;
+            if (node->tab_stop > 0) {
+                style.tabStops = @[];
+                style.defaultTabInterval = node->tab_stop;
+            }
+            [value addAttribute:NSParagraphStyleAttributeName value:style range:range];
             [value removeAttribute:NSStrikethroughStyleAttributeName range:range];
             [value removeAttribute:NSUnderlineStyleAttributeName range:range];
             if (node->paint_flags & 16) [value addAttribute:NSStrikethroughStyleAttributeName value:@1 range:range];

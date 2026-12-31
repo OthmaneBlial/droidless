@@ -138,6 +138,13 @@ function draw(node, active, parent = main, inherited = 0, alpha = 1) {
   el.style.fontStyle = v.font_style & 2 ? 'italic' : '';
   el.style.textDecorationLine = ['', 'underline', 'line-through', 'underline line-through'][(v.paint_flags >>> 3) & 3];
   el.classList.toggle('scroll-text', v.scroll_text);
+  el.style.tabSize = node.tabStop ? node.tabStop + 'px' : '';
+  if (tag === 'output') {
+    el.classList.toggle('tabbed', Boolean(node.tabStop));
+    const gravity = v.gravity & 112;
+    el.style.alignItems = gravity === 80 ? 'flex-end' :
+      gravity === 48 || (!gravity && v.text.includes('\n')) ? 'flex-start' : '';
+  }
   el.style.fontSize = Math.min(256, Math.max(1, v.text_size)) + 'px';
   el.style.textAlign = (v.gravity & 7) === 5 ? 'right' : (v.gravity & 7) === 1 ? 'center' : '';
   el.style.justifyContent = el.style.textAlign === 'right' ? 'flex-end' : el.style.textAlign;

@@ -334,15 +334,15 @@ fn node_json(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64) fails { Error
 
 // A platform button has a light bezel unless the guest supplies its own surface.
 // Respect explicit foreground colors even for apps designed for a dark theme.
-fn view_json(v: View, control: i32, caps: bool = false) -> str {
+fn view_json(v: View, control: i32, caps: bool = false, window: u64 = 0) -> str {
     let dark = control == 1 && !v.has_background && v.background == 0 && ink(v.text_color,0) == 0xff20212a
     let center = control == 2 && v.width == -2.0 && v.layout_gravity & 7 == 1 && v.gravity & 7 == 0
-    if !dark && !caps && !center { return std.json.encode(v) }
+    if !dark && !caps && !center && window == 0 { return std.json.encode(v) }
     let display = v.clone()
     if center { display.gravity |= 1 }
-    if dark {
+    if dark || window != 0 {
         display.has_background = true
-        display.background = 0xff303743
+        display.background = if dark { 0xff303743 } else { window }
     }
     if caps { display.text = std.text.ascii_upper_str(v.text) }
     std.json.encode(display)
@@ -368,13 +368,24 @@ fn render_node(vm: Vm, h: u64, bounds: Rect, mut out: str, depth: u64, mut ancho
     let toggle = !v.check_role.is_empty() && vm.field(h,"clickable")? != 0
     let target = if toggle || v.listener != 0 || !v.xml_click.is_empty() || (cell != 0 && (vm.view(cell)?.kind == "ExpandableListView" || vm.field(cell, "itemClick")? != 0 || vm.field(cell, "choiceMode")? != 0)) { h } else { 0 }
     let live = vm.field(h,"liveRegion")?
-    let fallback = if (control == 1 || control == 3 || control == 6) && !v.has_background { 0xff20212au64 } else { inherited }
-    let default_color = ink(v.background,fallback)
+    let fallback = if ((control == 1 && v.check_role.is_empty()) || control == 3 || control == 6) && !v.has_background { 0xff20212au64 } else { inherited }
+    let window = 0u64
+    if depth == 0 && control == 0 && !v.has_background && v.background == 0 && !vm.activities.is_empty() {
+        let host = vm.foreground()?
+        if vm.field(host,"darkWindow")? != 0 && vm.field(host,"style")? == 0 && vm.field(host,"content")? == h {
+            window = 0xff121212
+        }
+    }
+    if v.kind == "ImageButton" && inherited == 0xffffffff && !v.has_background && v.background == 0 {
+        window = 0xff303743
+    }
+    let default_color = ink(v.background,ink(window,fallback))
     let foreground = if v.text_color == 0 { default_color } else { v.text_color }
     let options = if control >= 5 { "\"choice\":${std.json.encode(choice(vm,h)?)}, " } else { "" }
     if control == 1 && v.image != 0 && !v.text.is_empty() && vm.field(h,"drawable")? == 0 {
         options.push("\"backgroundImage\":true,")
     }
+    if control == 2 && v.text.contains("\t") { options.push("\"tabStop\":20,") }
     if control == 3 && v.editable {
         let kind = vm.field(h,"inputType")?
         let mode = if kind & 15 == 2 { if kind & 8192 != 0 { "decimal" } else { "numeric" } } else { "text" }
@@ -387,7 +398,7 @@ fn render_node(vm: Vm, h: u64, bounds: Rect, mut out: str, depth: u64, mut ancho
     if scroll_axis(v.kind) != 0 && vm.field(h,"scrollLimit")? != 0 { options.push("\"scroll\":${scroll_axis(v.kind)},") }
     if !encloses(clips.paint,rect) || !encloses(clips.input,rect) { options.push("\"clips\":${std.json.encode(clips)},") }
     let caps = !v.text.is_empty() && vm.field(h,"allCaps")? != 0
-    out.push("{${options}\"foreground\":$foreground,\"handle\":$h,\"live\":$live,\"control\":$control,\"target\":$target,\"view\":${view_json(v,control,caps)},\"rect\":${std.json.encode(rect)},\"children\":[")
+    out.push("{${options}\"foreground\":$foreground,\"handle\":$h,\"live\":$live,\"control\":$control,\"target\":$target,\"view\":${view_json(v,control,caps,window)},\"rect\":${std.json.encode(rect)},\"children\":[")
     let rects = displayed(vm, h, rect)?
     let children = vm.get(h)?.items
     let padded = clips.padded(vm,h,rect)?

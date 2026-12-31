@@ -258,3 +258,36 @@ test "scroll containers retain layout bounds, clamp input and hand off at a nest
         assert (try wheel_input(apk,mut vm,"0,0,0")).is_err()
     }
 }
+
+test "an unstyled legacy window measures every line of a match-parent label in a scrolling column" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/grids.apk")?)?
+        apk.manifest.target_sdk = 19
+        apk.manifest.theme = 0
+        let vm = Vm { width:240, height:300 }
+        launch(apk,mut vm)?
+        let host = vm.foreground()?
+        let scroll = vm.alloc("Landroid/widget/ScrollView;")?
+        let _ = add_view(apk,mut vm,scroll,host)?
+        let column = vm.alloc("Landroid/widget/LinearLayout;")?
+        let row = add_view(apk,mut vm,column,host)?
+        vm.views[row].height = -2.0
+        vm.views[row].orientation = 1
+        let label = vm.alloc("Landroid/widget/TextView;")?
+        let i = add_view(apk,mut vm,label,host)?
+        vm.views[i].height = -1.0
+        vm.views[i].text_color = 0xffffffff
+        for n in 0..50 { vm.views[i].text.push("$n\tvalue\n") }
+        vm.attach(apk,column,label,-1)?
+        vm.attach(apk,scroll,column,-1)?
+        vm.set(host,"content",scroll)?
+        settle(apk,mut vm)?
+        let frame = snapshot(vm)?
+        assert frame.contains("\"tabStop\":20") && frame.contains("\"background\":4279374354")
+        assert !vm.view(scroll)?.has_background
+        wheel_input(apk,mut vm,"50,50,0,5000")?
+        assert vm.field(scroll,"scrollY")? > 600
+        vm.set(host,"style",0x01030237)?
+        assert !snapshot(vm)?.contains("\"background\":4279374354")
+    }
+}

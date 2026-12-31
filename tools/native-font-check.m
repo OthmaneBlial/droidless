@@ -41,6 +41,16 @@ int main(void) {
             assert([control.accessibilityLabel isEqualToString:@"full replacement"]);
             node.text="abcd\u2026"; node.description="abcdefghij";
         }
+        node.handle=2; node.kind=2; node.text="Name\tValue\nOne\t1"; node.tab_stop=20;
+        node.font_family=0; node.font_style=1;
+        dl_view(opaque,&node);
+        NSTextField *field=(id)host.views[@2];
+        NSParagraphStyle *format=[field.attributedStringValue attribute:NSParagraphStyleAttributeName atIndex:0 effectiveRange:NULL];
+        assert(format.defaultTabInterval==20 && format.tabStops.count==0);
+        node.tab_stop=0; node.text="Normal";
+        dl_view(opaque,&node);
+        format=[field.attributedStringValue attribute:NSParagraphStyleAttributeName atIndex:0 effectiveRange:NULL];
+        assert(format.defaultTabInterval!=20);
         float zero[3]; assert(droidless_font_metrics(0,0,0,zero));
         assert(zero[0]==0 && zero[1]==0 && zero[2]==0);
         assert(!droidless_font_metrics(3,0,20,zero) && !droidless_font_metrics(0,4,20,zero));

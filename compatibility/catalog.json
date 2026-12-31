@@ -488,7 +488,7 @@
       "artifact_url": "https://f-droid.org/archive/byrne.utilities.converter_1.apk",
       "file": "Bodha.apk",
       "status": "interactive-subset",
-      "notes": "Type decimal 255, convert to hexadecimal ff, then to binary 11111111. The source options come from an XML string-array, the target from an ArrayAdapter.",
+      "notes": "Convert decimal 255 to hexadecimal ff and binary 11111111. Open the ASCII table, scroll to the final entry and return to the binary result.",
       "actions": [
         {
           "focus": 0
@@ -519,11 +519,43 @@
         },
         {
           "expect": "11111111"
+        },
+        {
+          "click": "Look up Tables"
+        },
+        {
+          "background": "ff121212"
+        },
+        {
+          "expect": "ASCII",
+          "contains": true,
+          "fits": true
+        },
+        {
+          "scroll": [
+            180,
+            310,
+            5000
+          ],
+          "wait_ms": 160
+        },
+        {
+          "expect": "7F\t\tDEL",
+          "contains": true,
+          "scrolled_to_end": true,
+          "fits": true
+        },
+        {
+          "back": true
+        },
+        {
+          "expect": "11111111"
         }
       ],
       "callbacks": [
         "Lbyrne/utilities/converter/ConverterActivity;->onItemSelected(Landroid/widget/AdapterView;Landroid/view/View;IJ)V",
-        "Lbyrne/utilities/converter/ConverterActivity;->onClick(Landroid/view/View;)V"
+        "Lbyrne/utilities/converter/ConverterActivity;->onClick(Landroid/view/View;)V",
+        "Lbyrne/utilities/converter/TablesAct;->onCreate(Landroid/os/Bundle;)V"
       ]
     },
     {

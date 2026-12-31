@@ -304,10 +304,11 @@ async function corpus(browser) {
           step.expect);
       } else if ('expect' in step) {
         if (step.title) assert.equal(await page.locator('#name').textContent(), step.title);
-        await page.waitForFunction(({expect, count = 1, font, contains, checked, strike, error, fits}) =>
+        await page.waitForFunction(({expect, count = 1, font, contains, checked, strike, error, fits, scrolled_to_end}) =>
           Array.from(document.querySelectorAll('#screen output, #screen input:not([type=range]), #screen textarea, #screen button'))
             .filter(el => !el.closest('[inert]') &&
               (contains ? (el.value || el.textContent).includes(expect) : (el.value || el.textContent) === expect) &&
+              (!scrolled_to_end || (el.offsetTop < 0 && Math.abs(el.offsetTop + el.offsetHeight - el.parentElement.clientHeight) <= 1)) &&
               (!fits || (el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)) &&
               (checked === undefined || el.getAttribute('aria-checked') === String(checked)) &&
               (strike === undefined || getComputedStyle(el).textDecorationLine.includes('line-through') === strike) &&

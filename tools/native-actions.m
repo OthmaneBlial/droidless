@@ -178,6 +178,8 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
         NSMutableArray *labels = [NSMutableArray array];
         for (NSView *v in surface.subviews) {
             if (v.hidden) continue;
+            if (action[@"scrolled_to_end"] && (NSMinY(v.frame) >= 0 ||
+                fabs(NSMaxY(v.frame)-NSHeight(surface.bounds)) > 1)) continue;
             if (action[@"checked"]) {
                 if ([v isKindOfClass:NSButton.class] &&
                     ([v.accessibilityRole isEqualToString:NSAccessibilityCheckBoxRole] ||
