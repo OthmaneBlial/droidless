@@ -52,8 +52,26 @@ fn text_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
             vm.set(h,"inputType",b)?
         }
         "getInputType()I" => return .Some(single(vm.field(h,"inputType")?))
+        "setImeActionLabel(Ljava/lang/CharSequence;I)V" => {
+            vm.set(h,"imeLabel",b)?
+            vm.set(h,"imeActionId",reg(args,2)?)?
+        }
+        "getImeActionLabel()Ljava/lang/CharSequence;" => return .Some(single(vm.field(h,"imeLabel")?))
+        "getImeActionId()I" => return .Some(single(vm.field(h,"imeActionId")?))
+        "setWidth(I)V" | "setHeight(I)V" => {
+            let value = std.num.max(0i32,b.to_i32()).to_u64()
+            let width = sig == "setWidth(I)V"
+            vm.set(h,if width { "minWidth" } else { "minHeight" },value)?
+            vm.set(h,if width { "maxWidth" } else { "maxHeight" },value+1)?
+        }
         "setImeOptions(I)V" => vm.set(h,"ime",b)?
         "getImeOptions()I" => return .Some(single(vm.field(h,"ime")?))
+        "setTextIsSelectable(Z)V" => {
+            if !vm.views[i].editable && b != 0 { fail problem("selectable non-editable text unsupported") }
+            vm.set(h,"textSelectable",b)?
+            for key in ["focusable","focusableInTouchMode","longClickable","clickable"] { vm.set(h,key,b)? }
+        }
+        "isTextSelectable()Z" => return .Some(single(vm.field(h,"textSelectable")?))
         "setSelectAllOnFocus(Z)V" => vm.set(h,"selectAllFocus",b)?
         "setHighlightColor(I)V" => vm.set(h,"highlightColor",b)?
         "getHighlightColor()I" => return .Some(single(vm.field(h,"highlightColor")?))

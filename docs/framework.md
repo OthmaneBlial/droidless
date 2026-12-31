@@ -21,6 +21,8 @@ Look for `Result 7:-1:at finish:image/png`. Replace the second click with `--bac
 - Nested view groups compute separate painting and input bounds. Padding and `clipChildren` affect drawing. The [clip fixture](../examples/images/ClipContract.java) exercises seven combinations and XML inflation. Chrome also crops visible pixels at the input boundary when an ancestor allows painting outside it.
 - Horizontal and vertical `RelativeLayout` rules resolve independently. Wrapping a row accounts for siblings placed below another view. A true cycle on one axis fails with a layout diagnostic.
 
+[TableLayout](../runtime/src/table_layout.blood) shares tracks across rows and supports explicit column stretch and shrink flags. Text uses an estimated advance, so fixed-height cells can clip long labels. Geological Time Scale reads its original resource through a [read-only DOM](../runtime/src/dom.blood) built from the same bounded XML events as SAX. Its guest layout listener sizes the header, and the click and Back handlers switch tables. Manual `ViewFlipper` and `ViewAnimator` transitions change the active child immediately.
+
 [PreferenceActivity](../runtime/src/settings.blood) can load a single XML screen with categories, checkboxes and lists. List selections use their entry values. Defaults preserve existing choices. The [fixture](../examples/preferences/Settings.java) exercises a DEX listener that rejects an option. KanaDrill reads the saved order on a fresh launch. Intrinsic text width uses Blood’s Unicode column widths to accommodate Japanese glyphs. It remains an estimate.
 
 [TreeMap and TreeSet](../runtime/src/collections.blood) compare keys through guest `compareTo` or the supplied comparator. They use a sorted array and binary search. Mutating the collection inside a comparator invalidates the search. The Shopt replay also exercises `CREATE VIEW`, SQL joins and focus callbacks that commit edited prices.
@@ -78,6 +80,8 @@ Indices start at zero. Use `--trace-framework` to inspect calls and `--trace-byt
 Hayago's one-minute preset exercises its DEX countdown, turn switch and reset dialog. The Chrome test starts muted playback and checks the three clip hashes against the original APK. AppKit background tests decode with NSSound and suppress output. Headless checks do not play audio. Streaming, seeking, looping and external links are outside this subset.
 
 ## State and time
+
+The [worker fixture](../examples/scheduling/Uncaught.java) checks uncaught exceptions using the default Java handler. The callback runs on the dying guest thread. VM errors such as missing opcodes and APIs still stop the session.
 
 [Files and SQLite](storage.md) support persistence in the Notepad scenario. Named database connections share committed package files, including in an ephemeral session. A transaction fails on commit if another connection changed its file. Quiz and training apps can use a [seeded random sequence](../runtime/src/random.blood) checked against [Java Random](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/util/Random.html). Unseeded draws use the guest clock. The [civil clock](../runtime/src/calendar.blood) uses UTC and a subset of Gregorian fields. Currency selection currently covers USD and GBP. [Scheduling](threading.md) drives callbacks and animations. The guest clipboard is local to the session. A guest `System.exit` stops that session and carries its status back to the host.
 

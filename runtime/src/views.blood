@@ -108,6 +108,21 @@ fn hierarchy_event(apk: Apk, mut vm: Vm, group: u64, child: u64, added: bool) ne
     }
 }
 
+fn flipping(v: View) -> bool { v.kind == "ViewFlipper" || v.kind == "ViewAnimator" }
+
+fn flip_child(apk: Apk, mut vm: Vm, h: u64, index: i64) needs { Platform } fails { Error } {
+    let children = vm.get(h)?.items.clone()
+    let n = children.len()
+    let active = if n == 0 || index >= n.to_i64() { 0u64 } else if index < 0 { n-1 } else { index.to_u64() }
+    vm.set(h,"currentChild",active)?
+    for i in 0..n {
+        let visibility = if i == active { 0u64 } else { 8u64 }
+        if vm.view(children[i])?.visible != visibility {
+            let _ = call(apk,mut vm,"","setVisibility(I)V",[children[i],visibility])?
+        }
+    }
+}
+
 fn Vm.attach(mut vm: Vm, apk: Apk, parent: u64, h: u64, index: i32, temporary: bool = false) needs { Platform } fails { Error } {
     let _ = vm.view_id(parent)?
     let _ = vm.view_id(h)?
@@ -130,6 +145,11 @@ fn Vm.attach(mut vm: Vm, apk: Apk, parent: u64, h: u64, index: i32, temporary: b
         vm.heap[id].items.insert(index.to_u64(), h) ?? fail thrown("IndexOutOfBoundsException", "child $index")
     }
     vm.set(h, "parent", parent)?
+    if flipping(vm.view(parent)?) {
+        let current = vm.field(parent,"currentChild")?
+        let before = index >= 0 && index.to_u64() <= current && vm.heap[id].items.len() > 1
+        flip_child(apk,mut vm,parent,current.to_i64()+if before { 1 } else { 0 })?
+    }
     if !temporary { hierarchy_event(apk,mut vm,parent,h,true)? }
 }
 
@@ -140,6 +160,11 @@ fn Vm.detach(mut vm: Vm, apk: Apk, parent: u64, h: u64, temporary: bool = false)
             let _ = vm.heap[id].items.remove(i) ?? 0
             vm.set(h, "parent", 0)?
             vm.set(h, "explicit", 0)?
+            if flipping(vm.view(parent)?) {
+                let current = vm.field(parent,"currentChild")?
+                let shift = i < current || current == vm.heap[id].items.len()
+                flip_child(apk,mut vm,parent,current.to_i64()-if shift { 1 } else { 0 })?
+            }
             if !temporary { hierarchy_event(apk,mut vm,parent,h,false)? }
             return
         }

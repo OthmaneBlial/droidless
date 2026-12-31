@@ -1385,8 +1385,7 @@
       "artifact_url": "https://f-droid.org/archive/de.delusions.measure_17.apk",
       "file": "DroidWeight.apk",
       "status": "blocked",
-      "blocker": "unsupported API Ljava/lang/Thread;->getDefaultUncaughtExceptionHandler()Ljava/lang/Thread$UncaughtExceptionHandler;",
-      "location": "Lde/delusions/measure/tools/TopExceptionHandler;-><init>(Landroid/app/Activity;)V (DEX 1, pc 0x0006)"
+      "blocker": "unsupported Activity Lde/delusions/measure/MeasureTabs; extends Landroid/app/TabActivity;"
     },
     {
       "package": "com.notriddle.budget",
@@ -1479,8 +1478,14 @@
       "artifact_url": "https://f-droid.org/archive/org.jessies.mathdroid_293.apk",
       "file": "Mathdroid.apk",
       "status": "blocked",
-      "blocker": "unsupported API Ljava/util/EnumMap;-><init>(Ljava/lang/Class;)V",
-      "location": "Lorg/jessies/calc/Calculator;-><init>()V (DEX 1, pc 0x0018)"
+      "trigger": [
+        "7",
+        "+",
+        "5",
+        "EXE"
+      ],
+      "blocker": "unsupported API Ljava/io/FilterReader;-><init>(Ljava/io/Reader;)V",
+      "location": "Lorg/jessies/calc/CalculatorLexer$MyPushbackReader;-><init>(Ljava/io/Reader;Ljava/io/File;)V (DEX 1, pc 0x0001)"
     },
     {
       "package": "org.tengel.timescale",
@@ -1492,9 +1497,40 @@
       "origin": "third-party",
       "artifact_url": "https://f-droid.org/repo/org.tengel.timescale_14.apk",
       "file": "TimeScale.apk",
-      "status": "blocked",
-      "blocker": "unsupported API Ljavax/xml/parsers/DocumentBuilderFactory;->newInstance()Ljavax/xml/parsers/DocumentBuilderFactory;",
-      "location": "Lorg/tengel/timescale/TreeReader;-><init>(Ljava/io/InputStream;)V (DEX 1, pc 0x0014)"
+      "status": "interactive-subset",
+      "notes": "Open the Cenozoic and Holocene tables from the original XML data. Check the Meghalayan, then return to the eons.",
+      "actions": [
+        {
+          "expect": "Eonothem"
+        },
+        {
+          "click": "Cenozoic"
+        },
+        {
+          "expect": "Miocene"
+        },
+        {
+          "click": "Holocene"
+        },
+        {
+          "expect": "Meghalayan"
+        },
+        {
+          "expect": "Greenlandian"
+        },
+        {
+          "back": true
+        },
+        {
+          "expect": "Eonothem"
+        }
+      ],
+      "callbacks": [
+        "Lorg/tengel/timescale/TreeReader;-><init>(Ljava/io/InputStream;)V",
+        "Lorg/tengel/timescale/Table$1;->onGlobalLayout()V",
+        "Lorg/tengel/timescale/Table$MyClickListener;->onClick(Landroid/view/View;)V",
+        "Lorg/tengel/timescale/TimeScaleMain;->onBackPressed()V"
+      ]
     },
     {
       "package": "com.tastycactus.timesheet",

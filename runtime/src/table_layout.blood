@@ -1,0 +1,101 @@
+namespace droidless
+
+// TableLayout shares column widths across rows. The compact text estimate
+// excludes the standard button bezel so adjacent decimal columns stay close.
+fn table_columns(mut vm: Vm, h: u64, width: f64) fails { Error } {
+    let tracks: Vec<f64> = []
+    for row in vm.get(h)?.items {
+        if vm.view(row)?.kind != "TableRow" || vm.view(row)?.visible == 8 { continue }
+        let cells = vm.get(row)?.items
+        if cells.len() > 256 { fail problem("table column limit") }
+        for j in 0..cells.len() {
+            if tracks.len() == j { tracks.push(0.0) }
+            let cell = vm.view(cells[j])?
+            if cell.visible == 8 { continue }
+            let preferred = if cell.width >= 0.0 { cell.width }
+                else if cell.kind == "TextView" {
+                    let text = std.text.str_width(cell.text).to_f64()
+                    if text == 0.0 { 0.0 } else { (text*cell.text_size*0.57).ceil()+6.0 }
+                } else { desired(vm,cells[j],0)?.width }
+            let size = preferred+cell.padding[0]+cell.padding[2]+cell.margins[0]+cell.margins[2]
+            tracks[j] = std.num.max(tracks[j],size)
+        }
+    }
+    let used = 0.0f64
+    for size in tracks { used += size }
+    let available = positive(width-vm.view(h)?.padding[0]-vm.view(h)?.padding[2])
+    let key = if used > available { "shrink" } else { "stretch" }
+    let space = available
+    let flexible = 0u64
+    // Equal flexible columns keep headers aligned when only the data is replaced.
+    for j in 0..tracks.len() {
+        if vm.field(h,"$key:$j")? != 0 { flexible += 1 }
+        else { space -= tracks[j] }
+    }
+    for j in 0..tracks.len() {
+        let w = if vm.field(h,"$key:$j")? != 0 { positive(space)/flexible.to_f64() } else { tracks[j] }
+        vm.set(h,"track:$j",float32(w.to_f32()).bits)?
+    }
+    vm.set(h,"tracks",tracks.len())?
+}
+
+fn table_row_widths(vm: Vm, row: u64, cells: [u64], width: f64) -> Vec<f64> fails { Error } {
+    let result: Vec<f64> = []
+    let parent = vm.field(row,"parent")?
+    let n = if parent == 0 { 0u64 } else { vm.field(parent,"tracks")? }
+    let remaining = width
+    let flexible = 0u64
+    for i in 0..cells.len() {
+        let fixed = vm.field(cells[i],"maxWidth")?
+        let size = if i < n { fp(vm.field(parent,"track:$i")?).to_f64() }
+            else if fixed != 0 && fixed == vm.field(cells[i],"minWidth")?+1 { (fixed-1).to_f64() }
+            else { -1.0 }
+        if size < 0.0 { flexible += 1 } else { remaining -= size }
+        result.push(size)
+    }
+    for i in 0..result.len() {
+        if result[i] < 0.0 { result[i] = positive(remaining)/flexible.to_f64() }
+    }
+    result
+}
+
+test "shared table columns, unbounded label height and manual view switches" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm {}
+        let host = vm.alloc("Landroid/app/Activity;")?
+        let flip = vm.alloc("Landroid/widget/ViewFlipper;")?
+        let table = vm.alloc("Landroid/widget/TableLayout;")?
+        let other = vm.alloc("Landroid/widget/TextView;")?
+        for h in [flip,table,other] { let _ = add_view(apk,mut vm,h,host)? }
+        let _ = call(apk,mut vm,"","measure(II)V",[other,0,0])?
+        assert vm.field(other,"measuredHeight")? == 23
+        vm.attach(apk,flip,table,-1)?
+        vm.attach(apk,flip,other,-1)?
+        assert vm.view(other)?.visible == 8
+        let _ = call(apk,mut vm,"","showPrevious()V",[flip])?
+        assert vm.view(other)?.visible == 0 && vm.view(table)?.visible == 8
+        let _ = call(apk,mut vm,"","showNext()V",[flip])?
+        assert call(apk,mut vm,"","getCurrentView()Landroid/view/View;",[flip])?.bits == table
+        for n in 0..2 {
+            let row = vm.alloc("Landroid/widget/TableRow;")?
+            let _ = add_view(apk,mut vm,row,host)?
+            vm.attach(apk,table,row,-1)?
+            for i in 0..2 {
+                let cell = vm.alloc("Landroid/widget/TextView;")?
+                let idx = add_view(apk,mut vm,cell,host)?
+                vm.views[idx].width = if i == 0 { 70.0 } else if n == 0 { 25.0 } else { 50.0 }
+                vm.attach(apk,row,cell,-1)?
+            }
+        }
+        let _ = call(apk,mut vm,"","setColumnStretchable(IZ)V",[table,0,1])?
+        let _ = call(apk,mut vm,"","setColumnShrinkable(IZ)V",[table,0,1])?
+        for width in [190.0f64,90.0f64] {
+            table_columns(mut vm,table,width)?
+            for row in vm.get(table)?.items {
+                let cells = placement(vm,row,Rect{width,height:50.0})?
+                assert cells[0].width == width-50.0 && cells[1].width == 50.0 && cells[1].x == width-50.0
+            }
+        }
+    }
+}

@@ -48,6 +48,31 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
             let ctx = vm.field(a, "context")?
             return .Some(call(apk, mut vm, "", GET_RES, [ctx])?)
         }
+        "setColumnStretchable(IZ)V" | "setColumnShrinkable(IZ)V" => {
+            if vm.views[i].kind != "TableLayout" { return .None }
+            if b >= 256 { fail problem("invalid table column $b") }
+            let key = if sig.starts_with("setColumnStretch") { "stretch:$b" } else { "shrink:$b" }
+            vm.set(a,key,c)?
+            vm.set(a,"tableColumns",1)?
+            vm.custom_layout = true
+        }
+        "showNext()V" | "showPrevious()V" | "setDisplayedChild(I)V" | "getDisplayedChild()I" | "getCurrentView()Landroid/view/View;" => {
+            if !flipping(vm.views[i]) { return .None }
+            let at = vm.field(a,"currentChild")?
+            if sig == "getDisplayedChild()I" { return .Some(single(at)) }
+            if sig.starts_with("getCurrent") {
+                let children = vm.get(a)?.items
+                return .Some(single(if at < children.len() { children[at] } else { 0u64 }))
+            }
+            let next = if sig.starts_with("set") { b.to_i32().to_i64() }
+                else if sig == "showNext()V" { at.to_i64()+1 } else { at.to_i64()-1 }
+            flip_child(apk,mut vm,a,next)?
+        }
+        // Only manual changes are supported. No automatic flipping task can be active.
+        "stopFlipping()V" | "isFlipping()Z" => {
+            if vm.views[i].kind != "ViewFlipper" { return .None }
+            if sig == "isFlipping()Z" { return .Some(truth(false)) }
+        }
         "startAnimation(Landroid/view/animation/Animation;)V" | "clearAnimation()V" => {
             start_slide(apk,mut vm,a,b)?
             return .Some(ResultWord {})

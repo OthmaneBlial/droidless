@@ -11,6 +11,7 @@ fn Vm.list_data(vm: Vm, h: u64) -> u64 fails { Error } {
 
 const COW: str = "Ljava/util/concurrent/CopyOnWriteArrayList;"
 const FIFO: str = "Ljava/util/concurrent/LinkedBlockingQueue;"
+const ENUM_MAP: str = "Ljava/util/EnumMap;"
 const SYNC_MAP: str = "Ldroidless/runtime/SynchronizedMap;"
 const MAP_SET: str = "Ldroidless/runtime/MapSet;"
 const CURSOR: str = "Ljava/util/Iterator;"
@@ -150,6 +151,14 @@ fn map_methods(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<R
         "<init>()V" | "<init>(I)V" | "<init>(IF)V" | "<init>(IFZ)V" => {
             if key.to_i32() < 0 { fail thrown("IllegalArgumentException", "negative capacity") }
         }
+        "<init>(Ljava/lang/Class;)V" => {
+            if ty != ENUM_MAP { return .None }
+            let class = vm.get(key)?
+            if class.ty != "Ljava/lang/Class;" || apk.parent(class.text) != "Ljava/lang/Enum;" {
+                fail thrown("ClassCastException","EnumMap requires an enum class")
+            }
+            vm.set(h,"keyType",key)?
+        }
         "<init>(Ljava/util/Comparator;)V" => vm.set(h,"comparator",key)?
         "isEmpty()Z" => return .Some(truth(count == 0))
         "size()I" => return .Some(integer(count.to_i32()))
@@ -186,13 +195,27 @@ fn map_methods(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<R
             }
         }
         "containsKey(Ljava/lang/Object;)Z" | "containsValue(Ljava/lang/Object;)Z" |
-        "put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;" |
+        "put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;" | "put(Ljava/lang/Enum;Ljava/lang/Object;)Ljava/lang/Object;" |
         "remove(Ljava/lang/Object;)Ljava/lang/Object;" | "get(Ljava/lang/Object;)Ljava/lang/Object;" => {
             let put = sig.starts_with("put")
             let strict = ty == "Ljava/util/Hashtable;" || ty == "Ljava/util/concurrent/ConcurrentHashMap;"
             if strict && (key == 0 || (put && value == 0)) { fail null_error() }
             let start = if sig.starts_with("containsValue") { 1u64 } else { 0u64 }
             let pos = count*2
+            if ty == ENUM_MAP && start == 0 {
+                if key == 0 && put { fail null_error() }
+                let key_type = vm.get(vm.field(h,"keyType")?)?.text
+                if key == 0 || !apk.is_a(vm.get(key)?.ty,key_type) {
+                    if put { fail thrown("ClassCastException","invalid EnumMap key") }
+                    return .Some(single(0))
+                }
+                if put {
+                    let ordinal = vm.field(key,"ordinal")?
+                    for j in 0..count {
+                        if vm.field(vm.heap[i].items[j*2],"ordinal")? >= ordinal { pos = j*2; break }
+                    }
+                }
+            }
             let n = if ty == "Ljava/util/TreeMap;" && start == 0 {
                 let (idx,found) = tree_search(apk,mut vm,h,key,2)?
                 pos = idx

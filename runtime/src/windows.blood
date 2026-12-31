@@ -106,7 +106,7 @@ fn window_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord>
             vm.set(h, "content", frame)?
             return .Some(single(frame))
         }
-        "findViewById(I)Landroid/view/View;" => return .Some(single(vm.find(root, b)?))
+        "findViewById(I)Landroid/view/View;" => return .Some(single(find_window_view(apk,mut vm,h,b)?))
         "getCurrentFocus()Landroid/view/View;" => {
             let focus = vm.focus
             if focus == 0 || vm.window_token(focus)? != vm.field(h,"token")? { return .Some(single(0)) }
@@ -139,4 +139,18 @@ fn window_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord>
         _ => return .None
     }
     .Some(ResultWord {})
+}
+
+// Preserve the APK's layout ID when callers request android.R.id.content.
+fn find_window_view(apk: Apk, mut vm: Vm, owner: u64, id: u64) -> u64 needs { Platform } fails { Error } {
+    let root = vm.field(owner,"content")?
+    let found = vm.find(root,id)?
+    if root == 0 || found != 0 || id != 0x01020002 { return found }
+    let frame = vm.alloc("Landroid/widget/FrameLayout;")?
+    let i = add_view(apk,mut vm,frame,owner)?
+    vm.views[i].id = id
+    vm.custom_layout = true
+    vm.attach(apk,frame,root,-1)?
+    vm.set(owner,"content",frame)?
+    frame
 }

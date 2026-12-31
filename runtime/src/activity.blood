@@ -1,7 +1,11 @@
 namespace droidless
 
 fn enter(apk: Apk, mut vm: Vm, ty: str, intent: u64) needs { Platform } fails { Error } {
-    if !apk.classes.contains(ty) || !apk.is_a(ty, "Landroid/app/Activity;") { fail problem("unsupported Activity $ty") }
+    if !apk.classes.contains(ty) { fail problem("missing Activity $ty") }
+    if !apk.is_a(ty, "Landroid/app/Activity;") {
+        let base = apk.base(ty)?
+        fail problem("unsupported Activity $ty extends $base")
+    }
     if vm.activities.len() >= 64 { fail problem("Activity stack limit") }
     init_class(apk, mut vm, ty)?
     let h = vm.alloc(ty)?
@@ -52,6 +56,10 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
     let h = reg(args, 0)?
     let b = reg(args, 1) ?? 0
     match sig {
+        "onConfigurationChanged(Landroid/content/res/Configuration;)V" => {
+            if vm.get(b)?.ty != "Landroid/content/res/Configuration;" { fail problem("expected Configuration") }
+            vm.set(h,"configuration",b)?
+        }
         "onWindowAttributesChanged(Landroid/view/WindowManager$$LayoutParams;)V" => {}
         "<init>()V" | "onPostCreate(Landroid/os/Bundle;)V" | "onRestart()V" | "onContentChanged()V" | "onActivityResult(IILandroid/content/Intent;)V" => {}
         "onCreate(Landroid/os/Bundle;)V" | "onStart()V" | "onResume()V" | "onPause()V" |
@@ -136,7 +144,7 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
             vm.set(h, "content", content)?
             let _ = call(apk, mut vm, "", "onContentChanged()V", [h])?
         }
-        "findViewById(I)Landroid/view/View;" => return .Some(single(vm.find(vm.field(h, "content")?, b)?))
+        "findViewById(I)Landroid/view/View;" => return .Some(single(find_window_view(apk,mut vm,h,b)?))
         "setTitle(I)V" => {
             let text = vm.string(apk.resources.string(b)?)?
             vm.set(h,"title",text)?

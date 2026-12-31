@@ -248,6 +248,9 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     if owner == PULL || owner == XML_PARSER || owner == ATTR_SET || owner == "Landroid/util/Xml;" {
         if parser_api(mut vm, sig, args)? is .Some(v) { return v }
     }
+    if owner == DOM_HANDLER || owner == DOC_FACTORY || owner == DOC_BUILDER || owner.starts_with("Lorg/w3c/dom/") {
+        if dom_call(apk,mut vm,owner,sig,args)? is .Some(v) { return v }
+    }
     if owner == STRING_READER || owner.starts_with("Lorg/xml/sax/") || owner.starts_with("Ljavax/xml/parsers/") {
         if sax_call(apk, mut vm, owner, sig,args)? is .Some(v) { return v }
     }

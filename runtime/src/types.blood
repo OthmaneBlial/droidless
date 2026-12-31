@@ -2,6 +2,7 @@ namespace droidless
 
 fn platform_parent(ty: str) -> str {
     match ty {
+        "Lorg/w3c/dom/Document;" | "Lorg/w3c/dom/Element;" | "Lorg/w3c/dom/Text;" => "Lorg/w3c/dom/Node;"
         "Ljava/lang/ArithmeticException;"
         | "Ljava/lang/NullPointerException;"
         | "Ljava/lang/SecurityException;"
@@ -129,7 +130,7 @@ fn platform_parent(ty: str) -> str {
         | "Ljava/util/HashSet;"
         | "Ljava/util/TreeSet;" => "Ljava/util/AbstractSet;"
         "Ldroidless/runtime/SynchronizedMap;" | "Ljava/util/IdentityHashMap;" | "Ljava/util/HashMap;"
-        | "Ljava/util/TreeMap;"
+        | "Ljava/util/TreeMap;" | "Ljava/util/EnumMap;"
         | "Ljava/util/WeakHashMap;" => "Ljava/util/AbstractMap;"
         "Ljava/util/Hashtable;" => "Ljava/util/Dictionary;"
         "Ljava/util/LinkedHashMap;"
@@ -199,7 +200,8 @@ fn platform_parent(ty: str) -> str {
         "Landroid/text/method/DigitsKeyListener;" => "Landroid/text/method/NumberKeyListener;"
         "Landroid/text/method/NumberKeyListener;" => "Landroid/text/method/BaseKeyListener;"
         "Landroid/text/method/LinkMovementMethod;" => "Landroid/text/method/ScrollingMovementMethod;"
-        "Landroid/gesture/GestureOverlayView;" | "Landroid/widget/DatePicker;" => "Landroid/widget/FrameLayout;"
+        "Landroid/widget/ViewFlipper;" => "Landroid/widget/ViewAnimator;"
+        "Landroid/widget/ViewAnimator;" | "Landroid/gesture/GestureOverlayView;" | "Landroid/widget/DatePicker;" => "Landroid/widget/FrameLayout;"
         "Landroid/app/AlertDialog;" => "Landroid/app/Dialog;"
         "Landroid/widget/NumberPicker;" => "Landroid/widget/LinearLayout;"
         "Landroid/widget/SeekBar;" => "Landroid/widget/ProgressBar;"

@@ -39,6 +39,11 @@ fn thread_api(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<Re
         return .Some(ResultWord {})
     }
     match sig {
+        "getDefaultUncaughtExceptionHandler()Ljava/lang/Thread$$UncaughtExceptionHandler;" => return .Some(single(vm.statics.get("defaultHandler") ?? 0))
+        "setDefaultUncaughtExceptionHandler(Ljava/lang/Thread$$UncaughtExceptionHandler;)V" => {
+            if a != 0 && !apk.is_a(vm.get(a)?.ty,"Ljava/lang/Thread$$UncaughtExceptionHandler;") { fail problem("expected UncaughtExceptionHandler") }
+            vm.statics.insert("defaultHandler",a)
+        }
         "currentThread()Ljava/lang/Thread;" => return .Some(single(current))
         "holdsLock(Ljava/lang/Object;)Z" => return .Some(truth(vm.get(a)?.monitor != 0 && vm.get(a)?.locker == current))
         "<init>()V" | "<init>(Ljava/lang/Runnable;)V" | "<init>(Ljava/lang/Runnable;Ljava/lang/String;)V" |
@@ -224,5 +229,21 @@ test "read lock depths are per thread and exclusive locks reenter" {
         let _ = lock_api(mut vm,ty,"unlock()V",h)?
         let _ = lock_api(mut vm,ty,"unlock()V",h)?
         assert (try lock_api(mut vm,ty,"unlock()V",h)).is_err()
+    }
+}
+
+test "an uncaught worker exception reaches the default handler on the dying thread" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/scheduling.apk")?)?
+        let vm = Vm {}
+        try {
+            launch(apk,mut vm)?
+            let ty = "Lorg/droidless/scheduling/Uncaught;"
+            let _ = call(apk,mut vm,ty,"start()V",[])?
+            vm.collect()
+            pump(apk,mut vm)?
+            assert vm.thread == vm.main_thread
+            assert call(apk,mut vm,ty,"passed()Z",[])?.bits == 1
+        } catch { failure => { std.sys.Stdio.eprintln(describe(failure)); fail failure } }
     }
 }

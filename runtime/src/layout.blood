@@ -49,8 +49,11 @@ fn desired(vm: Vm, h: u64, depth: u64, wrap: u64 = 0, parent_width: f64 = 0.0) -
         }
     }
     let sizes: Vec<Rect> = []
-    for child in children {
-        let box = desired(vm, child, depth + 1,wrap_axis(v))?
+    let columns = if v.kind == "TableRow" { table_row_widths(vm,h,children.view_of(),parent_width)? } else { [] }
+    for i in 0..children.len() {
+        let child = children[i]
+        let constraint = if columns.is_empty() { 0.0 } else { columns[i] }
+        let box = desired(vm, child, depth + 1,wrap_axis(v),constraint)?
         if v.kind == "GridLayout" { sizes.push(box); continue }
         if v.kind == "RelativeLayout" && v.height == -2.0 {
             let pad = vm.view(child)?.margins
@@ -75,8 +78,8 @@ fn desired(vm: Vm, h: u64, depth: u64, wrap: u64 = 0, parent_width: f64 = 0.0) -
     height += v.padding[1] + v.padding[3]
     let max_w = vm.field(h,"maxWidth")?
     let max_h = vm.field(h,"maxHeight")?
-    if max_w != 0 { w = std.num.min(w,(max_w-1).to_f64()) }
-    if max_h != 0 { height = std.num.min(height,(max_h-1).to_f64()) }
+    if max_w != 0 { w = std.num.max(vm.field(h,"minWidth")?.to_f64(),std.num.min(w,(max_w-1).to_f64())) }
+    if max_h != 0 { height = std.num.max(vm.field(h,"minHeight")?.to_f64(),std.num.min(height,(max_h-1).to_f64())) }
     // A wrapping LinearLayout measures weighted zero-size children at their intrinsic size.
     if v.width >= 0.0 && !(wrap == 1 && v.width == 0.0 && v.weight > 0.0) { w = v.width }
     if v.height >= 0.0 && !(wrap == 2 && v.height == 0.0 && v.weight > 0.0) { height = v.height }
@@ -115,6 +118,7 @@ fn placement(vm: Vm, h: u64, rect: Rect) -> Vec<Rect> fails { Error } {
         std.num.clamp(((w + spacing) / (v.column_width + spacing)).to_u64(), 1u64, 128u64)
     } else { std.num.clamp(v.columns, 1u64, 128u64) }
     let tracks = if v.kind == "GridLayout" { grid_tracks(vm,h,rows.view_of(),w)? } else { Tracks {} }
+    let columns = if v.kind == "TableRow" { table_row_widths(vm,h,children.view_of(),w)? } else { [] }
     let grid_gap = positive(v.vertical_gap)
     let row_height = 0.0f64
     for i in 0..children.len() {
@@ -164,7 +168,7 @@ fn placement(vm: Vm, h: u64, rect: Rect) -> Vec<Rect> fails { Error } {
                 let share = positive(available - used) * fraction / std.num.max(weights, 0.00001)
                 space = if wrap != 0 && item.weight > 0.0 { space + share } else { share }
             } else if used > available && !vertical { space = space * available / used }
-            if v.kind == "TableRow" { space = w / children.len().to_f64() }
+            if v.kind == "TableRow" { space = columns[i] }
             if vertical {
                 dy += offset
                 ch = space

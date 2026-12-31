@@ -1,0 +1,114 @@
+namespace droidless
+
+const DOC_FACTORY: str = "Ljavax/xml/parsers/DocumentBuilderFactory;"
+const DOC_BUILDER: str = "Ljavax/xml/parsers/DocumentBuilder;"
+const DOM_HANDLER: str = "Ldroidless/runtime/DomHandler;"
+const DOM_DOCUMENT: str = "Lorg/w3c/dom/Document;"
+const DOM_ELEMENT: str = "Lorg/w3c/dom/Element;"
+const DOM_TEXT: str = "Lorg/w3c/dom/Text;"
+
+// Consume the bounded SAX stream so both XML APIs enforce the same limits.
+fn dom_event(mut vm: Vm, sig: str, args: [u64]) fails { Error } {
+    let handler = reg(args,0)?
+    let parent = vm.field(handler,"current")?
+    if sig == "startDocument()V" || sig == "endDocument()V" { return }
+    if sig == SAX_END {
+        let outer = vm.field(parent,"parent")?
+        vm.set(handler,"current",outer)?
+        return
+    }
+    let h = 0u64
+    if sig == SAX_START {
+        h = vm.alloc(DOM_ELEMENT)?
+        vm.set(h,"name",reg(args,3)?)?
+        vm.set(h,"attributes",reg(args,4)?)?
+    } else if sig == "characters([CII)V" {
+        h = vm.alloc(DOM_TEXT)?
+        let name = vm.intern("#text")?
+        vm.set(h,"name",name)?
+        let value = char_slice(vm,reg(args,1)?,reg(args,2)?,reg(args,3)?)?
+        let data = vm.string(move value)?
+        vm.set(h,"value",data)?
+    } else { fail problem("unsupported DOM event $sig") }
+    vm.set(h,"parent",parent)?
+    let last = vm.field(parent,"last")?
+    if last != 0 { vm.set(last,"next",h)?; vm.set(h,"previous",last)? }
+    else { vm.set(parent,"first",h)? }
+    vm.set(parent,"last",h)?
+    if sig == SAX_START { vm.set(handler,"current",h)? }
+}
+
+fn dom_parse(apk: Apk, mut vm: Vm, stream: u64) -> u64 needs { Platform } fails { Error } {
+    if vm.field(stream,"closed")? != 0 { fail io_error("closed XML stream") }
+    if vm.field(stream,"opened")? == 0 || vm.field(stream,"output")? != 0 { fail problem("unsupported DOM input stream") }
+    let i = vm.id(stream)?
+    let size = vm.heap[i].bytes.len()
+    let pos = std.num.min(vm.heap[i].bits,size)
+    if size-pos > MIB { fail sax_error("DOM input exceeds 1 MiB") }
+    let source = utf8(vm.heap[i].bytes[pos..size]) ?? fail sax_error("expected UTF-8 XML")
+    vm.heap[i].bits = size
+    let handler = vm.alloc(DOM_HANDLER)?
+    let document = vm.alloc(DOM_DOCUMENT)?
+    let name = vm.intern("#document")?
+    vm.set(document,"name",name)?
+    vm.set(handler,"current",document)?
+    sax_events(apk,mut vm,handler,source)?
+    document
+}
+
+fn dom_call(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    if ty == DOM_HANDLER {
+        dom_event(mut vm,sig,args)?
+        return .Some(ResultWord {})
+    }
+    if ty == DOC_FACTORY {
+        if sig == "newInstance()Ljavax/xml/parsers/DocumentBuilderFactory;" { return .Some(single(vm.alloc(DOC_FACTORY)?)) }
+        if sig == "newDocumentBuilder()Ljavax/xml/parsers/DocumentBuilder;" { return .Some(single(vm.alloc(DOC_BUILDER)?)) }
+        return .None
+    }
+    if ty == DOC_BUILDER && sig == "parse(Ljava/io/InputStream;)Lorg/w3c/dom/Document;" {
+        return .Some(single(dom_parse(apk,mut vm,reg(args,1)?)?))
+    }
+    if ty != DOM_DOCUMENT && ty != DOM_ELEMENT && ty != DOM_TEXT { return .None }
+    let h = reg(args,0)?
+    let value = match sig {
+        "getDocumentElement()Lorg/w3c/dom/Element;" | "getFirstChild()Lorg/w3c/dom/Node;" => vm.field(h,"first")?
+        "getLastChild()Lorg/w3c/dom/Node;" => vm.field(h,"last")?
+        "getNextSibling()Lorg/w3c/dom/Node;" => vm.field(h,"next")?
+        "getPreviousSibling()Lorg/w3c/dom/Node;" => vm.field(h,"previous")?
+        "getParentNode()Lorg/w3c/dom/Node;" => vm.field(h,"parent")?
+        "getNodeType()S" => if ty == DOM_DOCUMENT { 9u64 } else if ty == DOM_TEXT { 3u64 } else { 1u64 }
+        "getNodeName()Ljava/lang/String;" | "getTagName()Ljava/lang/String;" => vm.field(h,"name")?
+        "getNodeValue()Ljava/lang/String;" => vm.field(h,"value")?
+        "hasAttribute(Ljava/lang/String;)Z" | "getAttribute(Ljava/lang/String;)Ljava/lang/String;" => {
+            let key = vm.text(reg(args,1)?)?
+            let attr = vm.field(vm.field(h,"attributes")?,"attr:$key")?
+            if sig.starts_with("has") { return .Some(truth(attr != 0)) }
+            if attr == 0 { vm.intern("")? } else { attr }
+        }
+        _ => return .None
+    }
+    .Some(single(value))
+}
+
+test "DOM traversal retains children, sibling order, Unicode and attribute presence" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm {}
+        let input: [u8] = "<a><b id='A &amp; B'/>Δ<c/></a>"
+        let stream = vm.source_stream(input.to_vec())?
+        let document = dom_parse(apk,mut vm,stream)?
+        let a = call(apk,mut vm,"","getDocumentElement()Lorg/w3c/dom/Element;",[document])?.bits
+        let b = call(apk,mut vm,"","getFirstChild()Lorg/w3c/dom/Node;",[a])?.bits
+        let text = call(apk,mut vm,"","getNextSibling()Lorg/w3c/dom/Node;",[b])?.bits
+        let c = vm.field(text,"next")?
+        assert apk.is_a(vm.get(c)?.ty,"Lorg/w3c/dom/Node;")
+        assert vm.text(vm.field(text,"value")?)? == "Δ" && vm.field(c,"next")? == 0
+        let key = vm.string("id")?
+        let attribute = "getAttribute(Ljava/lang/String;)Ljava/lang/String;"
+        let found = call(apk,mut vm,"",attribute,[b,key])?.bits
+        assert vm.text(found)? == "A & B"
+        assert call(apk,mut vm,"",attribute,[c,key])?.bits == vm.intern("")?
+        assert call(apk,mut vm,"","hasAttribute(Ljava/lang/String;)Z",[c,key])?.bits == 0
+    }
+}

@@ -137,6 +137,16 @@ fn pump(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
         let job = vm.jobs.remove(best) ?? fail problem("missing scheduled job")
         vm.thread = job.thread
         let result = try run_job(apk, mut vm, mut job)
+        if result is .Err(err) {
+            let handler = vm.statics.get("defaultHandler") ?? 0
+            if handler != 0 && job.thread != vm.main_thread && job.task == 0 && job.message == 0 && err.guest != 0 && vm.waiting.reason.is_empty() {
+                let dispatched = try call(apk,mut vm,"","uncaughtException(Ljava/lang/Thread;Ljava/lang/Throwable;)V",[handler,job.thread,err.guest])
+                vm.thread = vm.main_thread
+                vm.set(job.thread,"alive",0)?
+                if dispatched is .Err(failure) { fail failure }
+                continue
+            }
+        }
         vm.thread = vm.main_thread
         if result is .Err(err) {
             if vm.waiting.reason.is_empty() { fail err }

@@ -42,6 +42,7 @@ fn view_geometry(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
         "isLaidOut()Z" => return .Some(single(vm.field(h, "laidOut")?))
         "offsetLeftAndRight(I)V" => vm.offset_rect(h,b.to_i32(),0)?
         "offsetTopAndBottom(I)V" => vm.offset_rect(h,0,b.to_i32())?
+        "getLocalVisibleRect(Landroid/graphics/Rect;)Z" => return .Some(truth(local_visible(mut vm,h,b)?))
         "getDrawingRect(Landroid/graphics/Rect;)V" => {
             if vm.get(b)?.ty != RECT { fail problem("expected drawing Rect") }
             let x = vm.field(h,"scrollX")?.to_i32().to_i64() - vm.field(h,"left")?.to_i32().to_i64()
@@ -78,6 +79,7 @@ fn view_geometry(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
         }
         "computeHorizontalScrollOffset()I" | "getScrollX()I" => return .Some(single(vm.field(h, "scrollX")?))
         "computeVerticalScrollOffset()I" | "getScrollY()I" => return .Some(single(vm.field(h, "scrollY")?))
+        "setOnScrollChangeListener(Landroid/view/View$$OnScrollChangeListener;)V" => vm.set(h,"onScrollChange",b)?
         "fullScroll(I)Z" => {
             let axis = scroll_axis(vm.view(h)?.kind)
             if (axis == 1 && (b == 17 || b == 66)) || (axis == 2 && (b == 33 || b == 130)) {
@@ -137,4 +139,36 @@ fn view_geometry(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
         _ => return .None
     }
     .Some(ResultWord {})
+}
+
+// Map the active viewport back through each parent's scroll and translation.
+// The returned coordinates are relative to the queried view's content.
+fn local_visible(mut vm: Vm, h: u64, out: u64) -> bool fails { Error } {
+    if vm.get(out)?.ty != RECT { fail problem("expected visible Rect") }
+    let at = h
+    let x = vm.field(h,"scrollX")?.to_i32().to_f64()
+    let y = vm.field(h,"scrollY")?.to_i32().to_f64()
+    let visible = Rect {}
+    for depth in 0..129 {
+        if vm.view(at)?.visible != 0 { return false }
+        let left = vm.field(at,"left")?.to_i32().to_f64()
+        let top = vm.field(at,"top")?.to_i32().to_f64()
+        let width = vm.field(at,"right")?.to_i32().to_f64()-left
+        let height = vm.field(at,"bottom")?.to_i32().to_f64()-top
+        let bounds = Rect { x,y,width,height }
+        if depth == 0 { visible = bounds }
+        else if vm.default_field(at,"clipChildren",1)? != 0 { visible = intersection(visible,bounds) }
+        if visible.width <= 0.0 || visible.height <= 0.0 { return false }
+        let parent = vm.field(at,"parent")?
+        if parent == 0 {
+            if at != vm.content()? { return false }
+            vm.edges(out,[integer(visible.x.round().to_i32()).bits,integer(visible.y.round().to_i32()).bits,
+                integer((visible.x+visible.width).round().to_i32()).bits,integer((visible.y+visible.height).round().to_i32()).bits])?
+            return true
+        }
+        x += vm.field(parent,"scrollX")?.to_i32().to_f64()-left-fp(vm.field(at,"translationX")?).to_f64()
+        y += vm.field(parent,"scrollY")?.to_i32().to_f64()-top-fp(vm.field(at,"translationY")?).to_f64()
+        at = parent
+    }
+    fail problem("visible rect depth limit")
 }

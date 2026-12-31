@@ -87,17 +87,22 @@ fn number_format(mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWor
             }
             return .Some(single(formatter))
         }
-        "<init>(Ljava/lang/String;Ljava/text/DecimalFormatSymbols;)V" => {
+        "<init>(Ljava/lang/String;)V" | "<init>(Ljava/lang/String;Ljava/text/DecimalFormatSymbols;)V" => {
             let pattern = vm.text(b)?
             let parts = pattern.split(".")
             if parts.is_empty() || parts.len() > 2 || (parts[0] != "#,##0" && parts[0] != "0") {
                 fail problem("unsupported DecimalFormat pattern $pattern")
             }
             let scale = if parts.len() == 1 { 0u64 } else { parts[1].len() }
-            if scale != 0 && !parts[1].replace("0","").is_empty() { fail problem("unsupported DecimalFormat fraction") }
-            format_digits(mut vm,a,scale,scale)?
+            let required = 0u64
+            for n in 0..scale {
+                let ch = parts[1].byte(n)
+                if ch == 48 && n == required { required += 1 }
+                else if ch != 35 { fail problem("unsupported DecimalFormat fraction") }
+            }
+            format_digits(mut vm,a,required,scale)?
             vm.set(a,"group",truth(parts[0].contains(",")).bits)?
-            vm.set(a,"symbols",reg(args,2)?)?
+            vm.set(a,"symbols",reg(args,2) ?? 0)?
         }
         "setRoundingMode(Ljava/math/RoundingMode;)V" => {
             let name = vm.text(b)?
@@ -141,6 +146,17 @@ fn number_format(mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWor
         _ => return .None
     }
     .Some(ResultWord {})
+}
+
+test "DecimalFormat distinguishes optional trailing digits from required zeroes" {
+    let vm = Vm {}
+    let h = vm.alloc(DECIMAL_FORMAT)?
+    let pattern = vm.string("0.0###")?
+    let _ = number_format(mut vm,DECIMAL_FORMAT,"<init>(Ljava/lang/String;)V",[h,pattern])?
+    assert number_text(vm,h,"1000")? == "1000.0"
+    assert number_text(vm,h,"12.00486")? == "12.0049"
+    let bad = vm.string("0.#0")?
+    assert (try number_format(mut vm,DECIMAL_FORMAT,"<init>(Ljava/lang/String;)V",[h,bad])).is_err()
 }
 
 test "NumberFormat pads clock fields and truncates excess integer digits before grouping" {
