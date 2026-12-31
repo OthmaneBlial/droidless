@@ -226,6 +226,8 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
         }
         return result
     }
+    if owner == COUNTDOWN { return countdown_api(apk,mut vm,sig,args)? }
+    if owner == "Landroid/os/Binder;" && sig == "<init>()V" { return .Some(ResultWord {}) }
     if owner == VIBRATOR || owner == POWER || owner == LOCK { return power_api(mut vm,owner,sig,args)? }
     if owner == NOTIFICATION || owner == NOTICES { return notification_api(apk,mut vm,owner,sig,args)? }
     if owner == RECEIVER || owner == INTENT_FILTER || owner == PENDING || owner == ALARM {
@@ -317,6 +319,15 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
             "unregisterReceiver(Landroid/content/BroadcastReceiver;)V" => {
                 if reg(args,1)? == 0 { fail thrown("IllegalArgumentException","missing receiver") }
                 unregister_receiver(mut vm,reg(args,0)?,reg(args,1)?)?
+                return .Some(ResultWord {})
+            }
+            "bindService(Landroid/content/Intent;Landroid/content/ServiceConnection;I)Z" => {
+                bind_service(apk,mut vm,args)?
+                return .Some(truth(true))
+            }
+            "unbindService(Landroid/content/ServiceConnection;)V" => {
+                if reg(args,1)? == 0 { fail thrown("IllegalArgumentException","missing ServiceConnection") }
+                unbind_service(apk,mut vm,reg(args,0)?,reg(args,1)?)?
                 return .Some(ResultWord {})
             }
             "startService(Landroid/content/Intent;)Landroid/content/ComponentName;" |

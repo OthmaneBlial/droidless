@@ -68,6 +68,7 @@ fn event(apk: Apk, mut vm: Vm, action: str, id: u64, text: str) needs { Platform
             }
         }
         "--back" => {
+            if vm.activities.is_empty() { fail Error { message:"session closed", exit_code:.Some(0) } }
             if vm.focus != 0 && vm.field(vm.focus,"popup")? != 0 {
                 let edit = vm.focus
                 vm.set(edit,"popup",0)?
@@ -89,6 +90,7 @@ fn settle(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
     for _ in 0..32 {
         pump(apk, mut vm)?
         advance(apk, mut vm)?
+        if vm.activities.is_empty() { service_panel(apk,mut vm)? }
         attachment_notifications(apk,mut vm)?
         custom_layout(apk, mut vm)?
         let selected = view_notifications(apk, mut vm)?

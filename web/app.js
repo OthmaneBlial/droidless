@@ -131,6 +131,7 @@ function draw(node, active, parent = main, inherited = 0, alpha = 1) {
   el.style.opacity = alpha * v.alpha;
   el.style.color = color(node.foreground);
   el.style.borderRadius = v.radius ? v.radius + 'px' : '';
+  el.style.boxShadow = v.stroke_width ? 'inset 0 0 0 ' + v.stroke_width + 'px ' + color(v.stroke) : '';
   el.style.backgroundColor = v.has_background || v.background ? color(v.background) : '';
   el.style.fontFamily = ['', 'serif', 'monospace'][v.font_family] || '';
   el.style.fontWeight = v.font_style & 1 ? 'bold' : '';

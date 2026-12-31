@@ -66,12 +66,15 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
         wheel.scrollingDeltaY = -[p[2] doubleValue];
         wheel.hasPreciseScrollingDeltas = YES;
         [surface scrollWheel:(NSEvent *)wheel];
-    } else if (action[@"swipe"]) {
-        NSArray *p = action[@"swipe"];
+    } else if (action[@"swipe"] || action[@"hold"]) {
+        NSArray *p = action[@"swipe"] ?: action[@"hold"];
+        int duration = action[@"hold"] ? [p[2] intValue] : 75;
         for (int k = 0; k < 4; ++k) {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, k * 25 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+            if (action[@"hold"] && k != 0 && k != 3) continue;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, k * duration * NSEC_PER_MSEC / 3), dispatch_get_main_queue(), ^{
                 double t = k / 3.0;
-                NSPoint point = NSMakePoint([p[0] doubleValue]*(1-t) + [p[2] doubleValue]*t,
+                NSPoint point = action[@"hold"] ? NSMakePoint([p[0] doubleValue],[p[1] doubleValue]) :
+                                     NSMakePoint([p[0] doubleValue]*(1-t) + [p[2] doubleValue]*t,
                                             [p[1] doubleValue]*(1-t) + [p[3] doubleValue]*t);
                 NSEventType event = k == 0 ? NSEventTypeLeftMouseDown : k == 3 ? NSEventTypeLeftMouseUp : NSEventTypeLeftMouseDragged;
                 [NSApp postEvent:[NSEvent mouseEventWithType:event location:[surface convertPoint:point toView:nil]
@@ -87,7 +90,7 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
         for (NSView *v in surface.subviews) {
             if (v.hidden || NSIsEmptyRect(v.frame)) continue;
             if (tap && NSPointInRect(point,v.frame) && ([v isKindOfClass:NSButton.class] ||
-                ([v isKindOfClass:NSImageView.class] && v.gestureRecognizers.count))) found = v;
+                v.gestureRecognizers.count)) found = v;
             if ((click && [v.accessibilityLabel isEqualToString:click]) ||
                 (input && [v isKindOfClass:NSTextField.class] && ((NSTextField *)v).editable && index-- == 0) ||
                 (action[@"image"] && [v isKindOfClass:NSImageView.class] && ((NSImageView *)v).image)) {
@@ -194,6 +197,7 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
         verify(NO, @"Unknown test action %@", action);
     }
     int delay = [action[@"wait_ms"] intValue] ?: (action[@"swipe"] ? 260 : 100);
+    if (action[@"hold"]) delay += [action[@"hold"][2] intValue];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay*NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         step(root, steps, i+1);
     });

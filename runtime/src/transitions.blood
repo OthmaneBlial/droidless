@@ -118,6 +118,7 @@ fn phase(apk: Apk, mut vm: Vm, h: u64, stage: str) needs { Platform } fails { Er
                 for cursor in cursors { let _ = call(apk,mut vm,"","close()V",[cursor])? }
                 vm.set(h,"managedCursors",0)?
             }
+            if vm.statics.contains(SERVICE) { unbind_service(apk,mut vm,h,0)? }
             if vm.statics.contains(RECEIVER) { unregister_receiver(mut vm,h,0)? }
             vm.set(h, "token", 0)?
         }
@@ -145,6 +146,7 @@ fn shutdown(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
         let _ = vm.activities.pop() ?? break
     }
     if vm.statics.lookup(SERVICE) is .Some(registry) {
+        vm.set(registry,"panel",0)?
         for name in apk.manifest.services {
             let service = vm.field(registry,descriptor(name))?
             if service != 0 { destroy_service(apk,mut vm,service)? }
@@ -176,7 +178,12 @@ fn advance(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
             let _ = vm.activities.remove(i) ?? break
             phase(apk, mut vm, stopped, "Destroy")?
         }
-        if vm.activities.is_empty() { return }
+        if vm.activities.is_empty() {
+            let intent = vm.starts.pop() ?? return
+            let name = vm.text(vm.field(intent,"component")?)?
+            enter(apk,mut vm,descriptor(name),intent)?
+            continue
+        }
         let h = vm.foreground()?
         let manager = vm.field(h, "fragments")?
         if flush_fragments(apk, mut vm, manager)? { continue }

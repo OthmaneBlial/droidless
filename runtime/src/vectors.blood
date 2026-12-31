@@ -45,10 +45,59 @@ fn vector_icon(apk: Apk, mut vm: Vm, elements: [Element]) -> u64 fails { Error }
     vm.store_bitmap(bytes.to_vec(),width,height)?
 }
 
+fn shape_size(apk: Apk, value: Value) -> u64 fails { Error } {
+    let v = apk.resources.resolved([],value,true)?.value
+    if v.kind == 0 { return 0 }
+    let size = dimension(v)
+    if v.kind != 5 || !(size >= 0.0 && size <= 16384.0) { fail format_error("invalid shape dimension") }
+    float32(size.to_f32()).bits
+}
+
 fn xml_drawable(apk: Apk, mut vm: Vm, obj: u64, bytes: [u8]) fails { Error } {
     let tree = binary_xml(bytes)?
     let root = tree[0]
-    if root.name == "vector" {
+    if root.name == "selector" {
+        if root.children.len() > 64 { fail format_error("too many drawable states") }
+        let items: Vec<u64> = []
+        for child in root.children {
+            let item = tree[child]
+            let source = item.attr("drawable")
+            // Only flat bitmap selectors here. Never recurse through selector resources.
+            if source.kind != 1 || !apk.resources.entries.contains(source.data) { return }
+            let resource = apk.resources.resolved([],source,true)?
+            let path = resource.value.text
+            if !path.ends_with(".png") && !path.ends_with(".webp") && !path.ends_with(".jpg") && !path.ends_with(".jpeg") { return }
+            let rule = vm.alloc("[I")?
+            let i = vm.id(rule)?
+            for attr in item.attrs {
+                if attr.name.starts_with("state_") && attr.id != 0 {
+                    vm.heap[i].items.push(if attr.value.data == 0 { REF - attr.id } else { attr.id })
+                }
+            }
+            items.push(rule)
+            items.push(drawable(apk,mut vm,resource)?)
+        }
+        let at = vm.id(obj)?
+        vm.heap[at].ty = SELECTOR
+        vm.heap[at].items = move items
+    } else if root.name == "shape" && root.attr("shape").data == 0 {
+        let i = vm.id(obj)?
+        vm.heap[i].ty = "Landroid/graphics/drawable/GradientDrawable;"
+        for child in root.children {
+            let el = tree[child]
+            if el.name == "solid" || el.name == "stroke" {
+                let v = apk.resources.resolved([],el.attr("color"),true)?.value
+                if v.kind >= 28 && v.kind <= 31 { vm.set(obj,el.name,v.data)? }
+                if el.name == "stroke" { vm.set(obj,"strokeWidth",shape_size(apk,el.attr("width"))?)? }
+            } else if el.name == "corners" {
+                vm.set(obj,"radius",shape_size(apk,el.attr("radius"))?)?
+            } else if el.name == "padding" {
+                for side in ["left","top","right","bottom"] {
+                    vm.set(obj,side,shape_size(apk,el.attr(side))?)?
+                }
+            }
+        }
+    } else if root.name == "vector" {
         let image = vector_icon(apk,mut vm,tree.view_of())?
         if image != 0 { vm.bitmap_drawable(obj,image)? }
     } else if root.name == "layer-list" {

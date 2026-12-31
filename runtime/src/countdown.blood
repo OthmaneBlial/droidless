@@ -1,0 +1,65 @@
+namespace droidless
+
+const COUNTDOWN: str = "Landroid/os/CountDownTimer;"
+
+fn countdown_tick(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Error } {
+    let end = vm.field(h,"deadline")?
+    if vm.now >= end {
+        let _ = call(apk,mut vm,"","onFinish()V",[h])?
+        return
+    }
+    let left = end-vm.now
+    let interval = vm.field(h,"interval")?
+    let due = vm.now+std.num.min(left,interval)
+    // Queue before entering DEX so cancel() from onTick removes the next wake too.
+    enqueue(mut vm,Job {thread:vm.main_thread,task:h,due,delivery:"tick"})?
+    if left >= interval {
+        let _ = call(apk,mut vm,"","onTick(J)V",[h,left.to_u32().to_u64(),left >> 32])?
+    }
+}
+
+fn countdown_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args,0)?
+    match sig {
+        "<init>(JJ)V" => {
+            let duration = pair(args,1)?
+            let interval = pair(args,3)?
+            if interval.to_i64() <= 0 { fail thrown("IllegalArgumentException","CountDownTimer interval must be positive") }
+            vm.set(h,"duration",duration)?
+            vm.set(h,"interval",interval)?
+        }
+        "start()Landroid/os/CountDownTimer;" => {
+            cancel_delivery(mut vm,h,"tick")?
+            let end = delay(vm.now,vm.field(h,"duration")?)
+            vm.set(h,"deadline",end)?
+            if end == vm.now { countdown_tick(apk,mut vm,h)? }
+            else { enqueue(mut vm,Job {thread:vm.main_thread,task:h,due:vm.now,delivery:"tick"})? }
+            return .Some(single(h))
+        }
+        "cancel()V" => cancel_delivery(mut vm,h,"tick")?
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+test "CountDownTimer respects cancellation from onTick and emits one final callback" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/scheduling.apk")?)?
+        let vm = Vm {}
+        launch(apk,mut vm)?
+        let ty = "Lorg/droidless/scheduling/Countdown;"
+        let _ = call(apk,mut vm,ty,"begin()V",[])?
+        let start = vm.now
+        let n = 0u64
+        for elapsed in [0u64,10u64,20u64,25u64,35u64] {
+            vm.now = start+elapsed
+            pump(apk,mut vm)?
+            vm.collect()
+            let log = call(apk,mut vm,ty,"report()Ljava/lang/String;",[])?.bits
+            let expected = ["end25,25,","end25,25,15,","end25,25,15,","end25,25,15,end","end25,25,15,end"][n]
+            assert vm.text(log)? == expected
+            n += 1
+        }
+        assert vm.jobs.is_empty()
+    }
+}

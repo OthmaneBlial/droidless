@@ -43,6 +43,63 @@ fn post_notice(apk: Apk, mut vm: Vm, id: u64, notification: u64) fails { Error }
     }
 }
 
+fn cancel_notice(mut vm: Vm, id: u64) fails { Error } {
+    let selected = 0u64
+    for item in vm.notices()? {
+        if vm.get(item)?.bits == id { selected = item; break }
+    }
+    if selected != 0 { dismiss_notice(mut vm,selected)? }
+}
+
+fn open_notice(apk: Apk, mut vm: Vm, item: u64) needs { Platform } fails { Error } {
+    if !vm.notices()?.contains(item) { fail problem("inactive notification") }
+    let token = vm.field(item,"contentIntent")?
+    let _ = call(apk,mut vm,"","send()V",[token])?
+    if vm.field(item,"flags")? & 16 != 0 { dismiss_notice(mut vm,item)? }
+}
+
+// Keep a session-local way back into a foreground service after its last Activity finishes.
+fn service_panel(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
+    let registry = vm.statics.lookup(SERVICE) ?? return
+    let notices = vm.notices()?
+    let entries: Vec<u64> = []
+    for name in apk.manifest.services {
+        let service = vm.field(registry,descriptor(name))?
+        if service == 0 { continue }
+        let id = vm.field(service,"foregroundId")?
+        if id == 0 { continue }
+        for item in notices {
+            if vm.get(item)?.bits == id && !entries.contains(item) { entries.push(item) }
+        }
+    }
+    if entries.is_empty() { vm.set(registry,"panel",0)?; return }
+    let app = vm.application
+    let panel = vm.child(registry,"panel","Landroid/widget/LinearLayout;")?
+    let root = add_view(apk,mut vm,panel,app)?
+    vm.views[root].orientation = 1
+    while vm.get(panel)?.items.len() > entries.len() {
+        let old = vm.get(panel)?.items[entries.len()]
+        vm.detach(apk,panel,old)?
+    }
+    for i in 0..entries.len() {
+        let item = entries[i]
+        if vm.get(panel)?.items.len() == i {
+            let b = vm.alloc("Landroid/widget/Button;")?
+            let index = add_view(apk,mut vm,b,app)?
+            vm.views[index].width = -1.0
+            vm.views[index].height = 68.0
+            vm.attach(apk,panel,b,-1)?
+        }
+        let b = vm.get(panel)?.items[i]
+        let index = vm.view_id(b)?
+        let token = vm.field(item,"contentIntent")?
+        let enabled = token != 0 && vm.field(token,"cancelled")? == 0
+        vm.views[index].enabled = enabled
+        vm.views[index].listener = item
+        vm.views[index].text = vm.text(item)?
+    }
+}
+
 fn notification_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
     let a = reg(args,0)?
     let b = reg(args,1) ?? 0
@@ -66,13 +123,7 @@ fn notification_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> 
     } else {
         match sig {
             "notify(ILandroid/app/Notification;)V" => post_notice(apk,mut vm,b,reg(args,2)?)?
-            "cancel(I)V" => {
-                let selected = 0u64
-                for item in vm.notices()? {
-                    if vm.get(item)?.bits == b { selected = item; break }
-                }
-                if selected != 0 { dismiss_notice(mut vm,selected)? }
-            }
+            "cancel(I)V" => cancel_notice(mut vm,b)?
             "cancelAll()V" => {
                 let i = vm.id(a)?
                 vm.heap[i].items.clear()

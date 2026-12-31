@@ -42,8 +42,9 @@ fn deliver_broadcast(apk: Apk, mut vm: Vm, intent: u64) needs { Platform } fails
     let targets: Vec<str> = []
     if component != 0 {
         let target = vm.text(component)?
-        if !apk.manifest.receivers.contains(target) { fail problem("undeclared receiver $target") }
-        targets.push(move target)
+        // Resolving a same-package broadcast to an Activity yields zero receivers.
+        if apk.manifest.receivers.contains(target) { targets.push(move target) }
+        else if vm.trace_framework { vm.trace.push("broadcast: no receiver for $target\n") }
     } else {
         if vm.field(intent,"data")? != 0 || vm.field(intent,"type")? != 0 { fail problem("unsupported typed broadcast") }
         let action = vm.field(intent,"action")?

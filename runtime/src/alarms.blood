@@ -27,9 +27,13 @@ fn pending_key(apk: Apk, vm: Vm, intent: u64, operation: str, code: u64, flags: 
 
 fn cancel_alarm(mut vm: Vm, token: u64) fails { Error } {
     if vm.get(token)?.ty != PENDING { fail problem("invalid alarm operation") }
+    cancel_delivery(mut vm,token,"alarm")?
+}
+
+fn cancel_delivery(mut vm: Vm, token: u64, delivery: str) fails { Error } {
     for i in 0..vm.jobs.len() {
-        if vm.jobs[i].task == token && vm.jobs[i].delivery == "alarm" {
-            let _ = vm.jobs.remove(i) ?? fail problem("missing scheduled alarm")
+        if vm.jobs[i].task == token && vm.jobs[i].delivery == delivery {
+            let _ = vm.jobs.remove(i) ?? fail problem("missing scheduled delivery")
             return
         }
     }
@@ -92,6 +96,11 @@ fn broadcast_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opt
     if owner == INTENT_FILTER {
         match sig {
             "<init>()V" => {}
+            "<init>(Landroid/content/IntentFilter;)V" => {
+                if vm.get(b)?.ty != INTENT_FILTER { fail problem("expected IntentFilter source") }
+                let i = vm.id(a)?
+                vm.heap[i].items = vm.get(b)?.items.clone()
+            }
             "<init>(Ljava/lang/String;)V" | "addAction(Ljava/lang/String;)V" => {
                 let name = vm.get(b)?.text.clone()
                 let action = vm.intern(name)?

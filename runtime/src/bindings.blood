@@ -1,0 +1,118 @@
+namespace droidless
+
+const CONNECTION: str = "Landroid/content/ServiceConnection;"
+
+fn bind_service(apk: Apk, mut vm: Vm, args: [u64]) needs { Platform } fails { Error } {
+    let host = reg(args,0)?
+    let intent = reg(args,1)?
+    let listener = reg(args,2)?
+    let flags = reg(args,3)?
+    let ty = service_target(apk,vm,intent)?
+    if flags & 0xffffffbe != 0 { fail problem("unsupported bindService flags $flags") }
+    if !apk.is_a(vm.get(listener)?.ty,CONNECTION) { fail thrown("IllegalArgumentException","missing ServiceConnection") }
+    let registry = shared_object(mut vm,SERVICE)?
+    let key = pending_key(apk,vm,intent,"bind",0,0)?
+    for entry in vm.get(registry)?.items {
+        if vm.get(entry)?.text != ty { continue }
+        let current = vm.field(entry,"intent")?
+        if key != pending_key(apk,vm,current,"bind",0,0)? { fail problem("multiple Intent filters on one bound Service") }
+        if vm.field(entry,"listener")? == listener && vm.field(entry,"host")? == host { return }
+    }
+    if vm.get(registry)?.items.len() >= 256 { fail problem("ServiceConnection limit") }
+    let snapshot = transfer_intent(apk,mut vm,intent)?
+    let task = vm.alloc(SERVICE_JOB)?
+    vm.set_text(task,move ty)?
+    vm.set(task,"host",host)?
+    vm.set(task,"listener",listener)?
+    vm.set(task,"auto",flags & 1)?
+    vm.set(task,"intent",snapshot)?
+    vm.subscribe(registry,task,true)?
+    enqueue(mut vm,Job {thread:vm.main_thread,task,due:vm.now})?
+}
+
+fn connect_clients(apk: Apk, mut vm: Vm, service: u64) needs { Platform } fails { Error } {
+    let registry = shared_object(mut vm,SERVICE)?
+    let entries = vm.get(registry)?.items.clone()
+    for entry in entries {
+        if !vm.get(registry)?.items.contains(entry) || vm.get(entry)?.text != vm.get(service)?.ty ||
+            vm.field(entry,"connected")? != 0 { continue }
+        let intent = vm.field(entry,"intent")?
+        if vm.field(service,"bound")? == 0 {
+            vm.set(service,"bound",intent)?
+            if vm.field(service,"rebind")? != 0 {
+                let _ = lifecycle(apk,mut vm,"onRebind(Landroid/content/Intent;)V",[service,intent])?
+                vm.set(service,"rebind",0)?
+            } else if vm.field(service,"published")? == 0 {
+                let binder = lifecycle(apk,mut vm,"onBind(Landroid/content/Intent;)Landroid/os/IBinder;",[service,intent])?.bits
+                if binder != 0 && !apk.is_a(vm.get(binder)?.ty,"Landroid/os/IBinder;") { fail problem("invalid service binder") }
+                vm.set(service,"binder",binder)?
+                vm.set(service,"published",1)?
+            }
+        }
+        let token = vm.field(service,"binder")?
+        vm.set(entry,"connected",service)?
+        if token != 0 {
+            let client = vm.field(entry,"listener")?
+            let name = vm.field(intent,"component")?
+            let _ = lifecycle(apk,mut vm,"onServiceConnected(Landroid/content/ComponentName;Landroid/os/IBinder;)V",[client,name,token])?
+        }
+    }
+}
+
+fn release_clients(apk: Apk, mut vm: Vm, service: u64) needs { Platform } fails { Error } {
+    let intent = vm.field(service,"bound")?
+    if intent == 0 { return }
+    vm.set(service,"bound",0)?
+    let rebind = lifecycle(apk,mut vm,"onUnbind(Landroid/content/Intent;)Z",[service,intent])?.bits
+    vm.set(service,"rebind",rebind)?
+}
+
+fn maybe_destroy_service(apk: Apk, mut vm: Vm, service: u64) needs { Platform } fails { Error } {
+    let registry = shared_object(mut vm,SERVICE)?
+    let connected = false
+    for entry in vm.get(registry)?.items {
+        if vm.get(entry)?.text != vm.get(service)?.ty { continue }
+        if vm.field(entry,"auto")? != 0 { return }
+        if vm.field(entry,"connected")? == service { connected = true }
+    }
+    if !connected { release_clients(apk,mut vm,service)? }
+    if vm.field(service,"started")? == 0 { destroy_service(apk,mut vm,service)? }
+}
+
+fn unbind_service(apk: Apk, mut vm: Vm, host: u64, listener: u64) needs { Platform } fails { Error } {
+    let registry = shared_object(mut vm,SERVICE)?
+    let entries = vm.get(registry)?.items.clone()
+    let found = false
+    for entry in entries {
+        if vm.field(entry,"host")? != host || (listener != 0 && vm.field(entry,"listener")? != listener) { continue }
+        vm.subscribe(registry,entry,false)?
+        found = true
+        let h = vm.field(registry,vm.get(entry)?.text)?
+        if h != 0 { maybe_destroy_service(apk,mut vm,h)? }
+    }
+    if !found && listener != 0 { fail thrown("IllegalArgumentException","unregistered ServiceConnection") }
+}
+
+test "a started service publishes one local binder to both clients and survives until both lifetimes end" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/scheduling.apk")?)?
+        let vm = Vm {}
+        launch(apk,mut vm)?
+        let ty = "Lorg/droidless/scheduling/BoundService;"
+        let host = vm.foreground()?
+        let n = 0u64
+        try {
+            for op in ["bind","startAndUnbind","unbindLast","rebind","stop","release"] {
+                let _ = call(apk,mut vm,ty,"${op}(Landroid/content/Context;)V",[host])?
+                vm.collect()
+                pump(apk,mut vm)?
+                let report = call(apk,mut vm,ty,"report()Ljava/lang/String;",[])?.bits
+                let expected = ["+bAB","+bAB","+bABu","+bABurA","+bABurA","+bABurAu-"][n]
+                let got = vm.text(report)?
+                if got != expected { fail problem("$op: got '$got' expected '$expected'") }
+                n += 1
+            }
+            assert vm.jobs.is_empty()
+        } catch { failure => { std.sys.Stdio.eprintln(describe(failure)); fail failure } }
+    }
+}

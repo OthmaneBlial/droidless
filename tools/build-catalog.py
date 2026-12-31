@@ -29,7 +29,7 @@ def row(app):
     link = f'<a href="{escape(url)}" rel="noreferrer">Get upstream APK ↗</a>'
     if "blocker" in app:
         status, label = "blocked", "Blocked"
-        trigger = f'Click {app["trigger"]}' if app.get("trigger") else 'Open'
+        trigger = 'Click ' + ' → '.join(app["trigger"]) if app.get("trigger") else 'Open'
         reason = app["blocker"]
         short = reason.split("(", 1)[0].replace("unsupported API ", "").replace("->", ".")
         path = escape(f"{trigger} · {short}")

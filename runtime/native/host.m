@@ -31,6 +31,7 @@ static void drawNode(Surface *s, NSDictionary *node, size_t parentTarget, double
         .image_scale = [v[@"image_scale"] intValue],
         .input = node[@"input"], .hint = v[@"hint"],
         .choice = node[@"choice"], .radius = [v[@"radius"] floatValue],
+        .stroke = [v[@"stroke"] unsignedIntValue], .stroke_width = [v[@"stroke_width"] floatValue],
         .x = [r[@"x"] floatValue], .y = [r[@"y"] floatValue],
         .width = [r[@"width"] floatValue], .height = [r[@"height"] floatValue],
         .font_family = [v[@"font_family"] unsignedIntValue], .font_style = [v[@"font_style"] unsignedIntValue],

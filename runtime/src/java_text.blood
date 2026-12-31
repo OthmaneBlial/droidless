@@ -83,6 +83,15 @@ fn text_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<R
         let text = primitive_text(sig[8..9], args)?
         return .Some(single(vm.string(move text)?))
     }
+    if sig == "delete(II)Ljava/lang/StringBuilder;" || sig == "delete(II)Ljava/lang/StringBuffer;" {
+        let chars = std.utf16.utf8_to_utf16(vm.get(a)?.text)
+        if b.to_i32() < 0 || c.to_i32() < b.to_i32() || b > chars.len() { fail thrown("StringIndexOutOfBoundsException","delete range") }
+        let end = std.num.min(c,chars.len())
+        let prefix = utf16(chars[0..b])?
+        prefix.push(utf16(chars[end..chars.len()])?)
+        vm.set_text(a,move prefix)?
+        return .Some(single(a))
+    }
     if sig.starts_with("append(") && (sig.ends_with(")Ljava/lang/StringBuilder;") || sig.ends_with(")Ljava/lang/StringBuffer;") ||
         sig == "append(Ljava/lang/CharSequence;II)Ljava/lang/Appendable;" ||
         sig == "append(C)Ljava/lang/Appendable;" || sig == "append(Ljava/lang/CharSequence;)Ljava/lang/Appendable;") {

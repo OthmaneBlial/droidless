@@ -16,7 +16,8 @@ typedef struct {
     __unsafe_unretained NSString *hint;
     __unsafe_unretained NSString *checkRole;
     BOOL checked;
-    float radius;
+    float radius, stroke_width;
+    uint32_t stroke;
     uint32_t font_family, font_style, paint_flags;
     float x, y, width, height, text_size, alpha, padding[4];
     uint32_t has_clips;
@@ -453,8 +454,8 @@ void dl_view(void *opaque, const NativeView *node) {
     NSString *error = node->error_text && node->error_text[0] ? [NSString stringWithUTF8String:node->error_text] : nil;
     view.toolTip = error;
     view.accessibilityHelp = error;
-    view.layer.borderWidth = error ? 2 : 0;
-    view.layer.borderColor = error ? NSColor.systemRedColor.CGColor : nil;
+    view.layer.borderWidth = error ? 2 : node->stroke_width;
+    view.layer.borderColor = error ? NSColor.systemRedColor.CGColor : color(node->stroke).CGColor;
     NSData *imageData = node->image_len ? [NSData dataWithBytes:node->image length:node->image_len] : nil;
     if (node->image_len && getenv("DROIDLESS_NATIVE_TRACE")) fprintf(stderr, "native image handle=%zu bytes=%zu\n", node->handle, node->image_len);
     NSImage *image = imageData ? [[NSImage alloc] initWithData:imageData] : nil;

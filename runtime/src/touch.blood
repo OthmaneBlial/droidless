@@ -15,7 +15,8 @@ fn has_touch(apk: Apk, vm: Vm) -> bool fails { Error } {
     let ty = vm.get(vm.input_owner()?)?.ty
     if apk.resolve(ty, DETECT).is_some() || apk.resolve(ty, DISPATCH_TOUCH).is_some() { return true }
     for h in vm.reachable()? {
-        if vm.field(h, "onTouchListener")? != 0 { return true }
+        if vm.field(h, "onTouchListener")? != 0 ||
+            (vm.field(h,"longClickable")? != 0 && vm.field(h,"onLongClickListener")? != 0) { return true }
         let view = vm.get(h)?.ty
         if apk.classes.contains(view) && (apk.resolve(view, DETECT).is_some() ||
             apk.resolve(view, DISPATCH_TOUCH).is_some() || apk.resolve(view, INTERCEPT).is_some()) { return true }
@@ -41,15 +42,24 @@ fn inside(m: Motion, box: Rect, slop: f64 = 0.0) -> bool {
 fn view_touch(apk: Apk, mut vm: Vm, h: u64, id: u64) -> bool needs { Platform } fails { Error } {
     let m = vm.motion_at(id)?
     let i = vm.view_id(h)?
-    let clickable = vm.views[i].editable || vm.field(h, "clickable")? != 0 || vm.field(h, "cell")? != 0 || !vm.views[i].xml_click.is_empty()
+    let long = vm.field(h,"longClickable")? != 0 && vm.field(h,"onLongClickListener")? != 0
+    let clickable = long || vm.views[i].editable || vm.field(h, "clickable")? != 0 || vm.field(h, "cell")? != 0 || !vm.views[i].xml_click.is_empty()
     let enabled = vm.views[i].enabled
     let pressed = vm.field(h, "pressed")? != 0
     if m.action == 1 || m.action == 3 || (m.action == 2 && !inside(m, vm.touch_bounds(h)?, 8.0)) {
+        if pressed { cancel_delivery(mut vm,h,"hold")? }
         if pressed { let _ = call(apk, mut vm, "", "setPressed(Z)V", [h,0])? }
     }
     if !clickable || !enabled { return clickable }
-    if m.action == 0 { let _ = call(apk, mut vm, "", "setPressed(Z)V", [h,1])? }
-    if m.action == 1 && pressed {
+    if m.action == 0 {
+        let _ = call(apk, mut vm, "", "setPressed(Z)V", [h,1])?
+        vm.set(h,"holdConsumed",0)?
+        if long {
+            cancel_delivery(mut vm,h,"hold")?
+            enqueue(mut vm,Job {thread:vm.main_thread,task:h,delivery:"hold",due:vm.now+500})?
+        }
+    }
+    if m.action == 1 && pressed && vm.field(h,"holdConsumed")? == 0 {
         if (vm.views[i].editable || (vm.field(h, "focusable")? != 0 && vm.field(h, "focusableInTouchMode")? != 0)) && vm.focus != h {
             change_focus(apk, mut vm, h)?
         } else { let _ = call(apk, mut vm, "", "performClick()Z", [h])? }

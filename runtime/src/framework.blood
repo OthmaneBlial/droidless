@@ -409,6 +409,27 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     if owner == EDITABLE_TEXT || owner == "Landroid/text/SpannableString;" || owner == "Landroid/text/SpannedString;" {
         if sequence_api(apk, mut vm, sig,args)? is .Some(v) { return v }
     }
+    if owner == "Ljava/util/Formatter;" {
+        if sig == "<init>(Ljava/lang/Appendable;)V" || sig == "<init>()V" {
+            let writer = reg(args,1) ?? 0
+            if writer != 0 && !apk.is_a(vm.get(writer)?.ty,"Ljava/lang/Appendable;") { fail problem("expected Appendable") }
+            if writer == 0 { writer = vm.alloc("Ljava/lang/StringBuilder;")? }
+            vm.set(a,"writer",writer)?
+            return ResultWord {}
+        }
+        let out = vm.field(a,"writer")?
+        if sig == "format(Ljava/lang/String;[Ljava/lang/Object;)Ljava/util/Formatter;" {
+            let pattern = vm.get(reg(args,1)?)?.text.clone()
+            let text = format_text(apk,mut vm,pattern,reg(args,2)?)?
+            let part = vm.string(move text)?
+            let _ = call(apk,mut vm,"","append(Ljava/lang/CharSequence;)Ljava/lang/Appendable;",[out,part])?
+            return single(a)
+        }
+        if sig == "toString()Ljava/lang/String;" {
+            let text = object_text(apk,mut vm,out)?
+            return single(vm.string(move text)?)
+        }
+    }
     if owner == "Ljava/lang/String;" || owner == "Ljava/lang/StringBuilder;" || owner == "Ljava/lang/StringBuffer;" ||
         owner == "Ljava/lang/CharSequence;" || owner == "Landroid/text/Editable;" || owner == EDITABLE_TEXT ||
         owner == "Landroid/text/SpannableString;" || owner == "Landroid/text/SpannedString;" {

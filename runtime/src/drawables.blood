@@ -61,6 +61,12 @@ fn drawable_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWor
         "getChangingConfigurations()I" => return .Some(single(vm.field(h, "configuration")?))
         "setChangingConfigurations(I)V" => vm.set(h, "configuration", b)?
         "getPadding(Landroid/graphics/Rect;)Z" => {
+            if vm.heap[i].fields.contains("left") {
+                let edges: Vec<u64> = []
+                for key in ["left","top","right","bottom"] { edges.push(fp(vm.field(h,key)?).to_u64()) }
+                vm.edges(b,edges.view_of())?
+                return .Some(truth(true))
+            }
             vm.edges(b,[0,0,0,0])?
             return .Some(truth(false))
         }

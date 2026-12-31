@@ -69,7 +69,7 @@ with tempfile.TemporaryDirectory() as tmp:
     if args.corpus:
         for app in corpus.values():
             if "blocker" in app:
-                steps = [{"click": app["trigger"]}] if app.get("trigger") else []
+                steps = [{"click": label} for label in app.get("trigger", [])]
                 replay(obtain(app), steps, blocked=app, size="390x620")
             else:
                 path = obtain(app)

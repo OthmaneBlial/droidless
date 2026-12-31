@@ -7,6 +7,7 @@
     <receiver android:name=".AlarmReceiver" android:exported="false">
       <intent-filter><action android:name="org.droidless.scheduling.TICK" /></intent-filter>
     </receiver>
+    <service android:name=".BoundService" android:exported="false" />
     <service android:name=".SerialService" android:exported="false" />
   </application>
 </manifest>

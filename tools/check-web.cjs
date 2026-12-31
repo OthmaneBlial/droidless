@@ -238,7 +238,7 @@ async function corpus(browser) {
     await page.goto(url);
     if (app.blocker) {
       await choose(page, file);
-      if (app.trigger) await screen.getByText(app.trigger, {exact: true}).click();
+      for (const label of app.trigger || []) await screen.getByText(label, {exact: true}).click();
       const error = page.locator('#status.error');
       await error.waitFor();
       const diagnostic = await error.textContent();
@@ -339,6 +339,12 @@ async function corpus(browser) {
         await screen.locator('input:not([type=range]), textarea').nth(step.focus).click();
       } else if (step.type) {
         await page.keyboard.type(step.type);
+      } else if (step.hold) {
+        const [x,y,ms] = step.hold;
+        await page.mouse.move(...point(x,y));
+        await page.mouse.down();
+        await page.waitForTimeout(ms);
+        await page.mouse.up();
       } else if (step.tap) {
         await page.mouse.click(...point(...step.tap));
       } else if (step.scroll) {

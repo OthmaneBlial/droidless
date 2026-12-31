@@ -273,9 +273,7 @@ fn choose_menu(apk: Apk, mut vm: Vm, item: u64, title: str) needs { Platform } f
     }
     if found == 0 { fail problem("no enabled Menu item '$title' ($item)") }
     if vm.get(found)?.ty == NOTIFICATION {
-        let token = vm.field(found,"contentIntent")?
-        let _ = call(apk,mut vm,"","send()V",[token])?
-        if vm.field(found,"flags")? & 16 != 0 { dismiss_notice(mut vm,found)? }
+        open_notice(apk,mut vm,found)?
         return
     }
     let listener = vm.field(found,"listener")?

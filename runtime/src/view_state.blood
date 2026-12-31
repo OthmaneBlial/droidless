@@ -85,6 +85,10 @@ fn state_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> 
                     let color = if item != 0 && apk.is_a(vm.get(item)?.ty,COLOR_DRAWABLE) { vm.get(item)?.bits } else { 0u64 }
                     let idx = vm.view_id(h)?
                     vm.views[idx].background = color
+                    let kind = vm.views[idx].kind
+                    if (kind == "Button" || kind == "ImageButton") && vm.field(h,"drawable")? == 0 {
+                        vm.views[idx].image = if item == 0 { 0u64 } else { vm.field(item,"bitmap")? }
+                    }
                 }
             }
         }

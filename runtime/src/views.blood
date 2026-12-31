@@ -31,6 +31,8 @@ struct View {
     background: u64 = 0
     has_background: bool = false
     radius: f64 = 0.0
+    stroke: u64 = 0
+    stroke_width: f64 = 0.0
     alpha: f64 = 1.0
     gravity: u64 = 0
     layout_gravity: u64 = 0
@@ -162,7 +164,10 @@ fn Vm.foreground(vm: Vm) -> u64 fails { Error } {
 }
 
 fn Vm.content(vm: Vm) -> u64 fails { Error } {
-    if vm.activities.is_empty() { return 0 }
+    if vm.activities.is_empty() {
+        let registry = vm.statics.lookup(SERVICE) ?? return 0
+        return vm.field(registry,"panel")?
+    }
     vm.field(vm.input_owner()?, "content")?
 }
 

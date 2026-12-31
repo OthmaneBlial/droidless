@@ -664,7 +664,9 @@
       "artifact_url": "https://f-droid.org/repo/com.ath0.rpn_18.apk",
       "file": "Rpn.apk",
       "status": "blocked",
-      "trigger": "Refuse",
+      "trigger": [
+        "Refuse"
+      ],
       "blocker": "unsupported API Ljava/io/ObjectOutputStream;-><init>(Ljava/io/OutputStream;)V",
       "location": "Lcom/ath0/rpn/Main;->saveState()V (DEX 1, pc 0x0012)"
     },
@@ -1020,9 +1022,94 @@
       "origin": "third-party",
       "artifact_url": "https://f-droid.org/archive/edu.killerud.kitchentimer_5.apk",
       "file": "OpenTimer.apk",
-      "status": "blocked",
-      "blocker": "unsupported API Landroid/app/Activity;->bindService(Landroid/content/Intent;Landroid/content/ServiceConnection;I)Z",
-      "location": "Ledu/killerud/kitchentimer/OpenTimerActivity;->onCreate(Landroid/os/Bundle;)V (DEX 1, pc 0x000e)"
+      "status": "interactive-subset",
+      "notes": "Set six seconds with the APK picker, start the first countdown, watch it tick and hold the row to reset it.",
+      "actions": [
+        {
+          "icons": 6
+        },
+        {
+          "expect": "00",
+          "count": 12
+        },
+        {
+          "tap": [
+            130,
+            45
+          ]
+        },
+        {
+          "tap": [
+            130,
+            45
+          ]
+        },
+        {
+          "tap": [
+            130,
+            45
+          ]
+        },
+        {
+          "tap": [
+            130,
+            45
+          ]
+        },
+        {
+          "tap": [
+            130,
+            45
+          ]
+        },
+        {
+          "tap": [
+            130,
+            45
+          ]
+        },
+        {
+          "expect": "06"
+        },
+        {
+          "tap": [
+            92,
+            286
+          ],
+          "wait_ms": 1250
+        },
+        {
+          "expect": [
+            "04",
+            "05"
+          ]
+        },
+        {
+          "hold": [
+            92,
+            286,
+            680
+          ],
+          "wait_ms": 1150
+        },
+        {
+          "expect": "00",
+          "count": 11
+        },
+        {
+          "expect": "06"
+        }
+      ],
+      "callbacks": [
+        "Lcom/quietlycoding/android/picker/NumberPicker;->onClick(Landroid/view/View;)V",
+        "Ledu/killerud/kitchentimer/CountdownService$Timer$CountdownTimer;->onTick(J)V",
+        "Ledu/killerud/kitchentimer/CountdownService;->onStartCommand(Landroid/content/Intent;II)I",
+        "Ledu/killerud/kitchentimer/CountdownService;->stopTimer(I)V",
+        "Ledu/killerud/kitchentimer/OpenTimerActivity$1;->onServiceConnected(Landroid/content/ComponentName;Landroid/os/IBinder;)V",
+        "Ledu/killerud/kitchentimer/OpenTimerActivity$4;->onReceive(Landroid/content/Context;Landroid/content/Intent;)V",
+        "Ledu/killerud/kitchentimer/TimerView$1;->onClick(Landroid/view/View;)V",
+        "Ledu/killerud/kitchentimer/TimerView$2;->onLongClick(Landroid/view/View;)Z"
+      ]
     },
     {
       "package": "An.stop",
@@ -1766,9 +1853,12 @@
       "artifact_url": "https://f-droid.org/archive/com.gmail.altakey.effy_9.apk",
       "file": "Scribbler.apk",
       "status": "blocked",
-      "trigger": "Start",
-      "blocker": "unsupported API Landroid/os/Binder;-><init>()V",
-      "location": "Lcom/gmail/altakey/effy/MainService$MainBinder;-><init>(Lcom/gmail/altakey/effy/MainService;)V (DEX 1, pc 0x0002)"
+      "trigger": [
+        "Start",
+        "Notification · Scribbler · Tap to start scribbling"
+      ],
+      "blocker": "unsupported API Landroid/graphics/Paint;->setAntiAlias(Z)V",
+      "location": "Lcom/gmail/altakey/effy/DrawActivity;->initialSetup()V (DEX 1, pc 0x0008)"
     },
     {
       "package": "com.hlidskialf.android.pomodoro",

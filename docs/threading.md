@@ -20,11 +20,17 @@ The final visible result is **Timer done: 3**. Each advance gives the APK a chan
 
 [The thread implementation](../runtime/src/threads.blood) covers a subset of Java workers, thread-local values and interrupt handling. Main-thread blocking, suspension during class initialization and suspension without a guest frame return errors. The model cannot reproduce arbitrary preemptive scheduling, wall-clock accuracy or the Java memory model. Long-running computation is limited by the [instruction budget](dex-vm.md).
 
-## Started services
+The [CountDownTimer implementation](../runtime/src/countdown.blood) schedules its next wake before calling the guest. The [fixture](../examples/scheduling/Countdown.java) cancels from inside `onTick`, checks immediate completion at zero and verifies that the final partial interval ends in one `onFinish`.
+
+## Started and bound services
 
 A [service](../runtime/src/started_service.blood) needs an explicit intent for a declared component in the current package. Droidless copies extras before dispatch. Creation, start and destruction run on the guest main thread. An IntentService owns a FIFO worker queue. The [serial service fixture](../examples/scheduling/SerialService.java) sends two intents, mutates the original extras and suspends in each handler. One creation and one destruction enclose the two original payloads in order.
 
-Timesheet starts a service after saving a task. Its DEX reads the shared database, constructs [RemoteViews](../runtime/src/widgets.blood) and submits a widget update. The runtime keeps the latest snapshot per declared receiver in the session. There is no host widget, background daemon or cross-package IPC. Binding services and foreground notifications remain unsupported.
+Timesheet starts a service after saving a task. Its DEX reads the shared database, constructs [RemoteViews](../runtime/src/widgets.blood) and submits a widget update. The runtime keeps the latest snapshot per declared receiver in the session. There is no host widget, background daemon or cross-package IPC.
+
+[Local bindings](../runtime/src/bindings.blood) connect clients to the guest binder returned by the service. A started service stays alive after the last client leaves. An auto-create binding can keep a stopped service alive until the last such client disconnects. The [two-client fixture](../examples/scheduling/BoundService.java) verifies binder identity, unbinding, rebinding and destruction. The current implementation accepts a single intent filter per bound service.
+
+A foreground service can publish a session-local [notification](../runtime/src/notifications.blood). After the last Activity finishes, selecting the notification can open an Activity through its pending intent. Scribbler exercises this path before its drawing setup hits an unsupported Paint call.
 
 ## Limits and evidence
 

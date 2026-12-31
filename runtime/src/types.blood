@@ -192,6 +192,8 @@ fn platform_parent(ty: str) -> str {
         | "Landroid/widget/Switch;"
         | "Landroid/widget/ToggleButton;" => "Landroid/widget/CompoundButton;"
         "Landroid/app/DatePickerDialog;" => "Landroid/app/AlertDialog;"
+        "Landroid/text/method/DigitsKeyListener;" => "Landroid/text/method/NumberKeyListener;"
+        "Landroid/text/method/NumberKeyListener;" => "Landroid/text/method/BaseKeyListener;"
         "Landroid/text/method/LinkMovementMethod;" => "Landroid/text/method/ScrollingMovementMethod;"
         "Landroid/widget/DatePicker;" => "Landroid/widget/FrameLayout;"
         "Landroid/app/AlertDialog;" => "Landroid/app/Dialog;"
@@ -216,6 +218,8 @@ fn platform_interface(ty: str, goal: str) -> bool {
         "Ljava/nio/channels/SeekableByteChannel;" | "Ljava/nio/channels/ReadableByteChannel;" |
         "Ljava/nio/channels/WritableByteChannel;" | "Ljava/nio/channels/ByteChannel;" |
         "Ljava/nio/channels/GatheringByteChannel;" | "Ljava/nio/channels/ScatteringByteChannel;" => ty == CHANNEL
+        "Landroid/text/InputFilter;" => ty == "Landroid/text/method/NumberKeyListener;"
+        "Landroid/text/method/KeyListener;" => ty == "Landroid/text/method/BaseKeyListener;"
         "Ljava/lang/Appendable;" => ty == "Ljava/lang/StringBuilder;" || ty == "Ljava/lang/StringBuffer;"
         "Ljava/lang/CharSequence;" => ty == "Ljava/lang/String;" || ty == "Ljava/lang/StringBuilder;" || ty == "Ljava/lang/StringBuffer;"
         "Ljava/lang/Comparable;" => ty == "Ljava/lang/String;" || ty == "Ljava/lang/Number;" || ty == CALENDAR

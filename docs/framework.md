@@ -79,6 +79,8 @@ Hayago's one-minute preset exercises its DEX countdown, turn switch and reset di
 
 [AlarmManager](../runtime/src/alarms.blood) schedules one-shot wall-clock and elapsed-time alarms in the session. Pending intents are matched by operation, request code, identity flags and intent fields, independently of extras. Delivery copies the extras. [Broadcasts](../runtime/src/broadcasts.blood) reach declared or registered receivers in the same APK. The supported implicit filters match actions without data. The [fixture](../examples/scheduling/AlarmReceiver.java) checks cancellation, updates, main-looper delivery, isolation between receivers and unregistration.
 
+In OpenTimer, the picker images come from bitmap state selectors in the APK. A rectangular shape supplies the timer background, border, padding and corner radius. The host displays the underlying bitmap of a nine-patch resource without nine-patch stretching. Holding a row for 500 ms invokes the guest long-click listener. If it consumes the event, releasing the pointer skips the ordinary click. [Bound services](threading.md) and broadcasts carry timer updates back to the screen.
+
 The **Options** menu lists [guest notifications](../runtime/src/notifications.blood) and dispatches their content intents. Everything stops when the session closes. No OS notifications, host wake locks or vibration are requested. There is no system ringtone provider. A missing ringtone reaches the app as a catchable file error. An inactive browser tab may delay timers until it becomes active again.
 
 The [fixture and public checks](verification.md) are the compatibility contract. See also [collections](collections.md), [reflection](reflection.md) and [current blockers](../compatibility/README.md).

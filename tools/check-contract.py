@@ -99,8 +99,8 @@ def replay_public(name, data):
     path = obtain(app)
     cmd = [args.binary, "run", "--headless", "--ephemeral", "--size", "390x620", path]
     if "blocker" in app:
-        if app.get("trigger"):
-            cmd.extend(["--click", app["trigger"]])
+        for label in app.get("trigger", []):
+            cmd.extend(["--click", label])
         p = subprocess.run(cmd, capture_output=True, timeout=30, text=True)
         if p.returncode != 1 or app["blocker"] not in p.stderr or app.get("location", "") not in p.stderr:
             raise ValueError(f"Recheck the first blocker for {name}: exit {p.returncode} {p.stderr[:320]}")
@@ -133,6 +133,9 @@ def replay_steps(name, cmd, actions, persist_after=None):
             cmd.extend(["--focus-at", str(focus)])
         elif "type" in action:
             cmd.extend(["--input-at", str(focus), action["type"]])
+        elif "hold" in action:
+            x, y, duration = map(str, action["hold"])
+            cmd.extend(["--touch", "down", x, y, "--advance-ms", duration, "--touch", "up", x, y])
         elif "tap" in action:
             cmd.extend(["--tap", *map(str, action["tap"])])
         elif "scroll" in action:
@@ -159,7 +162,7 @@ def replay_steps(name, cmd, actions, persist_after=None):
                 raise ValueError(f"step {step} exited {p.returncode}: {p.stderr[-600:]}")
             tree = json.loads(p.stdout)
             if "icons" in action:
-                icons = sum(bool(v["image"]) and v["kind"] == "Button" for v in views(tree))
+                icons = sum(bool(v["image"]) and v["kind"] in ("Button", "ImageButton") for v in views(tree))
                 if icons != action["icons"]:
                     raise ValueError(f"step {step} expected {action}, saw {icons}")
             elif "background" in action:

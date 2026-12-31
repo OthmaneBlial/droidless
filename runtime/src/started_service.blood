@@ -17,8 +17,10 @@ fn service_target(apk: Apk, vm: Vm, intent: u64) -> str fails { Error } {
 fn service_request(apk: Apk, mut vm: Vm, intent: u64, start: bool) -> ResultWord needs { Platform } fails { Error } {
     let ty = service_target(apk,vm,intent)?
     let registry = shared_object(mut vm,SERVICE)?
-    let active = vm.field(registry,ty)? != 0 || vm.field(registry,"queued:$ty")? != 0
-    if !start && !active { return truth(false) }
+    let active = vm.field(registry,ty)?
+    let started = active != 0 && vm.field(active,"started")? != 0
+    let running = started || vm.field(registry,"queued:$ty")? != 0
+    if !start && !running { return truth(false) }
     let task = vm.alloc(SERVICE_JOB)?
     if start {
         let copy = transfer_intent(apk,mut vm,intent)?
@@ -34,25 +36,47 @@ fn destroy_service(apk: Apk, mut vm: Vm, service: u64) needs { Platform } fails 
     let registry = shared_object(mut vm,SERVICE)?
     let ty = vm.get(service)?.ty.clone()
     if vm.field(registry,ty)? != service { return }
+    release_clients(apk,mut vm,service)?
     vm.set(registry,ty,0)?
+    let connections = vm.get(registry)?.items.clone()
+    for entry in connections {
+        if vm.field(entry,"connected")? == service {
+            vm.set(entry,"connected",0)?
+            let client = vm.field(entry,"listener")?
+            let name = vm.field(vm.field(entry,"intent")?,"component")?
+            let _ = lifecycle(apk,mut vm,"onServiceDisconnected(Landroid/content/ComponentName;)V",[client,name])?
+        }
+    }
     let worker = vm.field(service,"worker")?
     if worker != 0 { vm.set(worker,"alive",0)? }
     let _ = lifecycle(apk,mut vm,"onDestroy()V",[service])?
+    let foreground = vm.field(service,"foregroundId")?
+    if foreground != 0 { cancel_notice(mut vm,foreground)? }
+    if vm.statics.contains(RECEIVER) { unregister_receiver(mut vm,service,0)? }
 }
 
 fn service_dispatch(apk: Apk, mut vm: Vm, task: u64) needs { Platform } fails { Error } {
     let intent = vm.field(task,"intent")?
     let h = vm.field(task,"instance")?
     if h != 0 {
-        if vm.field(h,"startId")? == vm.field(task,"id")? { destroy_service(apk,mut vm,h)? }
+        if vm.field(h,"startId")? == vm.field(task,"id")? {
+            vm.set(h,"started",0)?
+            maybe_destroy_service(apk,mut vm,h)?
+        }
         return
     }
     let ty = vm.text(task)?
     let registry = shared_object(mut vm,SERVICE)?
     let service = vm.field(registry,ty)?
-    vm.set(registry,"queued:$ty",0)?
+    let binding = vm.field(task,"listener")? != 0
+    if binding {
+        if !vm.get(registry)?.items.contains(task) || (service == 0 && vm.field(task,"auto")? == 0) { return }
+    } else { vm.set(registry,"queued:$ty",0)? }
     if intent == 0 {
-        if service != 0 { destroy_service(apk,mut vm,service)? }
+        if service != 0 {
+            vm.set(service,"started",0)?
+            maybe_destroy_service(apk,mut vm,service)?
+        }
         return
     }
     if service == 0 {
@@ -62,6 +86,9 @@ fn service_dispatch(apk: Apk, mut vm: Vm, task: u64) needs { Platform } fails { 
         vm.set(registry,ty,service)?
         let _ = lifecycle(apk,mut vm,"onCreate()V",[service])?
     }
+    if !binding { vm.set(service,"started",1)? }
+    connect_clients(apk,mut vm,service)?
+    if binding { return }
     let id = vm.field(service,"startId")? + 1
     vm.set(service,"startId",id)?
     let _ = lifecycle(apk,mut vm,"onStartCommand(Landroid/content/Intent;II)I",[service,intent,0,id])?
@@ -94,7 +121,12 @@ fn service_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Optio
     let h = reg(args,0)?
     let b = reg(args,1) ?? 0
     match sig {
-        "<init>()V" | "onDestroy()V" => {}
+        "<init>()V" | "onDestroy()V" | "onRebind(Landroid/content/Intent;)V" => {}
+        "onUnbind(Landroid/content/Intent;)Z" => return .Some(truth(false))
+        "onBind(Landroid/content/Intent;)Landroid/os/IBinder;" => {
+            if owner != INTENT_SERVICE { return .None }
+            return .Some(single(0))
+        }
         "<init>(Ljava/lang/String;)V" => vm.set(h,"name",b)?
         "getApplication()Landroid/app/Application;" => return .Some(single(vm.application))
         "onCreate()V" => {
@@ -114,6 +146,18 @@ fn service_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Optio
         }
         "onStart(Landroid/content/Intent;I)V" => {
             if owner == INTENT_SERVICE { queue_handler(mut vm,h,b,reg(args,2)?)? }
+        }
+        "startForeground(ILandroid/app/Notification;)V" => {
+            if b == 0 { fail thrown("IllegalArgumentException","missing foreground notification ID") }
+            let old = vm.field(h,"foregroundId")?
+            post_notice(apk,mut vm,b,reg(args,2)?)?
+            if old != 0 && old != b { cancel_notice(mut vm,old)? }
+            vm.set(h,"foregroundId",b)?
+        }
+        "stopForeground(Z)V" => {
+            let id = vm.field(h,"foregroundId")?
+            if b != 0 && id != 0 { cancel_notice(mut vm,id)? }
+            vm.set(h,"foregroundId",0)?
         }
         "stopSelf()V" | "stopSelf(I)V" | "stopSelfResult(I)Z" => {
             let id = vm.field(h,"startId")?

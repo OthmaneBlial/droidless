@@ -60,7 +60,15 @@ fn view_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
         "setOnApplyWindowInsetsListener(Landroid/view/View$$OnApplyWindowInsetsListener;)V" => vm.set(h, "onApplyWindowInsetsListener", b)?
         "setOnHoverListener(Landroid/view/View$$OnHoverListener;)V" => vm.set(h, "onHoverListener", b)?
         "setOnTouchListener(Landroid/view/View$$OnTouchListener;)V" => vm.set(h, "onTouchListener", b)?
-        "setOnLongClickListener(Landroid/view/View$$OnLongClickListener;)V" => vm.set(h, "onLongClickListener", b)?
+        "setOnLongClickListener(Landroid/view/View$$OnLongClickListener;)V" => {
+            vm.set(h,"longClickable",1)?
+            vm.set(h,"onLongClickListener",b)?
+        }
+        "performLongClick()Z" => {
+            let client = vm.field(h,"onLongClickListener")?
+            if client == 0 { return .Some(single(0)) }
+            return .Some(call(apk,mut vm,"","onLongClick(Landroid/view/View;)Z",[client,h])?)
+        }
         "setOnHierarchyChangeListener(Landroid/view/ViewGroup$$OnHierarchyChangeListener;)V" => vm.set(h, "onHierarchyChangeListener", b)?
         "setOutlineProvider(Landroid/view/ViewOutlineProvider;)V" => vm.set(h, "outlineProvider", b)?
         "getOutlineProvider()Landroid/view/ViewOutlineProvider;" => return .Some(single(vm.field(h, "outlineProvider")?))
@@ -197,6 +205,13 @@ fn view_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
                     else if apk.is_a(vm.get(bg)?.ty,COLOR_DRAWABLE) { .Some(vm.get(bg)?.bits) }
                     else { vm.get(bg)?.fields.lookup("solid") }
                 vm.views[i].radius = if bg == 0 { 0.0f64 } else { fp(vm.field(bg,"radius")?).to_f64() }
+                vm.views[i].stroke = if bg == 0 { 0u64 } else { vm.field(bg,"stroke")? }
+                vm.views[i].stroke_width = if bg == 0 { 0.0f64 } else { fp(vm.field(bg,"strokeWidth")?).to_f64() }
+                if bg != 0 && vm.get(bg)?.fields.contains("left") {
+                    let keys = ["left","top","right","bottom"]
+                    for n in 0..4 { vm.views[i].padding[n] = fp(vm.field(bg,keys[n])?).to_f64() }
+                    vm.invalidate_text(h)?
+                }
                 vm.views[i].has_background = solid.is_some()
                 vm.views[i].background = solid ?? 0
                 if vm.views[i].kind == "Button" {

@@ -15,7 +15,14 @@ fn linear(v: View) -> bool {
         v.kind == "ListView" || v.kind == "ExpandableListView" || v.kind == "RadioGroup" || v.kind == "Toolbar"
 }
 
-fn desired(vm: Vm, h: u64, depth: u64) -> Rect fails { Error } {
+fn wrap_axis(v: View) -> u64 {
+    if !linear(v) { return 0 }
+    if v.orientation == 1 && v.height == -2.0 { return 2 }
+    if v.orientation == 0 && v.width == -2.0 { return 1 }
+    0
+}
+
+fn desired(vm: Vm, h: u64, depth: u64, wrap: u64 = 0) -> Rect fails { Error } {
     if depth > 128 { fail problem("layout depth exceeded") }
     let v = vm.view(h)?
     if v.visible == 8 { return Rect {} }
@@ -42,7 +49,7 @@ fn desired(vm: Vm, h: u64, depth: u64) -> Rect fails { Error } {
     }
     let sizes: Vec<Rect> = []
     for child in children {
-        let box = desired(vm, child, depth + 1)?
+        let box = desired(vm, child, depth + 1,wrap_axis(v))?
         if v.kind == "GridLayout" { sizes.push(box); continue }
         if v.kind == "RelativeLayout" && v.height == -2.0 {
             let pad = vm.view(child)?.margins
@@ -65,8 +72,9 @@ fn desired(vm: Vm, h: u64, depth: u64) -> Rect fails { Error } {
     }
     w += v.padding[0] + v.padding[2]
     height += v.padding[1] + v.padding[3]
-    if v.width >= 0.0 { w = v.width }
-    if v.height >= 0.0 { height = v.height }
+    // A wrapping LinearLayout measures weighted zero-size children at their intrinsic size.
+    if v.width >= 0.0 && !(wrap == 1 && v.width == 0.0 && v.weight > 0.0) { w = v.width }
+    if v.height >= 0.0 && !(wrap == 2 && v.height == 0.0 && v.weight > 0.0) { height = v.height }
     Rect { width: positive(w + v.margins[0] + v.margins[2]), height: positive(height + v.margins[1] + v.margins[3]) }
 }
 
@@ -75,6 +83,7 @@ fn placement(vm: Vm, h: u64, rect: Rect) -> Vec<Rect> fails { Error } {
     let children = vm.get(h)?.items
     let rows = Vec.with_capacity<Rect>(children.len())
     let vertical = v.orientation == 1
+    let wrap = wrap_axis(v)
     let linear = linear(v)
     let w = positive(rect.width - v.padding[0] - v.padding[2])
     let height = positive(rect.height - v.padding[1] - v.padding[3])
@@ -83,11 +92,12 @@ fn placement(vm: Vm, h: u64, rect: Rect) -> Vec<Rect> fails { Error } {
     let weights = 0.0f64
     for child in children {
         let item = vm.view(child)?
-        let size = desired(vm, child, 0)?
+        let size = desired(vm, child, 0,wrap)?
         rows.push(size)
         if item.visible == 8 { continue }
         let length = if vertical { item.height } else { item.width }
         if item.weight > 0.0 || length == -1.0 {
+            if wrap != 0 && item.weight > 0.0 { used += if vertical { size.height } else { size.width } }
             weights += if item.weight > 0.0 { positive(item.weight) } else { 1.0 }
         } else { used += if vertical { size.height } else { size.width } }
     }
@@ -145,7 +155,8 @@ fn placement(vm: Vm, h: u64, rect: Rect) -> Vec<Rect> fails { Error } {
             let space = if vertical { box.height } else { box.width }
             if item.weight > 0.0 || length == -1.0 {
                 let fraction = if item.weight > 0.0 { positive(item.weight) } else { 1.0 }
-                space = positive(available - used) * fraction / std.num.max(weights, 0.00001)
+                let share = positive(available - used) * fraction / std.num.max(weights, 0.00001)
+                space = if wrap != 0 && item.weight > 0.0 { space + share } else { share }
             } else if used > available && !vertical { space = space * available / used }
             if v.kind == "TableRow" { space = w / children.len().to_f64() }
             if vertical {
@@ -445,4 +456,23 @@ test "a light button label gets an adaptive surface only when the APK omitted it
     assert !v.has_background && view_json(v,2) == std.json.encode(v)
     v.has_background = true
     assert view_json(v,1) == std.json.encode(v)
+}
+
+test "a weighted zero-height child contributes to its wrapping parent" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/images.apk")?)?
+        let vm = Vm {}
+        let root = vm.alloc("Landroid/widget/LinearLayout;")?
+        let row = add_view(apk,mut vm,root,0)?
+        vm.views[row].orientation = 1
+        let icon = vm.alloc("Landroid/widget/ImageButton;")?
+        let i = add_view(apk,mut vm,icon,0)?
+        vm.views[i].weight = 1.0
+        vm.views[i].height = 0.0
+        vm.attach(apk,root,icon,-1)?
+        let natural = desired(vm,root,0)?
+        assert natural.height == 80.0 && placement(vm,root,natural)?[0].height == 80.0
+        vm.views[row].height = 50.0
+        assert placement(vm,root,desired(vm,root,0)?)?[0].height == 50.0
+    }
 }

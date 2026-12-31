@@ -93,7 +93,8 @@ fn inflate_element(apk: Apk, mut vm: Vm, inflater: u64, parent: u64, tree: [Elem
         vm.set(h,"ellipsize",mode)?
     }
     let bg = e.attr("background")
-    if bg.kind == 1 && vm.view(h)?.kind == "Button" && apk.resources.entries.contains(bg.data) {
+    let icon_bg = vm.view(h)?.kind == "ImageButton" && e.attr("src").kind == 0 && e.attr("srcCompat").kind == 0
+    if bg.kind == 1 && (vm.view(h)?.kind == "Button" || icon_bg) && apk.resources.entries.contains(bg.data) {
         let value = apk.resources.resolve(bg.data)?
         if value.kind == 3 && value.text.ends_with(".xml") {
             let _ = call(apk, mut vm,"Landroid/view/View;","setBackgroundResource(I)V",[h,bg.data])?
@@ -191,6 +192,7 @@ fn perform_click(apk: Apk, mut vm: Vm, h: u64) -> bool needs { Platform } fails 
     let listener = vm.views[i].listener
     let name = vm.views[i].xml_click.clone()
     if listener != 0 {
+        if vm.get(listener)?.ty == NOTIFICATION { open_notice(apk,mut vm,listener)?; return true }
         let _ = call(apk, mut vm, "", "onClick(Landroid/view/View;)V", [listener, h])?
         return true
     }
