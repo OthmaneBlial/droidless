@@ -43,6 +43,7 @@ p{color:var(--dim);letter-spacing:-.014em;margin-top:18px;max-width:48ch}
 .secondary{padding-inline:0;color:var(--paper);gap:10px}
 .secondary:hover{text-decoration:underline}
 .actions span{font-size:21px;line-height:1}
+.actions .secondary span{font-size:15px;color:var(--lime)}
 .live{width:min(84%,430px);margin:0 auto 0 15%;color:var(--ink);container-type:inline-size}
 .caption{gap:10px;margin-bottom:12px;font-size:13px;font-weight:670}
 .caption b{display:inline-block;background:var(--ink);color:var(--lime);padding:3px 8px;font-size:11px;letter-spacing:.07em;border-radius:4px}
@@ -55,6 +56,14 @@ iframe{display:block;border:2px solid var(--ink);box-shadow:6px 6px var(--ink),0
 h2{font-size:clamp(44px,5.1vw,68px)}
 mark{color:inherit;background:linear-gradient(transparent 65%,var(--lime) 65%,var(--lime) 94%,transparent 94%)}
 h3{font-size:27px;line-height:1.06;letter-spacing:-.04em}
+#demo{padding-bottom:0}
+.tour{display:grid;grid-template-columns:1.9fr 1fr;gap:6%;align-items:center}
+.tour video{display:block;width:100%;height:auto;aspect-ratio:16/9;background:var(--ink);border-radius:14px;box-shadow:5px 5px var(--blue)}
+.tour h2{font-size:clamp(34px,4vw,54px);margin-bottom:26px}
+.chapters{display:block;font:560 clamp(15px,1.3vw,17px)/1.35 Chivo,sans-serif;letter-spacing:-.02em}
+.chapters a{display:flex;gap:16px;align-items:center;border-top:1px solid var(--line);min-height:48px;padding:7px 0}
+.chapters span{font:600 13px/1.5 Mono,monospace;color:var(--dim);padding:3px 6px;border-radius:4px}
+.chapters a:hover span,.chapters [aria-current] span{background:var(--lime);color:var(--ink)}
 .evidence .micro{margin-bottom:15px;color:var(--dim)}
 .evidence p{font-size:15px;max-width:54ch}
 .more-apps{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:45px;padding:24px 0 0;border-top:1px solid var(--line);gap:18px}
@@ -97,10 +106,11 @@ footer .wordmark{font-size:19px}
   h1{font-size:7.1vw}.hero .split{padding:65px 0}.actions{gap:17px}.primary,.secondary{font-size:13px;padding:14px;gap:8px}.secondary{padding-inline:0}
   .section{padding:55px 0 72px}.guide-layout{grid-template-columns:165px minmax(0,1fr);gap:5%}
   .path{gap:3%}
+  .tour{grid-template-columns:1.55fr 1fr;gap:4%}.chapters a{gap:9px;min-height:44px}
 }
 @media(max-width:760px){
   .bar{padding:17px 0}.wordmark{font-size:18px;gap:6px}.wordmark img{width:30px;height:30px}
-  nav{font-size:12px;gap:18px}header nav a:first-child{display:none}
+  nav{font-size:12px;gap:18px}header nav a:nth-last-child(n+3){display:none}
   .split,.path,.guide-layout{display:flex;flex-direction:column;gap:36px;align-items:stretch}
   .hero:before{display:none}.hero .split{padding:50px 0 0;gap:47px}
   .hero .split>div:first-child{width:min(100%,520px);margin:auto}
@@ -110,6 +120,8 @@ footer .wordmark{font-size:19px}
   .live:before{content:'';position:absolute;inset:0 -80vw;z-index:-1;background:radial-gradient(#17254247 1px,transparent 1.2px) 0 0/19px 19px,linear-gradient(130deg,#accfff,#d5f8ee)}
   .star{top:-24px;left:auto;right:6%}
   .section-top{margin-bottom:29px;font-size:12px}
+  .tour{display:block}.tour h2{font-size:38px;margin:34px 0 17px}
+  .chapters a{font-size:16px;gap:16px}
   .section{padding:45px 0 55px}
   .bottom{padding:28px;display:block;margin-bottom:33px}
   .bottom img{width:100px;height:auto;margin-bottom:14px}

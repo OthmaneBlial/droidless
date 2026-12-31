@@ -16,6 +16,7 @@
 
 - Added local [Apple Silicon app packaging](docs/build.md#app-bundle-and-release-archive) with an APK picker and clean extraction checks. The bundle is ad hoc signed. There is no notarized release for this version.
 - Replaced the former build with frozen Blood dependencies and [local checks](tools/ci.sh). The [historical reference](benchmarks/rust-reference.md) remains available by commit for comparison.
+- Added a [76-second demo](https://othmaneblial.github.io/droidless/#demo) with English captions. Follow a click in Simple Calculator and reopen a saved note in Chrome.
 - Added [cross-host replays](docs/verification.md), a [searchable compatibility catalog](https://othmaneblial.github.io/droidless/apps.html) and an [incompatible APK template](.github/ISSUE_TEMPLATE/incompatible-apk.md).
 
 ## Earlier releases

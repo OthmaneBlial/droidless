@@ -1,11 +1,11 @@
 <a href="https://othmaneblial.github.io/droidless/play/"><img src="docs/assets/cover.png" width="100%" alt="Droidless · One APK, two screens. The original Simple Calculator displays 12 in AppKit and Chrome."></a>
 
 <p align="center">
-  <strong><a href="https://othmaneblial.github.io/droidless/play/">▶ &nbsp;Try it in Chrome</a></strong>
-  &nbsp;&nbsp; · &nbsp;&nbsp; <a href="#run-on-macos">Run on macOS</a>
-  &nbsp;&nbsp; · &nbsp;&nbsp; <a href="https://othmaneblial.github.io/droidless/apps.html">Tested APKs</a>
-  &nbsp;&nbsp; · &nbsp;&nbsp; <a href="benchmarks/README.md">Benchmarks</a>
-  &nbsp;&nbsp; · &nbsp;&nbsp; <a href="https://othmaneblial.github.io/droidless/">Website ↗</a>
+  <strong><a href="https://othmaneblial.github.io/droidless/play/">Try&nbsp;it&nbsp;in&nbsp;Chrome&nbsp;↗</a></strong>
+  &nbsp;&nbsp;&nbsp; <a href="https://othmaneblial.github.io/droidless/#demo">▶&nbsp;Watch&nbsp;demo&nbsp;(1:16)</a>
+  &nbsp;&nbsp;&nbsp; <a href="#run-on-macos">Run&nbsp;on&nbsp;macOS</a>
+  &nbsp;&nbsp;&nbsp; <a href="https://othmaneblial.github.io/droidless/apps.html">Tested&nbsp;APKs</a>
+  &nbsp;&nbsp;&nbsp; <a href="benchmarks/README.md">Benchmarks</a>
 </p>
 
 **Run real Android APKs on macOS and in your browser.** Droidless is an experimental Android compatibility runtime written in [Blood](runtime/). It reads the APK, interprets its DEX instructions and turns Android views into native AppKit controls or a web interface. [32 public APKs](compatibility/README.md) passed multi-step tests on both hosts.

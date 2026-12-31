@@ -22,7 +22,7 @@
   <a class="skip" href="#main">Skip to content</a>
   <header><div class="wrap bar">
     <a class="wordmark" href="./"><img src="assets/favicon.svg" width="36" height="36" alt="">DROIDLESS</a>
-    <nav aria-label="Main"><a href="apps.html">Compatibility</a><a href="docs.html">Docs</a><a href="https://github.com/OthmaneBlial/droidless">GitHub ↗</a></nav>
+    <nav aria-label="Main"><a href="#start">macOS</a><a href="apps.html">Compatibility</a><a href="docs.html">Docs</a><a href="https://github.com/OthmaneBlial/droidless">GitHub ↗</a></nav>
   </div></header>
   <main id="main">
     <section class="hero">
@@ -33,7 +33,7 @@
           <p>Run Android apps on macOS and in your browser. Droidless reads the original APK and runs its DEX bytecode, right on your device.</p>
           <div class="actions">
             <a class="primary" href="play/">Open the player <span>↗</span></a>
-            <a class="secondary" href="#start">Build for macOS <span>↓</span></a>
+            <a class="secondary" href="#demo"><span aria-hidden="true">▶</span> Watch demo · 1:16</a>
           </div>
         </div>
         <div class="live">
@@ -44,8 +44,31 @@
         </div>
       </div>
     </section>
+    <section class="wrap section" id="demo" aria-labelledby="demo-title">
+      <div class="section-top">
+        <div class="micro">01 / Video demo · 1:16 · English CC</div>
+        <a href="assets/droidless.mp4" download>Download MP4 ↓</a>
+      </div>
+      <div class="tour">
+        <video id="film" aria-labelledby="demo-title" width="1920" height="1080" controls playsinline preload="none" poster="assets/droidless.jpg" src="assets/droidless.mp4">
+          <track kind="captions" label="English" srclang="en" src="assets/droidless.en.vtt">
+          <a href="assets/droidless.mp4">Watch the Droidless demo</a>
+        </video>
+        <div>
+          <h2 id="demo-title">Watch it <mark>run.</mark></h2>
+          <nav class="chapters" aria-label="Demo chapters">
+            <a href="assets/droidless.mp4#t=0"><span>0:00</span>Calculator on two screens</a>
+            <a href="assets/droidless.mp4#t=11"><span>0:11</span>Trace a button press</a>
+            <a href="assets/droidless.mp4#t=21"><span>0:21</span>Inside the Blood runtime</a>
+            <a href="assets/droidless.mp4#t=40"><span>0:40</span>Save and reopen a note</a>
+            <a href="assets/droidless.mp4#t=54"><span>0:54</span>Which APKs work?</a>
+            <a href="assets/droidless.mp4#t=67"><span>1:07</span>Try it yourself</a>
+          </nav>
+        </div>
+      </div>
+    </section>
     <section class="wrap section" id="evidence">
-      <div class="section-top"><div class="micro">01 / Try it yourself</div><a href="apps.html">Explore all tested APKs ↗</a></div>
+      <div class="section-top"><div class="micro">02 / Try it yourself</div><a href="apps.html">Explore all tested APKs ↗</a></div>
       <div class="split">
         <div>
           <h2>Same file.<br>Same <mark>result.</mark></h2>
@@ -72,7 +95,7 @@
     </section>
     <section class="ink" id="how">
       <div class="wrap section">
-        <div class="section-top"><div class="micro">02 / Inside the DEX interpreter</div><a href="docs.html#architecture">Runtime guide ↗</a></div>
+        <div class="section-top"><div class="micro">03 / Inside the DEX interpreter</div><a href="docs.html#architecture">Runtime guide ↗</a></div>
         <h2>What happens when you click?</h2>
         <div class="path">
           <article><span>01</span><h3>Open the APK</h3><p>Blood reads the manifest, resource table and DEX files. It finds the launcher activity and executes the app's own startup code.</p></article>
@@ -82,7 +105,7 @@
       </div>
     </section>
     <section class="wrap section" id="start">
-      <div class="section-top"><div class="micro">03 / Apple Silicon</div><a href="docs.html#quickstart">Full setup ↗</a></div>
+      <div class="section-top"><div class="micro">04 / Apple Silicon</div><a href="docs.html#quickstart">Full setup ↗</a></div>
       <div class="split setup">
         <div><h2>Run an Android APK on macOS.</h2><p>Install <a href="https://github.com/anomalyco/blood/releases/tag/v0.0.27">Blood 0.0.27</a> and Xcode Command Line Tools. The first run uses a small fixture from this repository. No Android SDK or emulator is required.</p><p>Prefer to open an Android APK in your browser? The <a href="play/">WebAssembly player</a> runs locally and reads files you choose. Your APK stays in your tab.</p></div>
         <div>

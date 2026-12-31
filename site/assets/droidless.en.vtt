@@ -1,0 +1,95 @@
+WEBVTT
+
+00:00:00.650 --> 00:00:03.434
+Seven. Plus five. Twelve.
+
+00:00:03.552 --> 00:00:05.247
+That’s an Android calculator,
+
+00:00:05.282 --> 00:00:07.254
+running in a native Mac window.
+
+00:00:07.419 --> 00:00:10.864
+Now open the very same APK in Chrome.
+
+00:00:10.971 --> 00:00:13.024
+Watch the trace as we click.
+
+00:00:13.293 --> 00:00:16.507
+Seven, plus five, equals twelve.
+
+00:00:16.718 --> 00:00:19.095
+Every tap runs the app’s own code.
+
+00:00:19.144 --> 00:00:20.941
+Both traces match.
+
+00:00:21.362 --> 00:00:23.391
+Here’s how Droidless works.
+
+00:00:23.637 --> 00:00:25.379
+It reads the manifest,
+
+00:00:25.414 --> 00:00:27.132
+finds the starting activity,
+
+00:00:27.167 --> 00:00:29.846
+and runs the app’s DEX bytecode.
+
+00:00:30.162 --> 00:00:32.435
+The interpreter is written in Blood.
+
+00:00:32.751 --> 00:00:35.489
+On the Mac, AppKit draws the controls.
+
+00:00:35.689 --> 00:00:37.569
+In Chrome, the same engine
+
+00:00:37.604 --> 00:00:39.389
+runs as WebAssembly.
+
+00:00:39.787 --> 00:00:41.375
+Let’s try Notepad.
+
+00:00:41.493 --> 00:00:43.989
+Turn on local storage, open the app,
+
+00:00:44.024 --> 00:00:45.554
+and write a shopping list.
+
+00:00:46.091 --> 00:00:48.332
+Go back, refresh the page,
+
+00:00:48.367 --> 00:00:50.036
+then open the file again.
+
+00:00:50.572 --> 00:00:53.240
+There’s the list, right where we left it.
+
+00:00:53.777 --> 00:00:55.225
+So, what else runs?
+
+00:00:55.449 --> 00:00:58.511
+We tested forty-three public Android apps.
+
+00:00:58.676 --> 00:01:01.544
+Thirty-two passed a specific
+sequence of actions
+
+00:01:01.579 --> 00:01:02.911
+on both platforms.
+
+00:01:03.262 --> 00:01:04.818
+When an app hits a limit,
+
+00:01:04.853 --> 00:01:06.592
+the catalog shows you where.
+
+00:01:06.943 --> 00:01:09.262
+Try the counter on the Droidless site.
+
+00:01:09.381 --> 00:01:12.339
+Then pick a compatible APK.
+
+00:01:12.504 --> 00:01:14.278
+It stays on your device.

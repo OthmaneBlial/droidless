@@ -17,7 +17,7 @@ for (const clipboardAvailable of [true, false]) {
   runInNewContext(source, {
     document: {
       querySelectorAll: () => [button],
-      getElementById: (id) => id === 'snippet' ? snippet : status,
+      getElementById: (id) => id === 'snippet' ? snippet : id === 'copy-status' ? status : null,
       createRange: () => ({selectNodeContents: (node) => { selected = node; }}),
     },
     navigator: {clipboard: {writeText: async (text) => {

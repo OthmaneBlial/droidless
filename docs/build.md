@@ -66,7 +66,9 @@ sh tools/build-site.sh
 python3 -m http.server 8766 --bind 127.0.0.1 --directory target/site
 ```
 
-Open [the player](http://127.0.0.1:8766/play/). For automated tests, leave the server running, then use a second terminal in the repository with the public test files in place.
+Open [the player](http://127.0.0.1:8766/play/) or [the narrated demo](http://127.0.0.1:8766/#demo). The film uses captures of automated AppKit actions and Chrome clicks, with an illustrated pointer and edited timing. The English narration uses ElevenLabs.
+
+For automated tests, leave the server running, then use a second terminal in the repository with the public test files in place.
 
 ```sh
 npm install --prefix artifacts/browser --no-save --ignore-scripts playwright-core@1.66.1

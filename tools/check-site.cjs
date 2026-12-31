@@ -26,6 +26,34 @@ const url = process.argv[2] || 'http://127.0.0.1:8766/';
           assert(await app.locator('#count').textContent() > 0);
           await app.locator('#restart').click();
           await app.locator('output').filter({hasText: /^0$/}).waitFor();
+          const film = page.locator('#film');
+          assert(await film.evaluate(v => v.controls && v.paused && !v.autoplay && v.preload === 'none'));
+          await page.locator('a[href="#demo"]').click();
+          await page.locator('#demo').waitFor();
+          assert(await film.evaluate(v => v.clientWidth <= innerWidth && v.clientHeight > 120));
+          if (width === 1440) {
+            await film.evaluate(v => {
+              v.muted = true;
+              v.textTracks[0].mode = 'showing';
+            });
+            const chapters = page.locator('.chapters a');
+            await chapters.nth(3).click();
+            await page.waitForFunction(() => {
+              const v = document.querySelector('#film');
+              return !v.paused && !v.seeking && v.currentTime >= 40 && v.readyState >= 2 &&
+                v.textTracks[0].activeCues?.length && v.getVideoPlaybackQuality().totalVideoFrames > 0;
+            });
+            assert.deepEqual(await film.evaluate(v => [v.videoWidth, v.videoHeight, Math.round(v.duration)]),
+              [1920, 1080, 76]);
+            assert(await film.evaluate(v => [...v.textTracks[0].cues].some(c => c.text.includes('Notepad'))));
+            assert.equal(await film.evaluate(v => [...v.textTracks[0].cues].at(-1).text), 'It stays on your device.');
+            await page.locator('.chapters a[aria-current="time"]').filter({hasText: 'note'}).waitFor();
+            await chapters.first().click();
+            await page.waitForFunction(() => document.getElementById('film').currentTime < 3);
+            await film.evaluate(v => { v.currentTime = v.duration - 0.3; });
+            await page.waitForFunction(() => document.getElementById('film').ended);
+          }
+          await page.evaluate(() => window.scrollTo(0, 0));
         }
         if (route === 'apps.html') {
           const apps = page.locator('#apps details');
@@ -67,7 +95,7 @@ const url = process.argv[2] || 'http://127.0.0.1:8766/';
           await page.screenshot({path: 'artifacts/' + name + width + '.png', fullPage: true});
         }
       }
-      console.log('PASS home + embedded DEX input, docs, APK catalog, player', width);
+      console.log('PASS home + embedded DEX input, film, docs, APK catalog, player', width);
       await page.close();
     }
     assert.deepEqual(errors, []);
