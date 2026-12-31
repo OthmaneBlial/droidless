@@ -22,10 +22,11 @@ def obtain(app, *, fetch=False):
         if not fetch:
             raise ValueError(f"Missing {filename}. Run python3 tools/catalog.py first")
         url = app["artifact_url"]
-        # F-Droid moves earlier releases to its archive. Accept only the pinned bytes.
         urls = [url]
         if app.get("archive_url"):
-            urls.append(app["archive_url"])
+            # Prefer the pinned archive when the original release has disappeared.
+            urls.insert(0, app["archive_url"])
+        # F-Droid moves earlier releases to its archive.
         if url.startswith("https://f-droid.org/repo/"):
             urls.append(url.replace("/repo/", "/archive/"))
         for source in urls:
