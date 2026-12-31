@@ -1,5 +1,50 @@
 namespace droidless
 
+// Java uses Unicode general categories including currency and connector symbols.
+// Cache only the classes requested by this session, using the pinned regex UCD.
+fn java_character(mut vm: Vm, sig: str, c: u64) -> bool {
+    if c > 0x10ffff { return false }
+    let kind = if sig.starts_with("isDigit") { 0u64 } else if sig == "isJavaIdentifierStart(I)Z" { 1u64 } else { 2u64 }
+    if kind == 2 && (c <= 8 || (c >= 14 && c <= 27) || (c >= 127 && c <= 159)) { return true }
+    if c < 128 {
+        let digit = c >= 48 && c <= 57
+        if kind == 0 { return digit }
+        return c == 95 || c == 36 || std.text.is_ascii_alpha(c.to_u8()) || (kind == 2 && digit)
+    }
+    if vm.character_ranges[kind].is_empty() {
+        let mask = regex.ucd.gc_mask("Nd")
+        if kind != 0 {
+            mask = regex.ucd.gc_mask("L") | regex.ucd.gc_mask("Nl") | regex.ucd.gc_mask("Sc") | regex.ucd.gc_mask("Pc")
+            if kind == 2 {
+                mask |= regex.ucd.gc_mask("Nd") | regex.ucd.gc_mask("Mc") | regex.ucd.gc_mask("Mn") | regex.ucd.gc_mask("Cf")
+            }
+        }
+        let table = regex.ucd.decode_gc()
+        let ranges = regex.ucd.general_ranges_from(table.view_of(),mask)
+        vm.character_ranges[kind] = ranges.view_of().to_vec()
+    }
+    let lo = 0u64
+    let hi = vm.character_ranges[kind].len()
+    while lo < hi {
+        let mid = lo + (hi-lo)/2
+        let r = vm.character_ranges[kind][mid]
+        if c < r.lo { hi = mid } else if c >= r.hi { lo = mid+1 } else { return true }
+    }
+    false
+}
+
+test "Java identifiers distinguish letters, digits, combining marks, ignorable controls and symbols" {
+    let vm = Vm {}
+    let start = "isJavaIdentifierStart(I)Z"
+    let part = "isJavaIdentifierPart(I)Z"
+    assert java_character(mut vm,"isDigit(C)Z",0x0668) && !java_character(mut vm,start,0x0668)
+    assert java_character(mut vm,part,0x0668) && java_character(mut vm,start,0x03c0)
+    assert !java_character(mut vm,start,0x0301) && java_character(mut vm,part,0x0301)
+    assert java_character(mut vm,start,0x20ac) && java_character(mut vm,start,95)
+    assert !java_character(mut vm,part,0x1f600) && java_character(mut vm,part,0x7f)
+    assert !java_character(mut vm,part,0xffffffff)
+}
+
 fn Vm.text(vm: Vm, h: u64) -> str fails { Error } {
     if h == 0 { return "" }
     let obj = vm.get(h)?
@@ -82,6 +127,12 @@ fn text_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<R
         sig == "valueOf(C)Ljava/lang/String;" || sig == "valueOf(D)Ljava/lang/String;" {
         let text = primitive_text(sig[8..9], args)?
         return .Some(single(vm.string(move text)?))
+    }
+    if sig == "insert(IC)Ljava/lang/StringBuilder;" || sig == "insert(IC)Ljava/lang/StringBuffer;" {
+        let chars = std.utf16.utf8_to_utf16(vm.get(a)?.text)
+        chars.insert(b,c.to_u16()) ?? fail thrown("StringIndexOutOfBoundsException","insert position")
+        vm.set_text(a,utf16(chars.view_of())?)?
+        return .Some(single(a))
     }
     if sig == "delete(II)Ljava/lang/StringBuilder;" || sig == "delete(II)Ljava/lang/StringBuffer;" {
         let chars = std.utf16.utf8_to_utf16(vm.get(a)?.text)

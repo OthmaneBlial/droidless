@@ -39,7 +39,7 @@ fn decimal_ratio(x: decimal.Decimal, y: decimal.Decimal) -> decimal.Decimal fail
 fn decimal_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
     let a = reg(args,0)?
     let b = reg(args,1) ?? 0
-    if sig == "<init>(Ljava/lang/String;)V" {
+    if sig == "<init>(Ljava/lang/String;)V" || sig == "<init>(Ljava/math/BigInteger;)V" {
         if b == 0 { fail null_error() }
         let value = guest_decimal(vm.text(b)?)?
         vm.set_text(a,value.to_str())?
@@ -51,6 +51,25 @@ fn decimal_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { 
         "valueOf(D)Ljava/math/BigDecimal;" => value
         "doubleValue()D" => return .Some(float64(value.to_f64()))
         "toString()Ljava/lang/String;" | "toPlainString()Ljava/lang/String;" => return vm_reply(mut vm,value.to_str())?
+        "abs()Ljava/math/BigDecimal;" => value.abs()
+        "signum()I" => return .Some(integer(if value.is_negative() { -1 } else if value.is_positive() { 1 } else { 0 }))
+        "equals(Ljava/lang/Object;)Z" => return .Some(truth(b != 0 && vm.get(b)?.ty == BIG_DECIMAL && vm.text(a)? == vm.text(b)?))
+        "toBigInteger()Ljava/math/BigInteger;" | "toBigIntegerExact()Ljava/math/BigInteger;" => {
+            let whole = value.trunc()
+            if sig.starts_with("toBigIntegerExact") && whole != value { fail thrown("ArithmeticException","rounding necessary") }
+            let n = std.bigint.BigInt.parse(whole.to_str()) ?? fail problem("invalid decimal integer")
+            return .Some(single(integer_object(mut vm,n)?))
+        }
+        "compareTo(Ljava/math/BigDecimal;)I" | "add(Ljava/math/BigDecimal;)Ljava/math/BigDecimal;" |
+        "subtract(Ljava/math/BigDecimal;)Ljava/math/BigDecimal;" => {
+            if b == 0 { fail null_error() }
+            let other = guest_decimal(vm.text(b)?)?
+            if sig.starts_with("compareTo") { return .Some(integer(if value == other { 0 } else if value < other { -1 } else { 1 })) }
+            let sum = if sig.starts_with("add") { value.checked_add(other) ?? fail problem("decimal addition overflow") }
+                else { value.checked_sub(other) ?? fail problem("decimal subtraction overflow") }
+            if sum.scale() != std.num.max(value.scale(),other.scale()) { fail problem("unsupported loss of decimal precision") }
+            sum
+        }
         "stripTrailingZeros()Ljava/math/BigDecimal;" => value.normalize()
         "multiply(Ljava/math/BigDecimal;)Ljava/math/BigDecimal;" => {
             let other = guest_decimal(vm.text(b)?)?

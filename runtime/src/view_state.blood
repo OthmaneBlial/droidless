@@ -82,12 +82,15 @@ fn state_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> 
                     item = vm.field(item,"current")?
                 }
                 if item != bg {
-                    let color = if item != 0 && apk.is_a(vm.get(item)?.ty,COLOR_DRAWABLE) { vm.get(item)?.bits } else { 0u64 }
+                    let solid: Option<u64> = if item == 0 { .None } else if apk.is_a(vm.get(item)?.ty,COLOR_DRAWABLE) {
+                        .Some(vm.get(item)?.bits)
+                    } else { vm.get(item)?.fields.lookup("solid") }
                     let idx = vm.view_id(h)?
-                    vm.views[idx].background = color
+                    vm.views[idx].background = solid ?? 0
+                    vm.views[idx].has_background = solid.is_some()
                     let kind = vm.views[idx].kind
                     if (kind == "Button" || kind == "ImageButton") && vm.field(h,"drawable")? == 0 {
-                        vm.views[idx].image = if item == 0 { 0u64 } else { vm.field(item,"bitmap")? }
+                        vm.views[idx].image = if item == 0 || (solid.is_some() && vm.get(item)?.ty == BITMAP_DRAWABLE) { 0u64 } else { vm.field(item,"bitmap")? }
                     }
                 }
             }

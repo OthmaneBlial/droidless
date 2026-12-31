@@ -31,7 +31,13 @@ public class ReflectionContract {
         public static int shared = initializeShared();
         static int initializeShared() { initializations += 10; return 17; }
     }
-    public static class Child extends Base { static { initializations += 1000; } }
+    public static class Child extends Base implements Cloneable {
+        static { initializations += 1000; }
+        Child duplicate() throws CloneNotSupportedException { return (Child)super.clone(); }
+    }
+    static class Plain {
+        Object duplicate() throws CloneNotSupportedException { return super.clone(); }
+    }
     public static class Shadow extends Base { public int number = 23; }
     public interface Constants { Object VALUE = new Object(); }
     public interface SubConstants extends Constants {}
@@ -82,6 +88,14 @@ public class ReflectionContract {
         if (initializations != 1011 || child.number != base.number || child.object != base.object || child.wide != base.wide) return 0;
         child.number = 29; child.wide = -1;
         if (base.number != 29 || base.wide != -1) return 0;
+        synchronized (child) {
+            Child copy = child.duplicate();
+            if (copy == child || copy.object != child.object || copy.number != 29 || copy.wide != -1
+                    || Thread.holdsLock(copy) || !Thread.holdsLock(child)) return 0;
+            copy.number = 43;
+            if (child.number != 29) return 0;
+        }
+        try { new Plain().duplicate(); return 0; } catch (CloneNotSupportedException expected) {}
         Child.shared = 31; if (Base.shared != 31) return 0;
         Shadow shadow = new Shadow(); if (shadow.number != 23 || ((Base) shadow).number != 11) return 0;
         if (SubConstants.VALUE != Constants.VALUE) return 0;

@@ -1,0 +1,104 @@
+namespace droidless
+
+const BIG_INTEGER: str = "Ljava/math/BigInteger;"
+
+fn big_text(n: std.bigint.BigInt, radix: u64) -> str {
+    let base = radix.to_u32()
+    if base < 2 || base > 36 { return n.to_str() }
+    n.to_str_radix(base)
+}
+
+fn integer_object(mut vm: Vm, value: std.bigint.BigInt) -> u64 fails { Error } {
+    if value.bit_len() > 4096 { fail problem("BigInteger exceeds 4096 bits") }
+    let h = vm.alloc(BIG_INTEGER)?
+    vm.set_text(h,value.to_str())?
+    h
+}
+
+fn integer_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    if sig == "<init>(Ljava/lang/String;I)V" || sig == "<init>(Ljava/lang/String;)V" {
+        if b == 0 { fail null_error() }
+        let text = vm.text(b)?
+        let base = (reg(args,2) ?? 10).to_u32()
+        if base < 2 || base > 36 { fail thrown("NumberFormatException","invalid radix") }
+        if text.len() > 1024 { fail problem("BigInteger input limit") }
+        let number = std.bigint.BigInt.parse_radix(text,base) ?? fail thrown("NumberFormatException","invalid integer")
+        if number.bit_len() > 4096 { fail problem("BigInteger exceeds 4096 bits") }
+        vm.set_text(h,number.to_str())?
+        return .Some(ResultWord {})
+    }
+    let from_long = sig == "valueOf(J)Ljava/math/BigInteger;"
+    let n = if from_long { std.bigint.BigInt.from_i64(pair(args,0)?.to_i64()) }
+        else { std.bigint.BigInt.parse(vm.text(h)?) ?? fail problem("uninitialized BigInteger") }
+    let value = match sig {
+        "valueOf(J)Ljava/math/BigInteger;" => n
+        "intValue()I" => return .Some(integer(n.to_i64_wrapping().to_i32()))
+        "longValue()J" => return .Some(wide(n.to_u64_wrapping()))
+        "doubleValue()D" => return .Some(float64(n.to_f64()))
+        "toString()Ljava/lang/String;" | "toString(I)Ljava/lang/String;" => return vm_reply(mut vm,big_text(n,b))?
+        "bitLength()I" => return .Some(single(n.bit_len()-if n.is_neg() && n.abs().is_power_of_two() { 1u64 } else { 0u64 }))
+        "signum()I" => return .Some(integer(if n.is_zero() { 0 } else if n.is_neg() { -1 } else { 1 }))
+        "pow(I)Ljava/math/BigInteger;" => {
+            if b.to_i32() < 0 { fail thrown("ArithmeticException","negative exponent") }
+            if b > 4096 || (b > 0 && n.bit_len() > 8192/b) { fail problem("BigInteger exponent limit") }
+            n.pow(b.to_u32())
+        }
+        "divideAndRemainder(Ljava/math/BigInteger;)[Ljava/math/BigInteger;" |
+        "divide(Ljava/math/BigInteger;)Ljava/math/BigInteger;" |
+        "remainder(Ljava/math/BigInteger;)Ljava/math/BigInteger;" => {
+            if b == 0 { fail null_error() }
+            let m = std.bigint.BigInt.parse(vm.text(b)?) ?? fail problem("invalid BigInteger operand")
+            let (q,r) = n.div_rem(m) ?? fail thrown("ArithmeticException","division by zero")
+            if sig.starts_with("divideAnd") {
+                let arr = vm.array("[Ljava/math/BigInteger;",2)?
+                let i = vm.id(arr)?
+                let quot = integer_object(mut vm,q)?
+                let rem = integer_object(mut vm,r)?
+                vm.heap[i].items = [quot,rem]
+                return .Some(single(arr))
+            }
+            if sig.starts_with("divide") { q } else { r }
+        }
+        "abs()Ljava/math/BigInteger;" => n.abs()
+        "negate()Ljava/math/BigInteger;" => n.neg()
+        "equals(Ljava/lang/Object;)Z" => return .Some(truth(b != 0 && vm.get(b)?.ty == BIG_INTEGER && vm.text(b)? == vm.text(h)?))
+        "add(Ljava/math/BigInteger;)Ljava/math/BigInteger;" |
+        "subtract(Ljava/math/BigInteger;)Ljava/math/BigInteger;" |
+        "multiply(Ljava/math/BigInteger;)Ljava/math/BigInteger;" |
+        "compareTo(Ljava/math/BigInteger;)I" => {
+            if b == 0 { fail null_error() }
+            let m = std.bigint.BigInt.parse(vm.text(b)?) ?? fail problem("invalid BigInteger operand")
+            if sig.starts_with("compareTo") { return .Some(integer(if n == m { 0 } else if n < m { -1 } else { 1 })) }
+            if sig.starts_with("add") { n.add(m) } else if sig.starts_with("subtract") { n.sub(m) } else { n.mul(m) }
+        }
+        _ => return .None
+    }
+    .Some(single(integer_object(mut vm,value)?))
+}
+
+
+test "Java big integers preserve signed division, radix, powers and the result limit" {
+    let vm = Vm {}
+    let minus = integer_object(mut vm,std.bigint.BigInt.from_i64(-8))?
+    let three = integer_object(mut vm,std.bigint.BigInt.from_u64(3))?
+    let .Some(bits) = integer_api(mut vm,"bitLength()I",[minus])? else { fail problem("bitLength") }
+    assert bits.bits == 3
+    let divide = "divideAndRemainder(Ljava/math/BigInteger;)[Ljava/math/BigInteger;"
+    let .Some(pair) = integer_api(mut vm,divide,[minus,three])? else { fail problem("missing pair") }
+    let items = vm.get(pair.bits)?.items
+    assert vm.text(items[0])? == "-2" && vm.text(items[1])? == "-2"
+    let zero = integer_object(mut vm,std.bigint.BigInt.zero())?
+    assert (try integer_api(mut vm,divide,[minus,zero])) is .Err(_)
+    let power = "pow(I)Ljava/math/BigInteger;"
+    let .Some(large) = integer_api(mut vm,power,[three,41])? else { fail problem("power") }
+    assert vm.text(large.bits)? == "36472996377170786403"
+    assert (try integer_api(mut vm,power,[three,4096])) is .Err(_)
+    assert big_text(std.bigint.BigInt.from_i64(-255),16) == "-ff"
+    let a = vm.alloc(BIG_DECIMAL)?
+    vm.set_text(a,"-12.5")?
+    assert (try decimal_api(mut vm,"toBigIntegerExact()Ljava/math/BigInteger;",[a])) is .Err(_)
+    let .Some(truncated) = decimal_api(mut vm,"toBigInteger()Ljava/math/BigInteger;",[a])? else { fail problem("truncate") }
+    assert vm.text(truncated.bits)? == "-12"
+}

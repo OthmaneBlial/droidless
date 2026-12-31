@@ -244,3 +244,37 @@ fn resolve_image(apk: Apk, mut vm: Vm, h: u64, uri: u64) -> u64 needs { Platform
     let _ = call(apk, mut vm, "", "close()V", [stream])?
     match result { .Ok(word) => word.bits, .Err(e) => fail e }
 }
+
+// shortcut: use the compiled color hint for a uniform center in a 3×3
+// nine-patch until hosts draw the individual border segments.
+fn patch_center(data: [u8]) -> Option<u64> fails { Error } {
+    let at = 8u64
+    while at < data.len() {
+        let n = std.bytes.load_u32_be(span(data,at,4)?,0).to_u64()
+        let kind = le32(data,at+4)?
+        if kind == 0x54414449 || kind == 0x444e4549 { break }
+        let chunk = span(data,at+8,n+4)?
+        if kind == 0x6354706e {
+            if n < 32 { fail format_error("short nine-patch header") }
+            if chunk[1] != 2 || chunk[2] != 2 || chunk[3] != 9 { return .None }
+            if n != 84 { fail format_error("invalid nine-patch color table") }
+            let color = std.bytes.load_u32_be(chunk,64).to_u64()
+            if color > 1 { return .Some(color) }
+            return .None
+        }
+        at += n+12
+    }
+    .None
+}
+
+test "nine-patch uses only defined center colors and rejects short chunks" {
+    let data = Vec.filled<u8>(104,0)
+    data[11] = 84
+    data[12] = 110; data[13] = 112; data[14] = 84; data[15] = 99
+    data[17] = 2; data[18] = 2; data[19] = 9
+    data[80] = 255; data[81] = 28; data[82] = 15; data[83] = 32
+    assert patch_center(data.view_of())? == .Some(0xff1c0f20)
+    assert (try patch_center(data[0..102])).is_err()
+    data[80] = 0; data[81] = 0; data[82] = 0; data[83] = 1
+    assert patch_center(data.view_of())? == .None
+}

@@ -24,6 +24,7 @@ struct Frame {
 }
 
 struct Vm {
+    character_ranges: [Vec<regex.Chars>;3] = [[],[],[]]
     toast: u64 = 0
     toast_until: u64 = 0
     window_focus: bool = false

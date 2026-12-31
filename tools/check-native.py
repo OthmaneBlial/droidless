@@ -79,7 +79,7 @@ with tempfile.TemporaryDirectory() as tmp:
                     replay(path, app["reopen"], data=data, size="390x620")
         raise SystemExit(0)
     replay(root / "fixtures/generated/counter.apk",
-           [{"click": "Increment"}, {"expect": "1"}, {"focus": 0}, {"type": "test"},
+           [{"click": "Increment"}, {"expect": "1"}, {"focus": 0}, {"type": "test", "append": True},
             {"click": "Copy input"}, {"expect": "Type heretest"}])
     replay(root / "fixtures/generated/images.apk",
            [{"images": 4}, {"expect": "PNG 96x64 | JPEG 96x64 | WebP 96x64 | XML pull OK"}])

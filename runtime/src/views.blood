@@ -268,7 +268,25 @@ fn apply_attr(mut v: View, key: str, a: Value) {
     }
 }
 
+fn styled_attr(apk: Apk, e: Element, key: str, id: u64) -> Value fails { Error } {
+    let own = e.attr(key)
+    let style = e.attr("style")
+    if own.kind != 0 || style.kind != 1 || style.data == 0 { return own }
+    apk.resources.attribute([style.data],id)?
+}
+
 fn apply_xml(apk: Apk, mut v: View, e: Element) fails { Error } {
+    let style = e.attr("style")
+    if style.kind == 1 && style.data != 0 {
+        let ids = [0x010100f4u64,0x010100f5u64,0x01010181u64,0x010100b3u64,0x01010095u64,0x01010097u64,0x01010098u64,0x010100d4u64]
+        let names = ["layout_width","layout_height","layout_weight","layout_gravity","textSize","textStyle","textColor","background"]
+        for i in 0..names.len() {
+            if e.attr(names[i]).kind != 0 { continue }
+            let item = apk.resources.attribute([style.data],ids[i])?
+            let a = apk.resources.resolved([],item,true)?.value
+            if a.kind > 2 { apply_attr(mut v,names[i],a) }
+        }
+    }
     for attr in e.attrs {
         let key = attr.name
         let a = attr.value
@@ -278,5 +296,24 @@ fn apply_xml(apk: Apk, mut v: View, e: Element) fails { Error } {
         } else if a.kind != 2 {
             apply_attr(mut v, key, a)
         }
+    }
+}
+
+test "an XML attribute overrides parent styles while siblings inherit layout weight" {
+    provide { std.sys.Host } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let base = Resource { name:"style/base" }
+        base.bag.insert(0x010100f4,Value { kind:16,data:NONE })
+        base.bag.insert(0x01010181,Value { kind:4,data:0x3f800000 })
+        base.bag.insert(0x01010095,Value { kind:5,data:0x1802 })
+        apk.resources.entries.insert(1,move base)
+        apk.resources.entries.insert(2,Resource { name:"style/button",parent:1 })
+        let el = Element { name:"Button", attrs:[
+            Attribute { name:"style",uri:"",id:0,value:Value { kind:1,data:2 } },
+            Attribute { name:"textSize",uri:"",id:0x01010095,value:Value { kind:5,data:0x1002 } }
+        ] }
+        let v = View {kind:"Button"}
+        apply_xml(apk,mut v,el)?
+        assert v.width == -1.0 && v.weight == 1.0 && v.text_size == 16.0
     }
 }

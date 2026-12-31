@@ -43,7 +43,8 @@ fn desired(vm: Vm, h: u64, depth: u64, wrap: u64 = 0, parent_width: f64 = 0.0) -
         w = std.num.max(48.0, size * font * 0.58 + 18.0)
         height = match v.kind {
             "NumberPicker" | "Spinner" | "SeekBar" | "Button" | "EditText" | "AutoCompleteTextView" | "CheckBox" | "RadioButton" | "Switch" | "ToggleButton" => std.num.max(40.0, font + 20.0)
-            "ImageView" | "ImageButton" => 80.0
+            "ImageButton" => if v.height == -1.0 { 40.0 } else { 80.0 }
+            "ImageView" => 80.0
             "TextView" | "CheckedTextView" => wrapped_height(vm,h,v,font,parent_width)?
             _ => 0.0
         }

@@ -120,6 +120,11 @@ fn number_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWor
             let y = if owner == "Ljava/lang/Long;" { vm.get(b)?.bits.to_i64() } else { vm.get(b)?.bits.to_i32().to_i64() }
             return .Some(integer(if x == y { 0 } else if x < y { -1 } else { 1 }))
         }
+        "toString(JI)Ljava/lang/String;" | "toString(II)Ljava/lang/String;" => {
+            let number = if sig.starts_with("toString(J") { pair(args,0)?.to_i64() } else { a.to_i32().to_i64() }
+            let radix = reg(args,args.len()-1)?
+            return vm_reply(mut vm,big_text(std.bigint.BigInt.from_i64(number),radix))?
+        }
         "parseInt(Ljava/lang/String;I)I" | "parseLong(Ljava/lang/String;I)J" => {
             if a == 0 { fail thrown("NumberFormatException","null") }
             let small = sig.ends_with("I")

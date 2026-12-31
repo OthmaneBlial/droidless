@@ -119,6 +119,9 @@ fn drawable(apk: Apk, mut vm: Vm, v: Resolved) -> u64 fails { Error } {
             if bitmap == 0 { fail format_error("unsupported image $path") }
             let obj = vm.alloc(BITMAP_DRAWABLE)?
             vm.bitmap_drawable(obj, bitmap)?
+            if path.ends_with(".9.png") {
+                if patch_center(data.view_of())? is .Some(color) { vm.set(obj,"solid",color)? }
+            }
             obj
         } else {
             let obj = vm.alloc(DRAWABLE)?

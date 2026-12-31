@@ -4,6 +4,7 @@ fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> Result
     if owner == PREDICTION && ((s.op == 0x54 && f.key == "name:Ljava/lang/String;") || (s.op == 0x53 && f.key == "score:D")) {
         return as_kind(f.ty,vm.field(s.obj,f.name)?)
     }
+    if owner == FILTER_READER && (f.key == "in:Ljava/io/Reader;" || f.key == "lock:Ljava/lang/Object;") && s.op == 0x54 { return single(vm.field(s.obj,"in")?) }
     if owner == TYPEFACE && s.op == 0x62 && f.key.ends_with(":Landroid/graphics/Typeface;") {
         let bits = match f.name {
             "DEFAULT" | "SANS_SERIF" => 0u64
@@ -153,6 +154,13 @@ fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> Result
         vm.set_text(uri,"content://settings/system/ringtone")?
         return single(uri)
     }
+    if s.op == 0x62 && (owner == BIG_INTEGER || owner == BIG_DECIMAL) && f.ty == owner &&
+        (f.name == "ZERO" || f.name == "ONE" || f.name == "TEN") {
+        let constants = shared_object(mut vm,owner)?
+        let h = vm.child(constants,f.name,owner)?
+        vm.set_text(h,if f.name == "ZERO" { "0" } else if f.name == "ONE" { "1" } else { "10" })?
+        return single(h)
+    }
     if s.op == 0x62 && owner == MATH_CONTEXT && f.ty == MATH_CONTEXT && f.name == "DECIMAL64" {
         return single(shared_object(mut vm,owner)?)
     }
@@ -193,6 +201,9 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
         return single(reg(args,2)?)
     }
     if owner == "Ljava/lang/Character;" {
+        if sig == "isDigit(C)Z" || sig == "isDigit(I)Z" || sig == "isJavaIdentifierStart(I)Z" || sig == "isJavaIdentifierPart(I)Z" {
+            return truth(java_character(mut vm,sig,a))
+        }
         let space = a == 32 || a == 0x1680 || (a >= 0x2000 && a <= 0x200a && a != 0x2007) ||
             a == 0x2028 || a == 0x2029 || a == 0x205f || a == 0x3000
         if sig == "isWhitespace(C)Z" || sig == "isWhitespace(I)Z" {
@@ -282,6 +293,9 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     if owner == FILE {
         if file_api(apk, mut vm, sig, args)? is .Some(v) { return v }
     }
+    if owner == STRING_READER || owner == FILTER_READER {
+        if read_chars(apk,mut vm,owner,sig,args)? is .Some(v) { return v }
+    }
     if owner == FILE_READER || owner == FILE_WRITER {
         if file_text(apk,mut vm,owner,sig,args)? is .Some(v) { return v }
     }
@@ -331,6 +345,9 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     }
     if owner == "Ljava/util/BitSet;" {
         if bitset(mut vm, sig, args)? is .Some(v) { return v }
+    }
+    if owner == BIG_INTEGER {
+        if integer_api(mut vm,sig,args)? is .Some(v) { return v }
     }
     if owner == BIG_DECIMAL {
         if decimal_api(mut vm,sig,args)? is .Some(v) { return v }
@@ -456,6 +473,16 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     if sig == "wait()V" || sig == "wait(J)V" || sig == "wait(JI)V" || sig == "notify()V" || sig == "notifyAll()V" {
         monitor_call(mut vm, sig, args)?
         return ResultWord {}
+    }
+    if owner == "Ljava/lang/Object;" && sig == "clone()Ljava/lang/Object;" {
+        let ty = vm.get(a)?.ty.clone()
+        if !apk.is_a(ty,"Ljava/lang/Cloneable;") { fail thrown("CloneNotSupportedException",ty) }
+        if apk.base(ty)? != owner { fail problem("unsupported platform clone $ty") }
+        let fields = vm.get(a)?.fields.clone()
+        let copy = vm.alloc(ty)?
+        let i = vm.id(copy)?
+        vm.heap[i].fields = move fields
+        return single(copy)
     }
     if owner == "Ljava/lang/Object;" && sig == "<init>()V" { return ResultWord {} }
     if owner == "Ljava/lang/System;" && sig == "gc()V" { return ResultWord {} }

@@ -127,7 +127,8 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
     } else if (action[@"type"] && getenv("DROIDLESS_CONTROL_ACTIONS")) {
         NSTextView *editor = (id)window.firstResponder;
         verify([editor isKindOfClass:NSTextView.class], @"Expected field editor");
-        [editor insertText:action[@"type"] replacementRange:NSMakeRange(editor.string.length, 0)];
+        if ([action[@"append"] boolValue]) editor.selectedRange = NSMakeRange(editor.string.length,0);
+        [editor insertText:action[@"type"] replacementRange:editor.selectedRange];
     } else if (action[@"type"] || action[@"keys"] || action[@"back"]) {
         NSString *text = action[@"type"] ?: action[@"keys"] ?: @"\x1b";
         for (NSUInteger j = 0; j < text.length; ++j) {

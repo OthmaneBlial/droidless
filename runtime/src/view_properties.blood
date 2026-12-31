@@ -215,7 +215,7 @@ fn view_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
                 vm.views[i].has_background = solid.is_some()
                 vm.views[i].background = solid ?? 0
                 if vm.views[i].kind == "Button" {
-                    vm.views[i].image = if bg == 0 { 0u64 } else { vm.field(bg,"bitmap")? }
+                    vm.views[i].image = if bg == 0 || (solid.is_some() && vm.get(bg)?.ty == BITMAP_DRAWABLE) { 0u64 } else { vm.field(bg,"bitmap")? }
                 }
                 if bg != 0 && apk.is_a(vm.get(bg)?.ty,SELECTOR) {
                     let _ = call(apk,mut vm,"","refreshDrawableState()V",[h])?

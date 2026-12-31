@@ -1477,15 +1477,98 @@
       "origin": "third-party",
       "artifact_url": "https://f-droid.org/archive/org.jessies.mathdroid_293.apk",
       "file": "Mathdroid.apk",
-      "status": "blocked",
-      "trigger": [
-        "7",
-        "+",
-        "5",
-        "EXE"
+      "status": "interactive-subset",
+      "notes": "Switch to the second keypad and back. Evaluate precedence, exact division, exponentiation and decimal addition. Check that the first result remains in history.",
+      "actions": [
+        {
+          "click": "2nd"
+        },
+        {
+          "click": "1st"
+        },
+        {
+          "click": "7"
+        },
+        {
+          "click": "+"
+        },
+        {
+          "click": "5"
+        },
+        {
+          "click": "×"
+        },
+        {
+          "click": "3"
+        },
+        {
+          "click": "EXE"
+        },
+        {
+          "expect": " = 22",
+          "fits": true
+        },
+        {
+          "click": "9"
+        },
+        {
+          "click": "÷"
+        },
+        {
+          "click": "3"
+        },
+        {
+          "click": "EXE"
+        },
+        {
+          "expect": " = 3",
+          "fits": true
+        },
+        {
+          "click": "2"
+        },
+        {
+          "click": "^"
+        },
+        {
+          "click": "1"
+        },
+        {
+          "click": "0"
+        },
+        {
+          "click": "EXE"
+        },
+        {
+          "expect": " = 1,024",
+          "fits": true
+        },
+        {
+          "focus": 0
+        },
+        {
+          "type": "1.5+2.25"
+        },
+        {
+          "click": "EXE"
+        },
+        {
+          "expect": " = 3.75",
+          "fits": true
+        },
+        {
+          "expect": " = 22",
+          "fits": true
+        }
       ],
-      "blocker": "unsupported API Ljava/io/FilterReader;-><init>(Ljava/io/Reader;)V",
-      "location": "Lorg/jessies/calc/CalculatorLexer$MyPushbackReader;-><init>(Ljava/io/Reader;Ljava/io/File;)V (DEX 1, pc 0x0001)"
+      "callbacks": [
+        "Lorg/jessies/mathdroid/Mathdroid;->onClick(Landroid/view/View;)V",
+        "Lorg/jessies/calc/Calculator;->evaluate(Ljava/lang/String;)Lorg/jessies/calc/Node;",
+        "Lorg/jessies/calc/CalculatorFunction;->bind(Ljava/util/List;)Lorg/jessies/calc/CalculatorFunction;",
+        "Lorg/jessies/calc/IntegerNode;->divide(Lorg/jessies/calc/NumberNode;)Lorg/jessies/calc/NumberNode;",
+        "Lorg/jessies/calc/IntegerNode;->power(Lorg/jessies/calc/NumberNode;)Lorg/jessies/calc/NumberNode;",
+        "Lorg/jessies/mathdroid/HistoryAdapter;->getView(ILandroid/view/View;Landroid/view/ViewGroup;)Landroid/view/View;"
+      ]
     },
     {
       "package": "org.tengel.timescale",

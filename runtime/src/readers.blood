@@ -1,5 +1,62 @@
 namespace droidless
 
+const FILTER_READER: str = "Ljava/io/FilterReader;"
+
+fn read_chars(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args,0)?
+    if owner == FILTER_READER && sig == "<init>(Ljava/io/Reader;)V" {
+        let input = reg(args,1)?
+        if input == 0 { fail null_error() }
+        if !apk.is_a(vm.get(input)?.ty,"Ljava/io/Reader;") { fail problem("expected Reader") }
+        vm.set(h,"in",input)?
+        return .Some(ResultWord {})
+    }
+    if sig != "read()I" && sig != "ready()Z" && sig != "close()V" { return .None }
+    if owner == FILTER_READER {
+        let input = vm.field(h,"in")?
+        return .Some(call(apk,mut vm,"",sig,[input])?)
+    }
+    if sig == "close()V" {
+        vm.set(h,"source",0)?
+        let i = vm.id(h)?
+        vm.heap[i].items = []
+        return .Some(ResultWord {})
+    }
+    let source = vm.field(h,"source")?
+    if source == 0 { fail io_error("StringReader closed") }
+    if sig == "ready()Z" { return .Some(truth(true)) }
+    let i = vm.id(h)?
+    if vm.heap[i].items.is_empty() {
+        let text = vm.text(source)?
+        if text.len() > MIB { fail io_error("StringReader limit of 1 MiB") }
+        let chars = std.utf16.utf8_to_utf16(text)
+        vm.heap[i].items.reserve(chars.len())
+        for ch in chars { vm.heap[i].items.push(ch.to_u64()) }
+    }
+    let at = vm.heap[i].bits
+    if at == vm.heap[i].items.len() { return .Some(integer(-1)) }
+    vm.heap[i].bits += 1
+    .Some(single(vm.heap[i].items[at]))
+}
+
+test "FilterReader delegates UTF-16 reads and shares EOF and close with the source" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm {}
+        let text = vm.string("λ😀")?
+        let reader = vm.alloc(STRING_READER)?
+        let filter = vm.alloc(FILTER_READER)?
+        let _ = call(apk,mut vm,STRING_READER,"<init>(Ljava/lang/String;)V",[reader,text])?
+        let _ = call(apk,mut vm,FILTER_READER,"<init>(Ljava/io/Reader;)V",[filter,reader])?
+        for expected in [0x03bbu64,0xd83du64,0xde00u64,integer(-1).bits] {
+            assert call(apk,mut vm,"","read()I",[filter])?.bits == expected
+        }
+        assert call(apk,mut vm,"","ready()Z",[filter])?.bits == 1
+        let _ = call(apk,mut vm,"","close()V",[filter])?
+        assert (try call(apk,mut vm,"","read()I",[reader])) is .Err(_)
+    }
+}
+
 const FILE_READER: str = "Ljava/io/FileReader;"
 const FILE_WRITER: str = "Ljava/io/FileWriter;"
 const INPUT_READER: str = "Ljava/io/InputStreamReader;"

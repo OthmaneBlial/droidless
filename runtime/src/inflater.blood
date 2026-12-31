@@ -92,8 +92,8 @@ fn inflate_element(apk: Apk, mut vm: Vm, inflater: u64, parent: u64, tree: [Elem
         let mode = enum_member(mut vm,TRUNCATE,list[truncate-1],truncate-1)?
         vm.set(h,"ellipsize",mode)?
     }
-    let bg = e.attr("background")
-    let icon_bg = vm.view(h)?.kind == "ImageButton" && e.attr("src").kind == 0 && e.attr("srcCompat").kind == 0
+    let bg = styled_attr(apk,e,"background",0x010100d4)?
+    let icon_bg = vm.view(h)?.kind == "ImageButton"
     if bg.kind == 1 && (vm.view(h)?.kind == "Button" || icon_bg) && apk.resources.entries.contains(bg.data) {
         let value = apk.resources.resolve(bg.data)?
         if value.kind == 3 && value.text.ends_with(".xml") {
