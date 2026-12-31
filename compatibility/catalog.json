@@ -1603,7 +1603,12 @@
       "notes": "Adjust a value, open Statistics, enter 200 and 80 in the calculator, redraw History, then save an example of 78 kg and reopen the entry.",
       "actions": [
         {
-          "expect": "Weight"
+          "expect": "Weight",
+          "fits": true
+        },
+        {
+          "expect": "kg",
+          "fits": true
         },
         {
           "expect": "0"

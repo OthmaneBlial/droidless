@@ -47,15 +47,20 @@ fn desired(vm: Vm, h: u64, depth: u64, wrap: u64 = 0, parent_width: f64 = 0.0) -
             size = std.text.str_width(vm.text(vm.heap[idx].items[n])?).to_f64()+3.0
         }
         if !v.check_role.is_empty() { size += 2.0 }
-        w = std.num.max(48.0, size * font * 0.58 + 18.0)
+        // A wrap-content caption beside another view only needs its text and XML padding.
+        let passive = (v.kind == "TextView" || v.kind == "ImageView") &&
+            v.listener == 0 && v.xml_click.is_empty() && vm.field(h,"clickable")? == 0
+        let caption = passive && v.kind == "TextView" && v.width == -2.0 && v.height == -2.0 &&
+            (vm.field(h,"layout_toLeftOf")? != 0 || vm.field(h,"layout_toRightOf")? != 0)
+        w = if caption { size * font * 0.65 + 9.0 } else { std.num.max(48.0, size * font * 0.58 + 18.0) }
         height = match v.kind {
             "NumberPicker" | "Spinner" | "SeekBar" | "Button" | "EditText" | "AutoCompleteTextView" | "CheckBox" | "RadioButton" | "Switch" | "ToggleButton" => std.num.max(40.0, font + 20.0)
             "ImageButton" => if v.height == -1.0 { 40.0 } else { 80.0 }
-            "ImageView" => if v.image != 0 && vm.field(v.image,"mutable")? != 0 {
+            "ImageView" => if v.image != 0 && (vm.field(v.image,"mutable")? != 0 || (passive && vm.field(v.image,"systemIcon")? != 0)) {
                 w = vm.field(v.image,"width")?.to_f64()
                 vm.field(v.image,"height")?.to_f64()
             } else { 80.0 }
-            "TextView" | "CheckedTextView" => wrapped_height(vm,h,v,font,parent_width)?
+            "TextView" | "CheckedTextView" => wrapped_height(vm,h,v,font,parent_width,caption)?
             _ => 0.0
         }
     }
@@ -474,6 +479,21 @@ test "RelativeLayout reserves a trailing image, wraps rows and resolves independ
         let box = Rect { width:390.0,height:80.0 }
         let rows = placement(vm,root,box)?
         assert rows[0].width == 342.0 && rows[1].x == 342.0 && rows[1].y == 32.0
+        vm.views[j].width = -2.0
+        vm.views[j].height = -2.0
+        vm.views[j].text_size = 12.0
+        vm.views[j].text = "kg"
+        let caption = desired(vm,label,0)?
+        assert caption.width < 26.0 && caption.height <= 20.0
+        vm.set(label,"clickable",1)?
+        assert desired(vm,label,0)?.width == 48.0
+        let glyph = drawable(apk,mut vm,Resolved {id:0x01080003,value:Value {kind:1,data:0x01080003}})?
+        vm.views[i].width = -2.0
+        vm.views[i].height = -2.0
+        vm.views[i].image = vm.field(glyph,"bitmap")?
+        assert desired(vm,image,0)?.width == 24.0
+        vm.set(image,"clickable",1)?
+        assert desired(vm,image,0)?.width == 48.0
         vm.set(label,"layout_above",1)?
         assert (try placement(vm,root,box)).is_err()
     }

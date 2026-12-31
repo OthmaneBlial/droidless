@@ -52,7 +52,7 @@ priv fn text_lines(chars: [u16], capacity: u64, single_line: bool) -> Vec<u64> {
     offsets
 }
 
-fn wrapped_height(vm: Vm, h: u64, v: View, font: f64, parent_width: f64 = 0.0) -> f64 fails { Error } {
+fn wrapped_height(vm: Vm, h: u64, v: View, font: f64, parent_width: f64 = 0.0, caption: bool = false) -> f64 fails { Error } {
     let count = std.num.max(1u64,vm.field(h,"minLines")?)
     let width = if v.width < 0.0 && parent_width > 0.0 { parent_width-v.margins[0]-v.margins[2] } else { v.width }
     // A match-parent label contributes its natural lines to a wrapping scroll child.
@@ -63,7 +63,7 @@ fn wrapped_height(vm: Vm, h: u64, v: View, font: f64, parent_width: f64 = 0.0) -
         let lines = text_lines(chars.view_of(),capacity,false)
         count = std.num.max(vm.field(h,"minLines")?,std.num.min(lines.len()-1,vm.default_field(h,"maxLines",0x7fffffff)?))
     }
-    let extra = if vm.default_field(h,"includeFontPadding",1)? == 0 { font*0.2 } else { 16.0 }
+    let extra = if vm.default_field(h,"includeFontPadding",1)? == 0 { font*0.2 } else if caption { font*0.2+5.0 } else { 16.0 }
     font + extra + (std.num.max(count,1u64)-1).to_f64()*font*1.2
 }
 
