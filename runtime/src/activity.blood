@@ -54,6 +54,10 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
         "<init>()V" | "onRestart()V" | "onContentChanged()V" | "onActivityResult(IILandroid/content/Intent;)V" => {}
         "onCreate(Landroid/os/Bundle;)V" | "onStart()V" | "onResume()V" | "onPause()V" |
         "onStop()V" | "onDestroy()V" => observers(apk, mut vm, sig, h, b)?
+        "showDialog(I)V" | "showDialog(ILandroid/os/Bundle;)Z" | "dismissDialog(I)V" | "removeDialog(I)V" |
+        "onCreateDialog(I)Landroid/app/Dialog;" | "onCreateDialog(ILandroid/os/Bundle;)Landroid/app/Dialog;" |
+        "onPrepareDialog(ILandroid/app/Dialog;)V" | "onPrepareDialog(ILandroid/app/Dialog;Landroid/os/Bundle;)V" =>
+            return managed_dialog(apk,mut vm,sig,args)?
         "dispatchTouchEvent(Landroid/view/MotionEvent;)Z" => return .Some(truth(dispatch_activity_touch(apk, mut vm, h, b)?))
         "onTouchEvent(Landroid/view/MotionEvent;)Z" => return .Some(single(0))
         "getMenuInflater()Landroid/view/MenuInflater;" => {
@@ -215,6 +219,7 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
         }
         return result
     }
+    if owner == ALERT_BUILDER || owner == ALERT { return alert_api(apk,mut vm,owner,sig,args)? }
     if owner == DIALOG || owner == "Landroid/content/DialogInterface;" { return dialog_api(apk,mut vm,sig,args)? }
     if owner == "Landroid/media/RingtoneManager;" && sig == "getRingtone(Landroid/content/Context;Landroid/net/Uri;)Landroid/media/Ringtone;" {
         // Neither host exposes a system tone provider. Android reports an unavailable tone as null.

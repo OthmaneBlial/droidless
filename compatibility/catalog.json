@@ -587,8 +587,9 @@
       "artifact_url": "https://f-droid.org/repo/com.ath0.rpn_18.apk",
       "file": "Rpn.apk",
       "status": "blocked",
-      "blocker": "unsupported API Landroid/app/AlertDialog$Builder;-><init>(Landroid/content/Context;)V",
-      "location": "Lcom/ath0/rpn/Eula;->show(Landroid/app/Activity;)Z (DEX 1, pc 0x0012)"
+      "trigger": "Refuse",
+      "blocker": "unsupported API Ljava/io/ObjectOutputStream;-><init>(Ljava/io/OutputStream;)V",
+      "location": "Lcom/ath0/rpn/Main;->saveState()V (DEX 1, pc 0x0012)"
     },
     {
       "package": "io.github.buildsbyben.shoppinglistcalc",
@@ -1404,7 +1405,7 @@
       "artifact_url": "https://f-droid.org/archive/caldwell.ben.trolly_6.apk",
       "file": "Trolly.apk",
       "status": "interactive-subset",
-      "notes": "Add Milk and Apples, strike through Milk and check out only that item. Type Mi to find Milk again through the APK's cursor adapter.",
+      "notes": "Add Milk and Apples, strike through Milk and check out only that item. Type Mi to find Milk again through the APK's cursor adapter. Cancel Clear List, reopen it and confirm the empty state.",
       "actions": [
         {
           "focus": 0
@@ -1472,6 +1473,44 @@
         {
           "expect": "Apples",
           "strike": false
+        },
+        {
+          "menu": "Clear List"
+        },
+        {
+          "expect": "Clear List"
+        },
+        {
+          "expect": "Remove all items from the list?"
+        },
+        {
+          "click": "Cancel"
+        },
+        {
+          "expect": "Milk"
+        },
+        {
+          "expect": "Apples"
+        },
+        {
+          "menu": "Clear List"
+        },
+        {
+          "expect": "Remove all items from the list?"
+        },
+        {
+          "click": "OK"
+        },
+        {
+          "expect": "Empty list"
+        },
+        {
+          "expect": "Milk",
+          "count": 0
+        },
+        {
+          "expect": "Apples",
+          "count": 0
         }
       ],
       "callbacks": [
@@ -1483,7 +1522,10 @@
         "Lcaldwell/ben/trolly/TrollyProvider;->insert(Landroid/net/Uri;Landroid/content/ContentValues;)Landroid/net/Uri;",
         "Lcaldwell/ben/trolly/TrollyProvider;->delete(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I",
         "Lcaldwell/ben/trolly/TrollyProvider;->query(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;",
-        "Lcaldwell/ben/trolly/TrollyProvider;->update(Landroid/net/Uri;Landroid/content/ContentValues;Ljava/lang/String;[Ljava/lang/String;)I"
+        "Lcaldwell/ben/trolly/TrollyProvider;->update(Landroid/net/Uri;Landroid/content/ContentValues;Ljava/lang/String;[Ljava/lang/String;)I",
+        "Lcaldwell/ben/trolly/Trolly;->onCreateDialog(I)Landroid/app/Dialog;",
+        "Lcaldwell/ben/trolly/Trolly$7;->onClick(Landroid/content/DialogInterface;I)V",
+        "Lcaldwell/ben/trolly/Trolly$8;->onClick(Landroid/content/DialogInterface;I)V"
       ]
     },
     {
@@ -1497,8 +1539,8 @@
       "artifact_url": "https://f-droid.org/archive/net.xenotropic.quizznworldcap_1.apk",
       "file": "WorldCapitals.apk",
       "status": "blocked",
-      "blocker": "unsupported API Landroid/app/AlertDialog$Builder;-><init>(Landroid/content/Context;)V",
-      "location": "Lcom/google/android/divideandconquer/Eula;->show(Landroid/app/Activity;)Z (DEX 1, pc 0x0012)"
+      "blocker": "unsupported API Ljava/util/Random;-><init>()V",
+      "location": "Lnet/xenotropic/quizznworldcap/MyDB;-><init>(Landroid/content/Context;)V (DEX 1, pc 0x0005)"
     },
     {
       "package": "com.gmail.altakey.effy",

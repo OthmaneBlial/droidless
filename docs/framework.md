@@ -33,9 +33,15 @@ A [CursorAdapter](../runtime/src/cursor_adapter.blood) maps the SQLite result to
 
 [Scrolling](../runtime/src/scrolling.blood) uses the same offsets for drawing and hit testing. ScrollView and HorizontalScrollView accept one child. Lists and grids use the dimensions of materialized rows. Wheel input is supported on AppKit and Chrome. In Chrome, Page Up and Page Down target the first scrolling container and touch panning works on screens without guest touch handlers. The Charmap test scrolls to the final Greek character, taps that cell and verifies the APK's editor. There is no inertial fling.
 
-[Expandable lists](../runtime/src/expandable.blood) call the APK's group and child view factories. The [group fixture](../examples/grids/Groups.java) checks expansion, selection with a 64-bit child ID and collapse. [GridLayout](../runtime/src/grid_layout.blood) places single-cell children and rejects spans.
+[Expandable lists](../runtime/src/expandable.blood) call the APK's group and child view factories. The [group fixture](../examples/grids/Groups.java) checks expansion, selection with a 64-bit child ID and collapse. [GridLayout](../runtime/src/grid_layout.blood) places explicit and automatic children, including bounded row and column spans. Its tests cover a tall key and a wide key in opposite layout directions.
 
 The [decimal bridge](../runtime/src/decimal_math.blood) uses Blood's decimal package with a 96-bit coefficient and scale from 0 to 28. The tested BigDecimal path multiplies, divides with DECIMAL64 rounding and removes trailing zeros. [NumberFormat](../runtime/src/number_format.blood) covers a subset of English decimal and currency formatting up to 18 fractional digits.
+
+## Dialogs
+
+[AlertDialog and its builder](../runtime/src/alerts.blood) support titles, messages, embedded views and up to three action buttons. A press queues the original listener before dismissal. The Activity dialog registry reuses the same instance and prepares it on every presentation. Trolly tests the negative and positive callbacks by cancelling and reopening **Clear List**. List-style alerts are outside this path.
+
+The RPN check chooses **Refuse** in a disposable session. It reaches the missing `ObjectOutputStream` call during `onPause`. A license prompt or its dismissal never counts as a working app.
 
 ## Actions and callbacks
 

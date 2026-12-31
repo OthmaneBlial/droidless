@@ -1,0 +1,233 @@
+namespace droidless
+
+const ALERT: str = "Landroid/app/AlertDialog;"
+const ALERT_BUILDER: str = "Landroid/app/AlertDialog$$Builder;"
+const ALERT_CLICK: str = "Ldroidless/runtime/AlertButton;"
+const ALERT_CHOICE: str = "onClick(Landroid/content/DialogInterface;I)V"
+
+// Activity's legacy dialog registry creates once and prepares on every presentation.
+fn managed_dialog(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let host = reg(args,0)?
+    let id = reg(args,1)?
+    let data = reg(args,2) ?? 0
+    let key = "managedDialog:$id"
+    let current = vm.field(host,key)?
+    match sig {
+        "showDialog(I)V" | "showDialog(ILandroid/os/Bundle;)Z" => {
+            if current == 0 {
+                current = call(apk,mut vm,"","onCreateDialog(ILandroid/os/Bundle;)Landroid/app/Dialog;",[host,id,data])?.bits
+                if current == 0 { return .Some(if args.len() == 2 { ResultWord {} } else { truth(false) }) }
+                if !apk.is_a(vm.get(current)?.ty,DIALOG) { fail problem("invalid managed Dialog") }
+                create_dialog(apk,mut vm,current)?
+                vm.set(host,key,current)?
+            }
+            let _ = call(apk,mut vm,"","onPrepareDialog(ILandroid/app/Dialog;Landroid/os/Bundle;)V",[host,id,current,data])?
+            let _ = call(apk,mut vm,"","show()V",[current])?
+            if args.len() == 3 { return .Some(truth(true)) }
+        }
+        "dismissDialog(I)V" | "removeDialog(I)V" => {
+            if current == 0 && sig.starts_with("dismiss") { fail thrown("IllegalArgumentException","unknown dialog $id") }
+            if current != 0 {
+                let _ = call(apk,mut vm,"","dismiss()V",[current])?
+                if sig.starts_with("remove") { vm.set(host,key,0)? }
+            }
+        }
+        "onCreateDialog(ILandroid/os/Bundle;)Landroid/app/Dialog;" =>
+            return .Some(call(apk,mut vm,"","onCreateDialog(I)Landroid/app/Dialog;",[host,id])?)
+        "onCreateDialog(I)Landroid/app/Dialog;" => return .Some(single(0))
+        "onPrepareDialog(ILandroid/app/Dialog;Landroid/os/Bundle;)V" => {
+            let _ = call(apk,mut vm,"","onPrepareDialog(ILandroid/app/Dialog;)V",[host,id,data])?
+        }
+        "onPrepareDialog(ILandroid/app/Dialog;)V" => vm.set(data,"ownerActivity",host)?
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+fn alert_widget(apk: Apk, mut vm: Vm, dialog: u64, parent: u64, kind: str) -> u64 needs { Platform } fails { Error } {
+    let h = vm.alloc(view_type(kind))?
+    let context = vm.field(dialog,"context")?
+    let i = add_view(apk,mut vm,h,context)?
+    vm.views[i].width = -1.0
+    if parent != 0 { vm.attach(apk,parent,h,-1)? }
+    h
+}
+
+fn build_alert(apk: Apk, mut vm: Vm, builder: u64) -> u64 needs { Platform } fails { Error } {
+    let dialog = vm.alloc(ALERT)?
+    let ctx = vm.field(builder,"base")?
+    let theme = vm.field(builder,"style")?
+    new_dialog(apk,mut vm,dialog,ctx,theme)?
+    let cancelable = vm.default_field(builder,"cancelable",1)?
+    vm.set(dialog,"cancelable",cancelable)?
+    vm.set(dialog,"outside",cancelable)?
+    for key in ["cancel","dismiss"] {
+        let listener = vm.field(builder,key)?
+        set_listener(mut vm,dialog,"${key}Message",if key == "cancel" { 0x43u64 } else { 0x44u64 },listener)?
+    }
+    let root = alert_widget(apk,mut vm,dialog,0,"LinearLayout")?
+    let i = vm.view_id(root)?
+    vm.views[i].orientation = 1
+    vm.views[i].padding = [16.0,12.0,16.0,12.0]
+    vm.views[i].height = -1.0
+    let title = vm.field(builder,"title")?
+    let icon = vm.field(builder,"icon")?
+    if title != 0 {
+        let _ = call(apk,mut vm,DIALOG,"setTitle(Ljava/lang/CharSequence;)V",[dialog,title])?
+        let row = alert_widget(apk,mut vm,dialog,root,"LinearLayout")?
+        if icon != 0 {
+            let holder = alert_widget(apk,mut vm,dialog,row,if icon == 0x01080027 { "TextView" } else { "ImageView" })?
+            let index = vm.view_id(holder)?
+            vm.views[index].width = 38.0
+            vm.views[index].height = 38.0
+            if icon == 0x01080027 { vm.views[index].text = "⚠" }
+            else { set_image(apk,mut vm,holder,icon,"resource")? }
+        }
+        let label = alert_widget(apk,mut vm,dialog,row,"TextView")?
+        let j = vm.view_id(label)?
+        vm.views[j].id = 0x01020016
+        vm.views[j].font_style = 1
+        vm.views[j].text_size = 19.0
+        vm.views[j].text = vm.text(title)?
+    }
+    let text = vm.field(builder,"message")?
+    if text != 0 {
+        let scroll = alert_widget(apk,mut vm,dialog,root,"ScrollView")?
+        let box = vm.view_id(scroll)?
+        vm.views[box].height = -1.0
+        let label = alert_widget(apk,mut vm,dialog,scroll,"TextView")?
+        let j = vm.view_id(label)?
+        vm.views[j].id = 0x0102000b
+        vm.views[j].width = std.num.min(520.0,vm.width.to_f64()-64.0)
+        vm.views[j].text_size = 16.0
+        vm.views[j].text = vm.text(text)?
+        vm.set(dialog,"messageView",label)?
+    }
+    let custom = vm.field(builder,"view")?
+    if custom != 0 { vm.attach(apk,root,custom,-1)? }
+    let row = 0u64
+    for n in [3u64,2u64,1u64] {
+        let label = vm.field(builder,"label:$n")?
+        if label == 0 { continue }
+        if row == 0 {
+            row = alert_widget(apk,mut vm,dialog,root,"LinearLayout")?
+            let j = vm.view_id(row)?
+            vm.views[j].height = 44.0
+            vm.views[j].margins[1] = 4.0
+        }
+        let button = alert_widget(apk,mut vm,dialog,row,"Button")?
+        let j = vm.view_id(button)?
+        let which = integer(-n.to_i32()).bits
+        vm.views[j].id = 0x01020018+n
+        vm.views[j].text = vm.text(label)?
+        vm.views[j].height = -1.0
+        vm.views[j].margins = [2.0,0.0,2.0,0.0]
+        let entry = vm.alloc(ALERT_CLICK)?
+        let _ = call(apk,mut vm,"","setOnClickListener(Landroid/view/View$$OnClickListener;)V",[button,entry])?
+        vm.set(entry,"dialog",dialog)?
+        vm.set(entry,"which",which)?
+        vm.set(dialog,"button:$which",button)?
+        let listener = vm.field(builder,"listener:$n")?
+        set_listener(mut vm,dialog,"press:$which",which,listener)?
+    }
+    let _ = call(apk,mut vm,DIALOG,"setContentView(Landroid/view/View;)V",[dialog,root])?
+    dialog
+}
+
+fn alert_press(mut vm: Vm, h: u64) fails { Error } {
+    let d = vm.field(h,"dialog")?
+    let which = vm.field(h,"which")?
+    send_listener(mut vm,d,"press:$which")?
+    // Queue dismissal behind the APK listener so it still sees the live dialog.
+    let handler = vm.field(d,"listeners")?
+    let msg = message(mut vm,[handler,0x45,d])?
+    let now = vm.now
+    let _ = schedule(mut vm,handler,msg,now)?
+}
+
+fn alert_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    if owner == ALERT {
+        if sig == "getButton(I)Landroid/widget/Button;" { return .Some(single(vm.field(h,"button:$b")?)) }
+        if sig == "setMessage(Ljava/lang/CharSequence;)V" && vm.field(h,"messageView")? != 0 {
+            let label = vm.field(h,"messageView")?
+            return .Some(call(apk,mut vm,"","setText(Ljava/lang/CharSequence;)V",[label,b])?)
+        }
+        return dialog_api(apk,mut vm,sig,args)?
+    }
+    match sig {
+        "<init>(Landroid/content/Context;)V" | "<init>(Landroid/content/Context;I)V" => {
+            if !apk.is_a(vm.get(b)?.ty,"Landroid/content/Context;") { fail problem("invalid alert Context") }
+            vm.set(h,"base",b)?
+            vm.set(h,"style",reg(args,2) ?? 0)?
+            return .Some(ResultWord {})
+        }
+        "create()Landroid/app/AlertDialog;" | "show()Landroid/app/AlertDialog;" => {
+            let dialog = build_alert(apk,mut vm,h)?
+            if sig.starts_with("show") { show_dialog(apk,mut vm,dialog)? }
+            return .Some(single(dialog))
+        }
+        "setTitle(I)Landroid/app/AlertDialog$$Builder;" | "setTitle(Ljava/lang/CharSequence;)Landroid/app/AlertDialog$$Builder;" |
+        "setMessage(I)Landroid/app/AlertDialog$$Builder;" | "setMessage(Ljava/lang/CharSequence;)Landroid/app/AlertDialog$$Builder;" => {
+            let key = if sig.starts_with("setTitle") { "title" } else { "message" }
+            let label = if sig.contains("(I)") { vm.string(apk.resources.string(b)?)? } else { b }
+            vm.set(h,key,label)?
+        }
+        "setIcon(I)Landroid/app/AlertDialog$$Builder;" => vm.set(h,"icon",b)?
+        "setView(Landroid/view/View;)Landroid/app/AlertDialog$$Builder;" => vm.set(h,"view",b)?
+        "setCancelable(Z)Landroid/app/AlertDialog$$Builder;" => vm.set(h,"cancelable",b)?
+        "setOnCancelListener(Landroid/content/DialogInterface$$OnCancelListener;)Landroid/app/AlertDialog$$Builder;" => vm.set(h,"cancel",b)?
+        "setOnDismissListener(Landroid/content/DialogInterface$$OnDismissListener;)Landroid/app/AlertDialog$$Builder;" => vm.set(h,"dismiss",b)?
+        _ => {
+            let n = 0u64
+            for key in ["Positive","Negative","Neutral"] {
+                n += 1
+                let name = "set${key}Button("
+                let tail = "Landroid/content/DialogInterface$$OnClickListener;)Landroid/app/AlertDialog$$Builder;"
+                if sig != "${name}I$tail" && sig != "${name}Ljava/lang/CharSequence;$tail" { continue }
+                let text = if sig.starts_with("${name}I") { vm.string(apk.resources.string(b)?)? } else { b }
+                vm.set(h,"label:$n",text)?
+                vm.set(h,"listener:$n",reg(args,2)?)?
+                return .Some(single(h))
+            }
+            return .None
+        }
+    }
+    .Some(single(h))
+}
+
+test "builder button identity survives collection, a queued press dismisses after Back is denied" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm { width:390, height:320 }
+        launch(apk,mut vm)?
+        let host = vm.foreground()?
+        let builder = vm.alloc(ALERT_BUILDER)?
+        let _ = call(apk,mut vm,"","<init>(Landroid/content/Context;)V",[builder,host])?
+        let title = vm.intern("Unsaved work")?
+        let _ = call(apk,mut vm,"","setTitle(Ljava/lang/CharSequence;)Landroid/app/AlertDialog$$Builder;",[builder,title])?
+        let body = ""
+        for _ in 0..15 { body.push("This change affects your local copy.\n") }
+        let text = vm.string(move body)?
+        let _ = call(apk,mut vm,"","setMessage(Ljava/lang/CharSequence;)Landroid/app/AlertDialog$$Builder;",[builder,text])?
+        let _ = call(apk,mut vm,"","setCancelable(Z)Landroid/app/AlertDialog$$Builder;",[builder,0])?
+        let _ = call(apk,mut vm,"","setPositiveButton(ILandroid/content/DialogInterface$$OnClickListener;)Landroid/app/AlertDialog$$Builder;",[builder,0x0104000a,0])?
+        let d = call(apk,mut vm,"","show()Landroid/app/AlertDialog;",[builder])?.bits
+        event(apk,mut vm,"--back",0,"")?
+        assert vm.top_dialog()? == d
+        let b = call(apk,mut vm,"","getButton(I)Landroid/widget/Button;",[d,0xffffffff])?.bits
+        assert vm.view(b)?.text == "OK"
+        assert vm.find(vm.content()?,0x01020019)? == b
+        let scroll = vm.field(vm.field(d,"messageView")?,"parent")?
+        event(apk,mut vm,"wheel",0,"100,100,0,500")?
+        assert vm.field(scroll,"scrollY")? > 0
+        assert perform_click(apk,mut vm,b)?
+        assert vm.top_dialog()? == d
+        vm.collect()
+        settle(apk,mut vm)?
+        assert vm.top_dialog()? == 0
+        assert (try call(apk,mut vm,"","dismissDialog(I)V",[host,456])).is_err()
+        assert call(apk,mut vm,"","showDialog(ILandroid/os/Bundle;)Z",[host,456,0])?.bits == 0
+    }
+}

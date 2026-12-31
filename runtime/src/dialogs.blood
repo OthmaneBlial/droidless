@@ -83,7 +83,16 @@ fn dispatch_listener(apk: Apk, mut vm: Vm, handler: u64, msg: u64) needs { Platf
     let h = vm.get(handler)?.bits
     let dialog = if (vm.id(h) ?? NONE) == NONE { 0u64 } else { h }
     let target = vm.field(msg,"obj")?
-    let method = match vm.field(msg,"what")? {
+    let what = vm.field(msg,"what")?
+    if what >= 0xfffffffd && what <= 0xffffffff {
+        let _ = call(apk,mut vm,"",ALERT_CHOICE,[target,dialog,what])?
+        return
+    }
+    if what == 0x45 {
+        let _ = call(apk,mut vm,"","dismiss()V",[target])?
+        return
+    }
+    let method = match what {
         0x43 => "onCancel", 0x44 => "onDismiss", 0x53 => "onShow"
         _ => fail problem("invalid Dialog message")
     }

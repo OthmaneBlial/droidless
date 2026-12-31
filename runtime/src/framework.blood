@@ -167,6 +167,10 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
             return truth(space || a == 0xa0 || a == 0x2007 || a == 0x202f)
         }
     }
+    if owner == ALERT_CLICK && sig == "onClick(Landroid/view/View;)V" {
+        alert_press(mut vm,a)?
+        return ResultWord {}
+    }
     if owner == COMPLETION && sig == "onItemClick(Landroid/widget/AdapterView;Landroid/view/View;IJ)V" {
         complete_item(apk,mut vm,args)?
         return ResultWord {}
