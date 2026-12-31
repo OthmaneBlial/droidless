@@ -103,6 +103,7 @@ fn lifecycle(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> ResultWord needs { 
 fn phase(apk: Apk, mut vm: Vm, h: u64, stage: str) needs { Platform } fails { Error } {
     if stage == "Destroy" { vm.set(h,"destroyed",1)? }
     let _ = lifecycle(apk, mut vm, "on$stage()V", [h])?
+    loader_phase(apk,mut vm,h,stage)?
     match stage {
         "Start" => fragment_phase(apk, mut vm, h, 3)?
         "Resume" => fragment_phase(apk, mut vm, h, 4)?

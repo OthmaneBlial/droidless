@@ -1397,9 +1397,88 @@
       "origin": "third-party",
       "artifact_url": "https://f-droid.org/archive/com.notriddle.budget_30.apk",
       "file": "Budget.apk",
-      "status": "blocked",
-      "blocker": "unsupported API Landroid/app/Activity;->getLoaderManager()Landroid/app/LoaderManager;",
-      "location": "Lcom/notriddle/budget/EnvelopesActivity;->onCreate(Landroid/os/Bundle;)V (DEX 1, pc 0x001f)"
+      "status": "interactive-subset",
+      "notes": "Create a Travel envelope, return to the refreshed list and open it again after restarting. The graph and transfers are untested.",
+      "actions": [
+        {
+          "expect": "Bills"
+        },
+        {
+          "expect": "Clothes"
+        },
+        {
+          "expect": "Food"
+        },
+        {
+          "menu": "New envelope"
+        },
+        {
+          "focus": 0
+        },
+        {
+          "type": "Travel"
+        },
+        {
+          "expect": "Travel"
+        },
+        {
+          "back": true
+        },
+        {
+          "expect": "Travel"
+        },
+        {
+          "expect": "Food"
+        },
+        {
+          "click": "Travel"
+        },
+        {
+          "expect": "Travel"
+        },
+        {
+          "expect": "Food",
+          "count": 0
+        },
+        {
+          "back": true
+        },
+        {
+          "expect": "Travel"
+        }
+      ],
+      "reopen": [
+        {
+          "expect": "Travel"
+        },
+        {
+          "click": "Travel"
+        },
+        {
+          "expect": "Travel"
+        },
+        {
+          "expect": "Bills",
+          "count": 0
+        },
+        {
+          "back": true
+        },
+        {
+          "expect": "Bills"
+        },
+        {
+          "expect": "Travel"
+        }
+      ],
+      "callbacks": [
+        "Lcom/notriddle/budget/EnvelopesActivity;->onOptionsItemSelected(Landroid/view/MenuItem;)Z",
+        "Lcom/notriddle/budget/EnvelopesActivity;->onItemClick(Landroid/widget/AdapterView;Landroid/view/View;IJ)V",
+        "Lcom/notriddle/budget/EnvelopeDetailsActivity;->onTextChanged(Ljava/lang/CharSequence;III)V",
+        "Lcom/notriddle/budget/EnvelopesActivity;->onLoadFinished(Landroid/content/Loader;Ljava/lang/Object;)V",
+        "Lcom/notriddle/budget/SQLiteLoader;->loadInBackground()Ljava/lang/Object;",
+        "Lcom/notriddle/budget/EnvelopeDetailsActivity;->onLoaderReset(Landroid/content/Loader;)V"
+      ]
     },
     {
       "package": "bander.notepad",

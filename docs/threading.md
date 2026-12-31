@@ -22,6 +22,12 @@ The final visible result is **Timer done: 3**. Each advance gives the APK a chan
 
 The [CountDownTimer implementation](../runtime/src/countdown.blood) schedules its next wake before calling the guest. The [fixture](../examples/scheduling/Countdown.java) cancels from inside `onTick`, checks immediate completion at zero and verifies that the final partial interval ends in one `onFinish`.
 
+## Activity loaders
+
+[Activity loaders](../runtime/src/loaders.blood) start with their host. Blood runs [AsyncTaskLoader](https://developer.android.com/reference/android/content/AsyncTaskLoader) work on a guest worker and sends results to the main looper. The [fixture](../examples/scheduling/LoadContract.java) asks twice for the same ID, suspends the worker, checks the thread of the delivery callback and checks reset on destruction. The scheduler coalesces repeated requests while a worker is busy. Restarting loaders with new parameters and retaining them across configuration changes are unsupported.
+
+Budget uses its own SQLiteLoader. A text watcher updates the row, the app notifies observers of its private URI, and the loader updates the envelope list. Only cursor notifications inside this session are delivered. The [loader callbacks](https://developer.android.com/reference/android/app/LoaderManager.LoaderCallbacks) and database methods are guest DEX.
+
 ## Started and bound services
 
 A [service](../runtime/src/started_service.blood) needs an explicit intent for a declared component in the current package. Droidless copies extras before dispatch. Creation, start and destruction run on the guest main thread. An IntentService owns a FIFO worker queue. The [serial service fixture](../examples/scheduling/SerialService.java) sends two intents, mutates the original extras and suspends in each handler. One creation and one destruction enclose the two original payloads in order.

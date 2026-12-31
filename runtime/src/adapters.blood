@@ -79,6 +79,18 @@ fn stage_cells(apk: Apk, mut vm: Vm, grid: u64, adapter: u64) -> Vec<u64> needs 
     views
 }
 
+fn header_count(vm: Vm, list: u64) -> u64 fails { Error } {
+    let headers = vm.field(list,"headers")?
+    if headers == 0 { 0 } else { vm.get(headers)?.items.len() }
+}
+
+fn row_id(apk: Apk, mut vm: Vm, list: u64, pos: u64) -> u64 needs { Platform } fails { Error } {
+    let headers = header_count(vm,list)?
+    if pos < headers { return (-1i64).to_u64() }
+    let adapter = vm.field(list,"adapter")?
+    call(apk,mut vm,"","getItemId(I)J",[adapter,pos-headers])?.bits
+}
+
 fn bind_cells(apk: Apk, mut vm: Vm, grid: u64, adapter: u64, invalidate: bool) needs { Platform } fails { Error } {
     if vm.field(grid, "binding")? != 0 { fail problem("reentrant adapter binding") }
     vm.set(grid, "binding", 1)?
@@ -100,8 +112,10 @@ fn bind_cells(apk: Apk, mut vm: Vm, grid: u64, adapter: u64, invalidate: bool) n
         vm.set(child, "cell", 0)?
         vm.detach(apk,grid, child)?
     }
-    for n in 0..cells.len() {
-        let view = cells[n]
+    let headers = vm.field(grid,"headers")?
+    let count = if adapter == 0 { 0u64 } else { header_count(vm,grid)? }
+    for n in 0..(cells.len()+count) {
+        let view = if n < count { vm.get(headers)?.items[n] } else { cells[n-count] }
         vm.attach(apk,grid, view, -1)?
         vm.set(view, "cell", grid)?
         vm.set(view, "position", n)?
@@ -132,7 +146,10 @@ fn click_cell(apk: Apk, mut vm: Vm, grid: u64, cell: u64) -> bool needs { Platfo
     let modal = mode == 3 && vm.field(grid,"actionMode")? != 0
     if listener == 0 && (mode == 0 || (mode == 3 && !modal)) { return false }
     let n = vm.field(cell, "position")?
-    if call(apk, mut vm, "", "isEnabled(I)Z", [adapter, n])?.bits == 0 { return false }
+    let headers = header_count(vm,grid)?
+    if n < headers {
+        if vm.field(cell,"selectable")? == 0 { return false }
+    } else if call(apk, mut vm, "", "isEnabled(I)Z", [adapter, n-headers])?.bits == 0 { return false }
     if modal {
         let active = vm.field(cell,"chosen")? == 0
         modal_check(apk,mut vm,grid,n,active)?
@@ -143,7 +160,7 @@ fn click_cell(apk: Apk, mut vm: Vm, grid: u64, cell: u64) -> bool needs { Platfo
         check_rows(apk,mut vm,grid,n,active)?
         if listener == 0 { return true }
     }
-    let id = call(apk, mut vm, "", "getItemId(I)J", [adapter, n])?.bits
+    let id = row_id(apk,mut vm,grid,n)?
     let _ = call(apk, mut vm, "", "onItemClick(Landroid/widget/AdapterView;Landroid/view/View;IJ)V", [listener,grid,cell,n,id & NONE,id >> 32])?
     true
 }

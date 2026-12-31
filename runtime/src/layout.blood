@@ -15,6 +15,13 @@ fn linear(v: View) -> bool {
         v.kind == "ListView" || v.kind == "ExpandableListView" || v.kind == "RadioGroup" || v.kind == "Toolbar"
 }
 
+fn grid_columns(v: View, width: f64) -> u64 {
+    let spacing = positive(v.horizontal_gap)
+    if v.columns == NONE && v.column_width > 0.0 {
+        std.num.clamp(((positive(width) + spacing) / (v.column_width + spacing)).to_u64(), 1u64, 128u64)
+    } else { std.num.clamp(v.columns, 1u64, 128u64) }
+}
+
 fn wrap_axis(v: View) -> u64 {
     if !linear(v) { return 0 }
     if v.orientation == 1 && v.height == -2.0 { return 2 }
@@ -56,6 +63,7 @@ fn desired(vm: Vm, h: u64, depth: u64, wrap: u64 = 0, parent_width: f64 = 0.0) -
         let constraint = if columns.is_empty() { 0.0 } else { columns[i] }
         let box = desired(vm, child, depth + 1,wrap_axis(v),constraint)?
         if v.kind == "GridLayout" { sizes.push(box); continue }
+        if v.kind == "GridView" && v.height == -2.0 { sizes.push(box) }
         if v.kind == "RelativeLayout" && v.height == -2.0 {
             let pad = vm.view(child)?.margins
             sizes.push(Rect { x:pad[0], y:pad[1], width:positive(box.width-pad[0]-pad[2]), height:positive(box.height-pad[1]-pad[3]) })
@@ -63,6 +71,18 @@ fn desired(vm: Vm, h: u64, depth: u64, wrap: u64 = 0, parent_width: f64 = 0.0) -
         if linear(v) && v.orientation == 0 { w += box.width } else { w = std.num.max(w, box.width) }
         if linear(v) && v.orientation == 1 { height += box.height } else { height = std.num.max(height, box.height) }
     }
+    if v.kind == "GridView" && !sizes.is_empty() {
+        let span = if v.width >= 0.0 { v.width } else if parent_width > 0.0 { parent_width } else { vm.width.to_f64() }
+        let cols = grid_columns(v,span - v.padding[0] - v.padding[2])
+        let row = 0.0f64
+        height = 0.0
+        for n in 0..sizes.len() {
+            if n > 0 && n%cols == 0 { height += row+positive(v.vertical_gap); row = 0.0 }
+            row = std.num.max(row,sizes[n].height)
+        }
+        height += row
+    }
+    if v.kind == "ListView" && children.len() > 1 { height += v.vertical_gap*(children.len()-1).to_f64() }
     if v.kind == "GridLayout" {
         let tracks = grid_tracks(vm,h,sizes.view_of(),0.0)?
         w = tracks.width
@@ -115,9 +135,7 @@ fn placement(vm: Vm, h: u64, rect: Rect) -> Vec<Rect> fails { Error } {
     let x = rect.x + v.padding[0]
     let y = rect.y + v.padding[1]
     let spacing = positive(v.horizontal_gap)
-    let cols = if v.columns == NONE && v.column_width > 0.0 {
-        std.num.clamp(((w + spacing) / (v.column_width + spacing)).to_u64(), 1u64, 128u64)
-    } else { std.num.clamp(v.columns, 1u64, 128u64) }
+    let cols = grid_columns(v,w)
     let tracks = if v.kind == "GridLayout" { grid_tracks(vm,h,rows.view_of(),w)? } else { Tracks {} }
     let columns = if v.kind == "TableRow" { table_row_widths(vm,h,children.view_of(),w)? } else { [] }
     let grid_gap = positive(v.vertical_gap)
@@ -180,6 +198,7 @@ fn placement(vm: Vm, h: u64, rect: Rect) -> Vec<Rect> fails { Error } {
                 if v.kind == "TableRow" || item.height == -1.0 { ch = height }
             }
             offset += space
+            if v.kind == "ListView" { offset += v.vertical_gap }
         } else {
             let g = absolute_gravity(item.layout_gravity, vm.field(h, "direction")?)
             if g & 7 == 1 { dx += (w-cw)/2.0 }
@@ -369,8 +388,15 @@ fn render_node(vm: Vm, h: u64, bounds: Rect, mut out: str, depth: u64, mut ancho
     let children = vm.get(h)?.items
     let padded = clips.padded(vm,h,rect)?
     let constrain = vm.default_field(h,"clipChildren",1)? != 0
+    let divider = if v.kind == "ListView" && v.vertical_gap > 0.0 { vm.field(h,"divider")? } else { 0u64 }
     for i in 0..children.len() {
         if i > 0 { out.push(",") }
+        if i > 0 && divider != 0 {
+            let rule = View {kind:"View",has_background:true,background:vm.get(divider)?.bits,enabled:false}
+            let line = Rect { x:rect.x+v.padding[0],y:rects[i].y-v.vertical_gap,width:positive(rect.width-v.padding[0]-v.padding[2]),height:v.vertical_gap }
+            let clip = padded.child(line,constrain)
+            out.push("{\"handle\":0,\"target\":0,\"control\":0,\"clips\":${std.json.encode(clip)},\"view\":${std.json.encode(rule)},\"rect\":${std.json.encode(line)},\"children\":[]},")
+        }
         render_node(vm, children[i], rects[i], mut out, depth + 1, mut anchor, padded.child(rects[i],constrain), default_color)?
     }
     let shown = !children.is_empty()

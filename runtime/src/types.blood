@@ -2,6 +2,8 @@ namespace droidless
 
 fn platform_parent(ty: str) -> str {
     match ty {
+        "Landroid/content/AsyncTaskLoader;" => LOADER
+        "Landroid/content/Loader$$ForceLoadContentObserver;" => CONTENT_OBSERVER
         "Lorg/w3c/dom/Document;" | "Lorg/w3c/dom/Element;" | "Lorg/w3c/dom/Text;" => "Lorg/w3c/dom/Node;"
         "Ljava/lang/ArithmeticException;"
         | "Ljava/lang/NullPointerException;"
@@ -113,7 +115,8 @@ fn platform_parent(ty: str) -> str {
         | "Landroid/widget/AbsListView$$LayoutParams;" => "Landroid/view/ViewGroup$$LayoutParams;"
         "Landroid/widget/TableLayout$$LayoutParams;"
         | "Landroid/widget/TableRow$$LayoutParams;" => "Landroid/widget/LinearLayout$$LayoutParams;"
-        "Landroid/widget/LinearLayout$$LayoutParams;"
+        "Landroid/app/ActionBar$$LayoutParams;"
+        | "Landroid/widget/LinearLayout$$LayoutParams;"
         | "Landroid/widget/FrameLayout$$LayoutParams;" => "Landroid/view/ViewGroup$$MarginLayoutParams;"
         "Ljava/math/BigDecimal;" | "Ljava/math/BigInteger;" => "Ljava/lang/Number;"
         "Ljava/text/DecimalFormat;" => "Ljava/text/NumberFormat;"

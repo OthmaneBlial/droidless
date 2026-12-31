@@ -51,6 +51,12 @@ fn cursor_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { P
     let b = reg(args, 1) ?? 0
     let i = vm.id(h)?
     let closed = vm.field(h, "closed")? != 0
+    if sig == "registerContentObserver(Landroid/database/ContentObserver;)V" || sig == "unregisterContentObserver(Landroid/database/ContentObserver;)V" {
+        if closed { fail thrown("IllegalStateException","closed cursor") }
+        let list = vm.child(h,"contentObservers","Ljava/util/ArrayList;")?
+        vm.subscribe(list,b,sig.starts_with("register"))?
+        return .Some(ResultWord {})
+    }
     if sig == "setNotificationUri(Landroid/content/ContentResolver;Landroid/net/Uri;)V" {
         if vm.get(b)?.ty != RESOLVER || vm.get(reg(args,2)?)?.ty != URI { fail problem("invalid cursor notification URI") }
         vm.set(h,"notificationUri",reg(args,2)?)?
@@ -60,6 +66,7 @@ fn cursor_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { P
     if sig == "isClosed()Z" { return .Some(truth(closed)) }
     if sig == "close()V" {
         vm.set(h, "closed", 1)?
+        vm.set(h, "contentObservers", 0)?
         vm.set(h, "updateDb", 0)?
         vm.set(h, "queryDb", 0)?
         vm.set(h, "queryArgs", 0)?

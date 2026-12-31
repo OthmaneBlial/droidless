@@ -51,6 +51,53 @@ fn grid_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> n
         fail thrown("UnsupportedOperationException", "AdapterView owns its children")
     }
     match sig {
+        // Scroll is clamped at both edges. Keep overscroll drawables for API round trips.
+        "setOverscrollFooter(Landroid/graphics/drawable/Drawable;)V" => vm.set(h,"overscrollFooter",b)?
+        "setOverscrollHeader(Landroid/graphics/drawable/Drawable;)V" => vm.set(h,"overscrollHeader",b)?
+        "getOverscrollFooter()Landroid/graphics/drawable/Drawable;" => return .Some(single(vm.field(h,"overscrollFooter")?))
+        "getOverscrollHeader()Landroid/graphics/drawable/Drawable;" => return .Some(single(vm.field(h,"overscrollHeader")?))
+        "setDivider(Landroid/graphics/drawable/Drawable;)V" => {
+            if b != 0 && vm.get(b)?.ty != COLOR_DRAWABLE { fail problem("unsupported ListView divider") }
+            vm.set(h,"divider",b)?
+            vm.views[i].vertical_gap = 0.0
+        }
+        "setDividerHeight(I)V" => vm.views[i].vertical_gap = positive(b.to_i32().to_f64())
+        "getDividerHeight()I" => return .Some(single(vm.views[i].vertical_gap.to_u64()))
+        "getDivider()Landroid/graphics/drawable/Drawable;" => return .Some(single(vm.field(h,"divider")?))
+        "setSelector(I)V" => {
+            let item = drawable(apk,mut vm,apk.resources.resolved([],Value {kind:1,data:b},true)?)?
+            if vm.get(item)?.ty != COLOR_DRAWABLE || vm.get(item)?.bits >> 24 != 0 { fail problem("unsupported visible list selector") }
+            vm.set(h,"selector",item)?
+        }
+        "getSelector()Landroid/graphics/drawable/Drawable;" => return .Some(single(vm.field(h,"selector")?))
+        "addHeaderView(Landroid/view/View;)V" | "addHeaderView(Landroid/view/View;Ljava/lang/Object;Z)V" => {
+            if vm.view(h)?.kind != "ListView" { return .None }
+            let _ = vm.view_id(b)?
+            if vm.field(b,"parent")? != 0 { fail thrown("IllegalStateException","attached header") }
+            let headers = vm.child(h,"headers","Ljava/util/ArrayList;")?
+            let index = vm.id(headers)?
+            if vm.heap[index].items.len() >= 128 || vm.heap[index].items.contains(b) { fail problem("invalid list header") }
+            vm.heap[index].items.push(b)
+            vm.set(b,"headerItem",reg(args,2) ?? 0)?
+            vm.set(b,"selectable",reg(args,3) ?? 1)?
+            let adapter = vm.field(h,"adapter")?
+            if adapter != 0 { bind_cells(apk,mut vm,h,adapter,false)? }
+        }
+        "getItemAtPosition(I)Ljava/lang/Object;" | "getItemIdAtPosition(I)J" => {
+            if b >= vm.get(h)?.items.len() {
+                return .Some(if sig.starts_with("getItemId") { wide(0x8000000000000000) } else { single(0) })
+            }
+            if sig.starts_with("getItemId") { return .Some(wide(row_id(apk,mut vm,h,b)?)) }
+            let headers = header_count(vm,h)?
+            if b < headers { return .Some(single(vm.field(vm.get(h)?.items[b],"headerItem")?)) }
+            let adapter = vm.field(h,"adapter")?
+            return .Some(call(apk,mut vm,"","getItem(I)Ljava/lang/Object;",[adapter,b-headers])?)
+        }
+        "getHeaderViewsCount()I" => return .Some(single(header_count(vm,h)?))
+        "setOnScrollListener(Landroid/widget/AbsListView$$OnScrollListener;)V" => {
+            vm.set(h,"listScroll",b)?
+            vm.set(h,"scrollSignature",0)?
+        }
         "setAdapter(Landroid/widget/ListAdapter;)V" | "setAdapter(Landroid/widget/Adapter;)V" => install_adapter(apk, mut vm, h, b)?
         "getAdapter()Landroid/widget/ListAdapter;" | "getAdapter()Landroid/widget/Adapter;" => return .Some(single(vm.field(h, "adapter")?))
         "setEmptyView(Landroid/view/View;)V" => {
@@ -87,6 +134,8 @@ fn grid_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> n
             if sig == "getCheckedItemCount()I" { return .Some(single(count)) }
             return .Some(single(if vm.field(h,"choiceMode")? == 1 { pos } else { NONE }))
         }
+        "getFirstVisiblePosition()I" => return .Some(single(vm.field(h,"firstVisible")?))
+        "getLastVisiblePosition()I" => return .Some(single(vm.default_field(h,"lastVisible",NONE)?))
         "getCount()I" => return .Some(single(vm.get(h)?.items.len()))
         "setOnItemClickListener(Landroid/widget/AdapterView$$OnItemClickListener;)V" => vm.set(h, "itemClick", b)?
         "getOnItemClickListener()Landroid/widget/AdapterView$$OnItemClickListener;" => return .Some(single(vm.field(h, "itemClick")?))

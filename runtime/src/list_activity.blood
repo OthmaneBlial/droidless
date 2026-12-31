@@ -95,6 +95,16 @@ test "ListActivity accepts the system list and empty IDs and keeps the adapter t
         let row = vm.get(list)?.items[0]
         assert vm.view(row)?.text == "First"
         assert click_cell(apk,mut vm,list,row)?
+        let header = vm.alloc("Landroid/widget/TextView;")?
+        let _ = add_view(apk,mut vm,header,host)?
+        let label = vm.string("Header")?
+        let _ = call(apk,mut vm,"","addHeaderView(Landroid/view/View;Ljava/lang/Object;Z)V",[list,header,label,0])?
+        assert !click_cell(apk,mut vm,list,header)?
+        assert call(apk,mut vm,"","getItemAtPosition(I)Ljava/lang/Object;",[list,0])?.bits == label
+        assert call(apk,mut vm,"","getItemAtPosition(I)Ljava/lang/Object;",[list,1])?.bits == text
+        assert call(apk,mut vm,"","getItemIdAtPosition(I)J",[list,0])?.bits.to_i64() == -1
+        assert call(apk,mut vm,"","getItemIdAtPosition(I)J",[list,1])?.bits == 0
+        assert click_cell(apk,mut vm,list,vm.get(list)?.items[1])?
         let content = vm.alloc("Landroid/widget/FrameLayout;")?
         let _ = add_view(apk,mut vm,content,host)?
         let other = vm.alloc(LIST_VIEW)?

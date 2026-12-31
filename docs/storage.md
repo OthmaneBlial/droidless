@@ -40,7 +40,7 @@ Bander Notepad and Trolly are separate examples. The replay verifies entry into 
 python3 tools/check-contract.py --corpus Note Trolly
 ```
 
-Droidless does not import the Mac's providers or issue system-wide notifications. The internal `droidless.documents` authority is reserved for explicit read-only grants. General content observers and cross-package queries are unsupported.
+Droidless does not import the Mac's providers or issue system-wide notifications. The internal `droidless.documents` authority is reserved for explicit read-only grants. The cursor path supports a loader's ForceLoadContentObserver, including application-defined URI schemes. General content observers and cross-package queries are unsupported.
 
 ## Where the data lives
 

@@ -51,7 +51,8 @@ fn content_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWor
             return .Some(call(apk,mut vm,"",sig,words.view_of())?)
         }
         "notifyChange(Landroid/net/Uri;Landroid/database/ContentObserver;)V" => {
-            let _ = provider_for(apk,vm,uri)?
+            // Notify only cursors in this VM. Apps can use a private URI without a provider.
+            if vm.get(uri)?.ty != URI { fail thrown("IllegalArgumentException","expected Uri") }
             if reg(args,2)? != 0 { fail problem("unsupported ContentObserver") }
             refresh_cursors(apk,mut vm,uri)?
             return .Some(ResultWord {})
@@ -68,17 +69,25 @@ fn refresh_cursors(apk: Apk, mut vm: Vm, uri: u64) needs { Platform } fails { Er
         let source = obj.fields.get("notificationUri") ?? 0
         if source == 0 || vm.field(obj.handle,"closed")? != 0 { continue }
         let parts = uri_parts(vm.get(source)?.text)?
-        if parts.authority != changed.authority { continue }
+        if parts.scheme != changed.scheme || parts.authority != changed.authority { continue }
         let matches = for i in 0..std.num.min(parts.path.len(),changed.path.len()) {
             if parts.path[i] != changed.path[i] { break false }
         } else { true }
-        if matches && vm.field(obj.handle,"adapters")? != 0 {
+        if matches && (vm.field(obj.handle,"adapters")? != 0 || vm.field(obj.handle,"contentObservers")? != 0) {
             pending.push(obj.handle)
             if pending.len() > 256 { fail problem("cursor notification limit") }
         }
     }
     for cursor in pending {
+        let registered = vm.field(cursor,"contentObservers")?
+        if registered != 0 {
+            let observers = vm.get(registered)?.items.clone()
+            for observer in observers {
+                enqueue(mut vm,Job {thread:vm.main_thread,task:observer,delivery:"contentChanged",due:vm.now})?
+            }
+        }
         let list = vm.field(cursor,"adapters")?
+        if list == 0 { continue }
         let adapters = vm.get(list)?.items.clone()
         for adapter in adapters {
             if vm.field(adapter,"autoRequery")? == 0 { continue }

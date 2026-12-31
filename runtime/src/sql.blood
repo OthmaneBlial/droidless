@@ -35,6 +35,44 @@ fn query_image(mut image: Vec<u8>, sql: str, params: [bsqlite.OwnedVal], query: 
     }
 }
 
+// Legacy SQLite accepts single-quoted identifiers in table declarations.
+// Convert only table and column positions, leaving default values untouched.
+fn table_ddl(sql: str) -> str {
+    let i = 13u64
+    let start = 0u64
+    let depth = 0u64
+    let name = true
+    let out = ""
+    while i < sql.len() {
+        let c = sql.byte(i)
+        i += 1
+        if c <= 32 { continue }
+        if c == 45 || c == 47 { return sql.clone() }
+        if c == 39 || c == 34 || c == 96 || c == 91 {
+            let at = i-1
+            let end = if c == 91 { 93u8 } else { c }
+            while i < sql.len() {
+                if sql.byte(i) != end { i += 1; continue }
+                if i+1 < sql.len() && sql.byte(i+1) == end { i += 2; continue }
+                break
+            }
+            if i == sql.len() { return sql.clone() }
+            if name && c == 39 {
+                out.push(sql[start..at])
+                let raw = sql[at+1..i].clone().replace("''","'")
+                out.push("\"${raw.replace("\"","\"\"")}\"")
+                start = i+1
+            }
+            i += 1
+        }
+        if c == 40 { depth += 1 }
+        if c == 41 && depth != 0 { depth -= 1 }
+        name = depth == 1 && (c == 40 || c == 44)
+    }
+    out.push(sql[start..])
+    out
+}
+
 fn database_sql(mut image: Vec<u8>, sql: str, params: [bsqlite.OwnedVal], query: bool, clock: u64) -> SqlResult fails { Error } {
     if sql.is_empty() || sql.len() > 65536 || params.len() > 1024 { fail sql_fault("invalid SQL length or parameter count") }
     let lower = std.text.ascii_lower_str(sql.trim())
@@ -47,7 +85,11 @@ fn database_sql(mut image: Vec<u8>, sql: str, params: [bsqlite.OwnedVal], query:
         lower.starts_with("delete ") || lower.starts_with("insert ") || lower.starts_with("replace ") || lower.starts_with("pragma user_version=")
     }
     if !allowed { fail problem("unsupported SQL statement") }
-    try { query_image(mut image, sql, params, query, clock)? } catch {
+    try {
+        if lower.starts_with("create table ") && sql.contains("'") {
+            query_image(mut image, table_ddl(sql.trim()), params, query, clock)?
+        } else { query_image(mut image, sql, params, query, clock)? }
+    } catch {
         err => fail sql_fault("SQL operation failed: $err")
     }
 }
@@ -73,4 +115,10 @@ test "private SQLite images preserve bindings and reject multi-statement writes"
         provide { std.sys.Host } { std.sys.Stdio.eprintln(e.message) }
         fail e
     } }
+}
+
+test "legacy table and column quotes do not change literal defaults" {
+    let source = "CREATE TABLE 'x' ('title' TEXT DEFAULT 'can''t (x, y)', 'i''d' INTEGER, n TEXT)"
+    assert table_ddl(source) == "CREATE TABLE \"x\" (\"title\" TEXT DEFAULT 'can''t (x, y)', \"i'd\" INTEGER, n TEXT)"
+    assert table_ddl("CREATE TABLE 'bad") == "CREATE TABLE 'bad"
 }

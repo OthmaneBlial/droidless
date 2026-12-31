@@ -112,6 +112,14 @@ fn fragment_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
                 vm.set(t, "manager", h)?
                 return .Some(single(t))
             }
+            "findFragmentById(I)Landroid/app/Fragment;" => {
+                let members = vm.get(h)?.items
+                for n in 0..members.len() {
+                    let f = members[members.len() - n - 1]
+                    if vm.field(f,"container")? == b { return .Some(single(f)) }
+                }
+                return .Some(single(0))
+            }
             "findFragmentByTag(Ljava/lang/String;)Landroid/app/Fragment;" => {
                 let tag = vm.text(b)?
                 let members = vm.get(h)?.items

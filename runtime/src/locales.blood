@@ -19,6 +19,24 @@ fn locale_call(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<R
                 let ms = vm.epoch + vm.now
                 vm.set(a,"time",ms)?
             }
+            "<init>(III)V" => {
+                let months = (b.to_i32().to_i64()+1900)*12+reg(args,2)?.to_i32().to_i64()
+                if months < 1677*12 || months >= 2263*12 { fail thrown("IllegalArgumentException","year out of range") }
+                let base = civil_ms((months/12).to_i32(),(months%12).to_i32(),1)?
+                let ms = base+(reg(args,3)?.to_i32().to_i64()-1)*86400000
+                let _ = civil(ms)?
+                vm.set(a,"time",ms.to_u64())?
+            }
+            "getYear()I" | "getMonth()I" | "getDay()I" | "getDate()I" => {
+                let t = civil(vm.field(a,"time")?.to_i64())?
+                let value = match sig {
+                    "getYear()I" => t.date.year-1900
+                    "getMonth()I" => calendar_field(t,2)?
+                    "getDay()I" => calendar_field(t,7)?-1
+                    _ => calendar_field(t,5)?
+                }
+                return .Some(integer(value))
+            }
             "<init>(J)V" | "setTime(J)V" => vm.set(a,"time",pair(args,1)?)?
             "getTime()J" => return .Some(wide(vm.field(a,"time")?))
             "equals(Ljava/lang/Object;)Z" => return .Some(truth(b != 0 && apk.is_a(vm.get(b)?.ty,DATE) &&

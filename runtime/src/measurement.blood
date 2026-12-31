@@ -66,6 +66,11 @@ fn on_measure(apk: Apk, mut vm: Vm, h: u64, w: u64, height: u64) needs { Platfor
         let remaining = (spec & SIZE_MASK).to_f64() - if horizontal { vm.views[i].padding[0]+vm.views[i].padding[2] }
             else { vm.views[i].padding[1]+vm.views[i].padding[3] }
         let weight = 0.0f64
+        let cols = if vm.views[i].kind == "GridView" {
+            grid_columns(vm.views[i], (w & SIZE_MASK).to_f64() - vm.views[i].padding[0] - vm.views[i].padding[2])
+        } else { 0u64 }
+        let count = 0u64
+        let row_height = 0.0f64
         for child in children {
             let item = vm.view(child)?
             if item.visible == 8 { continue }
@@ -97,8 +102,22 @@ fn on_measure(apk: Apk, mut vm: Vm, h: u64, w: u64, height: u64) needs { Platfor
             let v = vm.view(child)?
             let cw = (vm.field(child, "measuredWidth")? & 0xffffff).to_f64()+v.margins[0]+v.margins[2]
             let ch = (vm.field(child, "measuredHeight")? & 0xffffff).to_f64()+v.margins[1]+v.margins[3]
+            if cols != 0 {
+                if count % cols == 0 {
+                    if count != 0 { size += row_height + positive(vm.views[i].vertical_gap) }
+                    row_height = 0.0
+                }
+                width = std.num.max(width,cw)
+                row_height = std.num.max(row_height,ch)
+                count += 1
+                continue
+            }
             if horizontal { width += cw } else { width = std.num.max(width,cw) }
             if vertical { size += ch } else { size = std.num.max(size,ch) }
+        }
+        if cols != 0 {
+            size += row_height
+            width = width*cols.to_f64()+positive(vm.views[i].horizontal_gap)*(cols-1).to_f64()
         }
         width += vm.views[i].padding[0]+vm.views[i].padding[2]
         size += vm.views[i].padding[1]+vm.views[i].padding[3]

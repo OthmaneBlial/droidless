@@ -92,7 +92,15 @@ fn run_job(apk: Apk, mut vm: Vm, mut job: Job) needs { Platform } fails { Error 
         if job.wait.reason == "sleep" || job.wait.reason == "join" || job.wait.reason == "loop" {
             vm.set(thread, "woke", 1)?
         }
-        let _ = execute(apk, mut vm, 0)?
+        let result = execute(apk, mut vm, 0)?
+        if job.delivery == "load" { load_complete(mut vm,job.task,thread,result.bits)? }
+    } else if job.delivery == "load" {
+        let value = call(apk,mut vm,"","loadInBackground()Ljava/lang/Object;",[job.task])?
+        load_complete(mut vm,job.task,thread,value.bits)?
+    } else if job.delivery == "contentChanged" {
+        let _ = call(apk,mut vm,"","onChange(Z)V",[job.task,0])?
+    } else if job.delivery == "loadResult" {
+        load_result(apk,mut vm,job.task)?
     } else if job.delivery == "slide" {
         slide_frame(apk,mut vm,job.task)?
     } else if job.delivery == "hold" {

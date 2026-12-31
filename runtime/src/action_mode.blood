@@ -52,8 +52,7 @@ fn modal_check(apk: Apk, mut vm: Vm, list: u64, pos: u64, select: bool) needs { 
     if mode == 0 && select { mode = start_mode(apk,mut vm,list)? }
     if mode == 0 || vm.field(list,"actionMode")? != mode { return }
     let cb = vm.field(mode,"listener")?
-    let adapter = vm.field(list,"adapter")?
-    let id = call(apk,mut vm,"","getItemId(I)J",[adapter,pos])?.bits
+    let id = row_id(apk,mut vm,list,pos)?
     check_rows(apk,mut vm,list,pos,select)?
     let _ = call(apk,mut vm,"","onItemCheckedStateChanged(Landroid/view/ActionMode;IJZ)V",
         [cb,mode,pos,id & NONE,id >> 32,truth(select).bits])?

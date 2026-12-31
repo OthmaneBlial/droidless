@@ -121,6 +121,28 @@ fn measure_scroll(apk: Apk, mut vm: Vm, h: u64, bounds: Rect, rows: [Rect]) need
     let x = vm.field(h,"scrollX")?.to_i32()
     let y = vm.field(h,"scrollY")?.to_i32()
     update_scroll(apk,mut vm,h,x,y)?
+    let listener = vm.field(h,"listScroll")?
+    if vm.view(h)?.kind == "ListView" || vm.view(h)?.kind == "GridView" || vm.view(h)?.kind == "ExpandableListView" {
+        let start = vm.field(h,"scrollY")?.to_i32().to_f64()
+        let first = 0u64
+        let count = 0u64
+        let last = NONE
+        for n in 0..rows.len() {
+            if rows[n].height <= 0.0 || rows[n].y + rows[n].height <= start || rows[n].y >= start+extent { continue }
+            if count == 0 { first = n }
+            last = n
+            count += 1
+        }
+        vm.set(h,"firstVisible",first)?
+        vm.set(h,"lastVisible",last)?
+        if listener == 0 { return }
+        let state = 1+first+(count<<16)+(rows.len()<<32)
+        if vm.field(h,"scrollSignature")? != state || vm.field(h,"scrollPosition")? != start.to_u64() {
+            vm.set(h,"scrollSignature",state)?
+            vm.set(h,"scrollPosition",start.to_u64())?
+            let _ = call(apk,mut vm,"","onScroll(Landroid/widget/AbsListView;III)V",[listener,h,first,count,rows.len()])?
+        }
+    }
 }
 
 // Layout coordinates stay stable. Drawing, hit testing and wheel targeting use the same shifted rows.

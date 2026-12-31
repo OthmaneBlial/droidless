@@ -1,0 +1,197 @@
+namespace droidless
+
+const LOADERS: str = "Landroid/app/LoaderManager;"
+const LOADER: str = "Landroid/content/Loader;"
+const ASYNC_LOADER: str = "Landroid/content/AsyncTaskLoader;"
+const LOAD_OBSERVER: str = "Landroid/content/Loader$$ForceLoadContentObserver;"
+const CONTENT_OBSERVER: str = "Landroid/database/ContentObserver;"
+
+fn send_load(apk: Apk, mut vm: Vm, loader: u64) needs { Platform } fails { Error } {
+    let cb = vm.field(loader,"callback")?
+    if cb == 0 || vm.field(loader,"started")? == 0 || vm.field(loader,"abandoned")? != 0 { return }
+    let data = vm.field(loader,"data")?
+    vm.set(loader,"delivered",1)?
+    vm.set(loader,"pendingDelivery",0)?
+    let _ = call(apk,mut vm,"","onLoadFinished(Landroid/content/Loader;Ljava/lang/Object;)V",[cb,loader,data])?
+}
+
+fn loader_state(apk: Apk, mut vm: Vm, loader: u64, stage: str) needs { Platform } fails { Error } {
+    let started = vm.field(loader,"started")? != 0
+    if stage == "Start" && !started {
+        let _ = call(apk,mut vm,"","startLoading()V",[loader])?
+        if vm.field(loader,"pendingDelivery")? != 0 { send_load(apk,mut vm,loader)? }
+    }
+    if (stage == "Stop" || stage == "Destroy") && started {
+        let _ = call(apk,mut vm,"","stopLoading()V",[loader])?
+    }
+    if stage == "Destroy" {
+        let cb = vm.field(loader,"callback")?
+        if cb != 0 && vm.field(loader,"delivered")? != 0 {
+            let _ = call(apk,mut vm,"","onLoaderReset(Landroid/content/Loader;)V",[cb,loader])?
+        }
+        vm.set(loader,"callback",0)?
+        let _ = call(apk,mut vm,"","reset()V",[loader])?
+    }
+}
+
+fn loader_phase(apk: Apk, mut vm: Vm, host: u64, stage: str) needs { Platform } fails { Error } {
+    let m = vm.field(host,"loaders")?
+    if m == 0 || (stage != "Start" && stage != "Stop" && stage != "Destroy") { return }
+    let members = vm.get(m)?.items.clone()
+    for loader in members { loader_state(apk,mut vm,loader,stage)? }
+    if stage == "Destroy" { vm.set(host,"loaders",0)? }
+}
+
+fn loader_manager(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let manager = reg(args,0)?
+    if sig != "getLoader(I)Landroid/content/Loader;" && !sig.starts_with("initLoader(") { return .None }
+    let id = reg(args,1)?
+    let host = vm.field(manager,"host")?
+    let key = "loader:$id"
+    let loader = vm.field(manager,key)?
+    if sig == "getLoader(I)Landroid/content/Loader;" { return .Some(single(loader)) }
+    if sig != "initLoader(ILandroid/os/Bundle;Landroid/app/LoaderManager$$LoaderCallbacks;)Landroid/content/Loader;" { return .None }
+    let cb = reg(args,3)?
+    if loader == 0 {
+        if vm.field(manager,"creating")? != 0 { fail thrown("IllegalStateException","nested loader creation") }
+        if vm.get(manager)?.items.len() >= 128 { fail problem("Activity loader limit") }
+        vm.set(manager,"creating",1)?
+        let result = try call(apk,mut vm,"","onCreateLoader(ILandroid/os/Bundle;)Landroid/content/Loader;",[cb,id,reg(args,2)?])
+        vm.set(manager,"creating",0)?
+        loader = result?.bits
+        if loader == 0 || !apk.is_a(vm.get(loader)?.ty,LOADER) || vm.field(loader,"manager")? != 0 {
+            fail thrown("IllegalArgumentException","expected fresh Loader")
+        }
+        vm.set(loader,"manager",manager)?
+        vm.set(loader,"id",id)?
+        vm.set(manager,key,loader)?
+        let i = vm.id(manager)?
+        vm.heap[i].items.push(loader)
+    }
+    vm.set(loader,"callback",cb)?
+    if vm.field(loader,"started")? != 0 && vm.field(loader,"ready")? != 0 { send_load(apk,mut vm,loader)? }
+    else if vm.field(host,"stage")? >= 3 { loader_state(apk,mut vm,loader,"Start")? }
+    .Some(single(loader))
+}
+
+// Preserve the return value even when loadInBackground had to yield a guest frame.
+fn load_complete(mut vm: Vm, loader: u64, thread: u64, value: u64) fails { Error } {
+    vm.set(thread,"alive",0)?
+    vm.set(loader,"worker",0)?
+    if vm.field(loader,"abandoned")? != 0 || vm.field(loader,"reset")? != 0 { return }
+    vm.set(loader,"pendingResult",value)?
+    enqueue(mut vm,Job {thread:vm.main_thread,task:loader,delivery:"loadResult",due:vm.now})?
+}
+
+fn load_worker(mut vm: Vm, h: u64) fails { Error } {
+    if vm.field(h,"worker")? != 0 { vm.set(h,"again",1)?; return }
+    cancel_delivery(mut vm,h,"loadResult")?
+    vm.set(h,"pendingResult",0)?
+    let thread = vm.alloc(THREAD)?
+    let name = vm.string("AsyncTaskLoader")?
+    vm.set(thread,"name",name)?
+    vm.set(thread,"started",1)?
+    vm.set(thread,"alive",1)?
+    vm.set(h,"worker",thread)?
+    enqueue(mut vm,Job {thread,task:h,delivery:"load",due:vm.now})?
+}
+
+fn load_result(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Error } {
+    let value = vm.field(h,"pendingResult")?
+    vm.set(h,"pendingResult",0)?
+    if vm.field(h,"again")? != 0 {
+        vm.set(h,"again",0)?
+        let _ = call(apk,mut vm,"","onCanceled(Ljava/lang/Object;)V",[h,value])?
+        load_worker(mut vm,h)?
+    } else {
+        let _ = call(apk,mut vm,"","deliverResult(Ljava/lang/Object;)V",[h,value])?
+    }
+}
+
+fn loader_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    if owner == LOADERS { return loader_manager(apk,mut vm,sig,args)? }
+    if owner == LOAD_OBSERVER {
+        if sig == "<init>(Landroid/content/Loader;)V" { vm.set(h,"loader",b)? }
+        else if sig == "onChange(Z)V" {
+            let loader = vm.field(h,"loader")?
+            let _ = call(apk,mut vm,"","onContentChanged()V",[loader])?
+        } else { return .None }
+        return .Some(ResultWord {})
+    }
+    match sig {
+        "<init>(Landroid/content/Context;)V" => {
+            vm.set(h,"context",vm.application)?
+            vm.set(h,"reset",1)?
+        }
+        "getId()I" => return .Some(single(vm.field(h,"id")?))
+        "getContext()Landroid/content/Context;" => return .Some(single(vm.field(h,"context")?))
+        "isStarted()Z" => return .Some(single(vm.field(h,"started")?))
+        "isAbandoned()Z" => return .Some(single(vm.field(h,"abandoned")?))
+        "isReset()Z" => return .Some(single(vm.field(h,"reset")?))
+        "startLoading()V" => {
+            vm.set(h,"started",1)?
+            vm.set(h,"reset",0)?
+            vm.set(h,"abandoned",0)?
+            let _ = call(apk,mut vm,"","onStartLoading()V",[h])?
+        }
+        "stopLoading()V" => {
+            vm.set(h,"started",0)?
+            let _ = call(apk,mut vm,"","onStopLoading()V",[h])?
+        }
+        "forceLoad()V" => { let _ = call(apk,mut vm,"","onForceLoad()V",[h])? }
+        "onContentChanged()V" => {
+            if vm.field(h,"started")? != 0 { let _ = call(apk,mut vm,"","forceLoad()V",[h])? }
+            else { vm.set(h,"changed",1)? }
+        }
+        "takeContentChanged()Z" => {
+            let changed = vm.field(h,"changed")?
+            vm.set(h,"changed",0)?
+            return .Some(single(changed))
+        }
+        "onForceLoad()V" => if apk.is_a(vm.get(h)?.ty,ASYNC_LOADER) { load_worker(mut vm,h)? }
+        "deliverResult(Ljava/lang/Object;)V" => {
+            vm.set(h,"data",b)?
+            vm.set(h,"ready",1)?
+            vm.set(h,"pendingDelivery",1)?
+            send_load(apk,mut vm,h)?
+        }
+        "reset()V" | "abandon()V" => {
+            let reset = sig == "reset()V"
+            if !reset { vm.set(h,"abandoned",1)? }
+            let _ = call(apk,mut vm,"",if reset { "onReset()V" } else { "onAbandon()V" },[h])?
+            cancel_delivery(mut vm,h,"loadResult")?
+            if reset {
+                vm.set(h,"reset",1)?
+                for key in ["started","abandoned","changed","data","ready","again","pendingResult","pendingDelivery"] { vm.set(h,key,0)? }
+            }
+        }
+        "onStartLoading()V" | "onStopLoading()V" | "onCanceled(Ljava/lang/Object;)V" | "onReset()V" | "onAbandon()V" => {}
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+
+test "LoaderManager reuses a sleeping worker, dispatches on the main thread and resets" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/scheduling.apk")?)?
+        let vm = Vm {}
+        let ty = "Lorg/droidless/scheduling/LoadContract;"
+        try {
+            launch(apk,mut vm)?
+            let host = vm.foreground()?
+            let _ = call(apk,mut vm,ty,"start(Landroid/app/Activity;)V",[host])?
+            for expected in ["CW","CWD","CWDXR"] {
+                if expected == "CWDXR" { shutdown(apk,mut vm)? }
+                vm.collect()
+                pump(apk,mut vm)?
+                let report = call(apk,mut vm,ty,"report()Ljava/lang/String;",[])?.bits
+                let got = vm.text(report)?
+                if got != expected { fail problem("expected $expected, got $got") }
+                vm.now += 25
+            }
+        } catch { failure => { std.sys.Stdio.eprintln(describe(failure)); fail failure } }
+    }
+}

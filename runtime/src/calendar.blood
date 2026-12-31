@@ -195,6 +195,12 @@ fn android_date(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails {
             return .Some(single(order))
         }
         "is24HourFormat(Landroid/content/Context;)Z" => return .Some(truth(false))
+        "getLongDateFormat(Landroid/content/Context;)Ljava/text/DateFormat;" |
+        "getDateFormat(Landroid/content/Context;)Ljava/text/DateFormat;" => {
+            let fmt = vm.alloc(SIMPLE_DATE)?
+            vm.set(fmt,"style",if sig.starts_with("getLong") { 1u64 } else { 3u64 })?
+            return .Some(single(fmt))
+        }
         "getTimeFormat(Landroid/content/Context;)Ljava/text/DateFormat;" => {
             let fmt = vm.alloc(SIMPLE_DATE)?
             vm.set(fmt,"clock",1)?

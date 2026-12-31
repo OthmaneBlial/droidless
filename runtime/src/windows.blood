@@ -12,17 +12,16 @@ fn set_activity_content(apk: Apk, mut vm: Vm, host: u64, content: u64, append: b
     vm.attach(apk,container,content,-1)?
 }
 
-fn navigation_spinner(apk: Apk, mut vm: Vm, bar: u64) -> u64 needs { Platform } fails { Error } {
-    let spinner = vm.field(bar,"spinner")?
-    if spinner != 0 { return spinner }
+fn bar_container(apk: Apk, mut vm: Vm, bar: u64) -> u64 needs { Platform } fails { Error } {
     let host = vm.field(bar,"context")?
+    if vm.field(bar,"strip")? != 0 { return vm.field(bar,"strip")? }
     let root = vm.field(host,"content")?
     let outer = panel_widget(apk,mut vm,bar,0,"LinearLayout")?
     let i = vm.view_id(outer)?
     vm.views[i].orientation = 1
     vm.views[i].height = -1.0
-    let list = panel_widget(apk,mut vm,bar,outer,"Spinner")?
-    vm.set(bar,"spinner",list)?
+    let strip = panel_widget(apk,mut vm,bar,outer,"LinearLayout")?
+    vm.set(bar,"strip",strip)?
     let main = panel_widget(apk,mut vm,bar,outer,"FrameLayout")?
     let frame = vm.view_id(main)?
     vm.views[frame].id = 0x01020002
@@ -31,6 +30,16 @@ fn navigation_spinner(apk: Apk, mut vm: Vm, bar: u64) -> u64 needs { Platform } 
     if root != 0 { vm.attach(apk,main,root,-1)? }
     vm.set(host,"content",outer)?
     vm.custom_layout = true
+    strip
+}
+
+fn navigation_spinner(apk: Apk, mut vm: Vm, bar: u64) -> u64 needs { Platform } fails { Error } {
+    let spinner = vm.field(bar,"spinner")?
+    if spinner != 0 { return spinner }
+    let outer = bar_container(apk,mut vm,bar)?
+    let list = panel_widget(apk,mut vm,bar,0,"Spinner")?
+    vm.attach(apk,outer,list,0)?
+    vm.set(bar,"spinner",list)?
     list
 }
 
@@ -50,9 +59,25 @@ fn bar_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> ne
         if list == 0 || vm.field(h,"mode")? != 1 { fail thrown("IllegalStateException","no list navigation") }
         if sig.starts_with("get") { return .Some(single(vm.field(list,"value")?)) }
         control_value(apk,mut vm,list,b,false)?
+    } else if sig == "setBackgroundDrawable(Landroid/graphics/drawable/Drawable;)V" {
+        let strip = bar_container(apk,mut vm,h)?
+        let _ = call(apk,mut vm,"",sig,[strip,b])?
+    } else if sig == "getCustomView()Landroid/view/View;" { return .Some(single(vm.field(h,"customView")?)) }
+    else if sig == "setCustomView(Landroid/view/View;)V" {
+        let outer = bar_container(apk,mut vm,h)?
+        let old = vm.field(h,"customView")?
+        if old != 0 { vm.detach(apk,outer,old)? }
+        if b != 0 { vm.attach(apk,outer,b,0)? }
+        vm.set(h,"customView",b)?
     } else if sig == "setIcon(I)V" { vm.set(h,"icon",b)? }
     else if sig == "show()V" || sig == "hide()V" { vm.set(h,"hidden",truth(sig == "hide()V").bits)? }
+    else if sig == "setDisplayShowCustomEnabled(Z)V" { let _ = display_api(mut vm,sig,args)? }
     else { return display_api(mut vm,sig,args)? }
+    let custom = vm.field(h,"customView")?
+    if custom != 0 {
+        let i = vm.view_id(custom)?
+        vm.views[i].visible = if vm.field(h,"hidden")? == 0 && vm.field(h,"display")? & 16 != 0 { 0u64 } else { 8u64 }
+    }
     let list = vm.field(h,"spinner")?
     if list != 0 {
         let i = vm.view_id(list)?

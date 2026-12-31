@@ -126,6 +126,11 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
             if vm.get(list)?.items.contains(b) != add { vm.subscribe(list,b,add)? }
         }
         "getLayoutInflater()Landroid/view/LayoutInflater;" => return .Some(single(vm.inflater(h)?))
+        "getLoaderManager()Landroid/app/LoaderManager;" => {
+            let m = vm.child(h,"loaders",LOADERS)?
+            vm.set(m,"host",h)?
+            return .Some(single(m))
+        }
         "getFragmentManager()Landroid/app/FragmentManager;" => {
             let m = vm.child(h, "fragments", MANAGER)?
             vm.set(m, "host", h)?
@@ -177,6 +182,9 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     if owner == VELOCITY { return velocity_api(mut vm, sig, args)? }
     if owner == "Landroid/view/Gravity;" { return gravity_api(mut vm, sig, args)? }
     if owner == "Landroid/view/View$$MeasureSpec;" { return measure_spec(sig, args)? }
+    if owner == LOADERS || owner == LOAD_OBSERVER || owner == LOADER || owner == ASYNC_LOADER {
+        return loader_api(apk,mut vm,owner,sig,args)?
+    }
     if owner == ACTION_MODE { return action_mode_api(apk,mut vm,sig,args)? }
     if owner == MENU || owner == MENU_ITEM || owner == MENU_INFLATER { return menu_api(apk,mut vm,owner,sig,args)? }
     if owner == TOAST { return toast_api(apk,mut vm,sig,args)? }
