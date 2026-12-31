@@ -175,7 +175,7 @@
       "artifact_url": "https://f-droid.org/archive/com.omegavesko.holocounter_1.apk",
       "file": "HoloCounter.apk",
       "status": "interactive-subset",
-      "notes": "Tap twice, subtract once and reset through the APK's menu. Settings are untested.",
+      "notes": "Count up and down, reset, change the step to five through Options, then verify the saved step after restart.",
       "actions": [
         {
           "tap": [
@@ -206,12 +206,60 @@
         },
         {
           "expect": "0"
+        },
+        {
+          "menu": "Options"
+        },
+        {
+          "click": "Set Counter Step"
+        },
+        {
+          "expect": "1"
+        },
+        {
+          "focus": 0
+        },
+        {
+          "type": "5"
+        },
+        {
+          "click": "OK"
+        },
+        {
+          "expect": "5"
+        },
+        {
+          "back": true
+        },
+        {
+          "tap": [
+            120,
+            150
+          ]
+        },
+        {
+          "expect": "5"
         }
       ],
       "callbacks": [
         "Lcom/omegavesko/simplecounter/MainActivity;->increment(Landroid/view/View;)V",
         "Lcom/omegavesko/simplecounter/MainActivity;->decrement(Landroid/view/View;)V",
-        "Lcom/omegavesko/simplecounter/MainActivity;->reset()V"
+        "Lcom/omegavesko/simplecounter/MainActivity;->reset()V",
+        "Lcom/omegavesko/simplecounter/SettingsActivity$1;->onPreferenceChange(Landroid/preference/Preference;Ljava/lang/Object;)Z"
+      ],
+      "reopen": [
+        {
+          "menu": "Reset"
+        },
+        {
+          "tap": [
+            120,
+            150
+          ]
+        },
+        {
+          "expect": "5"
+        }
       ]
     },
     {
@@ -982,7 +1030,7 @@
       "artifact_url": "https://f-droid.org/archive/com.ciarang.tallyphant_5.apk",
       "file": "Tallyphant.apk",
       "status": "interactive-subset",
-      "notes": "Press + twice and − once to update the stored count from 1 to 3 to 2. Other tally settings are untested.",
+      "notes": "Press + twice and − once to count from 1 to 3 to 2. Edit the port, cancel, then reopen the dialog. UDP stays off.",
       "actions": [
         {
           "expect": "1 Elephant"
@@ -1004,12 +1052,50 @@
         },
         {
           "expect": "2 Elephant"
+        },
+        {
+          "menu": "Preferences"
+        },
+        {
+          "expect": "UDP Update",
+          "checked": false
+        },
+        {
+          "click": "Port"
+        },
+        {
+          "expect": "9999"
+        },
+        {
+          "focus": 0
+        },
+        {
+          "type": "2"
+        },
+        {
+          "click": "Cancel"
+        },
+        {
+          "click": "Port"
+        },
+        {
+          "expect": "9999"
+        },
+        {
+          "back": true
+        },
+        {
+          "back": true
+        },
+        {
+          "expect": "2 Elephant"
         }
       ],
       "callbacks": [
         "Lcom/ciarang/tallyphant/TallyphantActivity$ItemListAdapter$4;->onClick(Landroid/view/View;)V",
         "Lcom/ciarang/tallyphant/TallyphantActivity$ItemListAdapter$2;->onClick(Landroid/view/View;)V",
-        "Lcom/ciarang/tallyphant/DB;->updateCount(Ljava/lang/String;I)I"
+        "Lcom/ciarang/tallyphant/DB;->updateCount(Ljava/lang/String;I)I",
+        "Lcom/ciarang/tallyphant/Preferences;->onCreate(Landroid/os/Bundle;)V"
       ]
     },
     {

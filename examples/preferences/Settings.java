@@ -12,10 +12,16 @@ public final class Settings extends PreferenceActivity implements Preference.OnP
         super.onPostCreate(state);
         PreferenceManager.setDefaultValues(this, R.xml.settings, true);
         addPreferencesFromResource(R.xml.settings);
+        findPreference("step").setOnPreferenceChangeListener(this);
         findPreference("letter").setOnPreferenceChangeListener(this);
     }
 
     @Override public boolean onPreferenceChange(Preference pref, Object value) {
+        if ("step".equals(pref.getKey())) {
+            if ("0".equals(value)) return false;
+            pref.setSummary((String) value);
+            return true;
+        }
         ListPreference options = (ListPreference) pref;
         int n = options.findIndexOfValue((String) value);
         if (n == 1) return false;

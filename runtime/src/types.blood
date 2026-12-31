@@ -185,7 +185,8 @@ fn platform_parent(ty: str) -> str {
         | "Landroid/widget/TableLayout;"
         | "Landroid/widget/RadioGroup;" => "Landroid/widget/LinearLayout;"
         "Landroid/preference/PreferenceActivity;" => "Landroid/app/ListActivity;"
-        "Landroid/preference/ListPreference;" | "Landroid/preference/CheckBoxPreference;" |
+        "Landroid/preference/ListPreference;" | "Landroid/preference/EditTextPreference;" => "Landroid/preference/DialogPreference;"
+        "Landroid/preference/DialogPreference;" | "Landroid/preference/CheckBoxPreference;" |
         "Landroid/preference/PreferenceScreen;" | "Landroid/preference/PreferenceCategory;" => "Landroid/preference/Preference;"
         "Landroid/widget/TabHost;" => "Landroid/widget/FrameLayout;"
         "Landroid/widget/TabWidget;" => "Landroid/widget/LinearLayout;"

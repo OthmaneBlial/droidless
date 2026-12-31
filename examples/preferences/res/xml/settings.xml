@@ -3,5 +3,7 @@
     <CheckBoxPreference android:title="Active" android:key="active" android:defaultValue="true"/>
     <ListPreference android:title="Letters" android:key="letter" android:defaultValue="a"
         android:summary="Alpha" android:entries="@array/titles" android:entryValues="@array/values"/>
+    <EditTextPreference android:title="Step" android:dialogTitle="Change step" android:key="step"
+        android:defaultValue="3" android:inputType="number" android:selectAllOnFocus="true"/>
   </PreferenceCategory>
 </PreferenceScreen>

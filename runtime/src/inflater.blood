@@ -204,6 +204,7 @@ fn perform_click(apk: Apk, mut vm: Vm, h: u64) -> bool needs { Platform } fails 
     let listener = vm.views[i].listener
     let name = vm.views[i].xml_click.clone()
     if listener != 0 {
+        if vm.get(listener)?.ty == PREF_EDIT { open_text_setting(apk,mut vm,listener)?; return true }
         if vm.get(listener)?.ty == NOTIFICATION { open_notice(apk,mut vm,listener)?; return true }
         let _ = call(apk, mut vm, "", "onClick(Landroid/view/View;)V", [listener, h])?
         return true

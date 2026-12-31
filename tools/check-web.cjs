@@ -300,13 +300,14 @@ async function corpus(browser) {
         assert.equal(await page.locator('#package').textContent(), app.package);
       } else if (Array.isArray(step.expect)) {
         await page.waitForFunction(allowed =>
-          Array.from(document.querySelectorAll('#screen output')).filter(el => allowed.includes(el.textContent)).length === 1,
+          Array.from(document.querySelectorAll('#screen output')).filter(el => !el.closest('[inert]') && allowed.includes(el.textContent)).length === 1,
           step.expect);
       } else if ('expect' in step) {
         if (step.title) assert.equal(await page.locator('#name').textContent(), step.title);
         await page.waitForFunction(({expect, count = 1, font, contains, checked, strike, error, fits}) =>
           Array.from(document.querySelectorAll('#screen output, #screen input:not([type=range]), #screen textarea, #screen button'))
-            .filter(el => (contains ? (el.value || el.textContent).includes(expect) : (el.value || el.textContent) === expect) &&
+            .filter(el => !el.closest('[inert]') &&
+              (contains ? (el.value || el.textContent).includes(expect) : (el.value || el.textContent) === expect) &&
               (!fits || (el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)) &&
               (checked === undefined || el.getAttribute('aria-checked') === String(checked)) &&
               (strike === undefined || getComputedStyle(el).textDecorationLine.includes('line-through') === strike) &&

@@ -8,7 +8,7 @@ These results are for the Blood runtime. Each pass requires the interaction and 
 | [KasCalc 1.0](../tools/fetch-kascalc.sh) | 9 → √ → 3.0 and keyboard 7 − 5 = 2.0 | Pass | Pass | Pass | Menus untested |
 | [Notepad 1.0.0](../tools/fetch-notepad.sh) | Create, save, reopen, back up, edit, restore, delete, undo | Pass | Pass | Pass | Opt into storage for a page reload |
 | [SwpieView 1.3.2](../tools/fetch-swpieview.sh) | Select a folder → open JPEG → swipe through PNG and WebP → return to JPEG → toggle controls → Back | Pass | Pass | Pass | Automatic slideshow stops on worker UI access |
-| [Holo Counter 1.0](https://github.com/omegavesko/HoloCounter) | Increment twice → decrement → reset from menu | Pass | Pass | Pass | Settings untested |
+| [Holo Counter 1.0](https://github.com/omegavesko/HoloCounter) | Increment twice → decrement → reset → set step to 5 → increment → restart and increment by 5 | Pass | Pass | Pass | Custom title untested |
 | [Bad Pixel Detector 0.2](https://github.com/SibDev/BadPixels) | Swipe left twice, right once → red, green, red | Pass | Pass | Pass | Single pointer only |
 | [Simple Chess Clock 2.12.0](https://github.com/simenheg/simple-chess-clock) | Switch sides → pause → both clocks hold at 9:59 | Pass | Pass | Pass | No system ringtone or vibration |
 | [ND Filter 1.2](https://github.com/nciric/NDFilter) | Change shutter speed and filter → 1/250 s then 1/125 s | Pass | Pass | Pass | Drop-downs for Android number wheels |
@@ -16,7 +16,7 @@ These results are for the Blood runtime. Each pass requires the interaction and 
 | [Bodha Converter 1.0](https://github.com/dillbyrne/Bodha-Converter) | Enter 255 → Hex → ff → Binary → 11111111 | Pass | Pass | Pass | ASCII table untested |
 | [Charmap 1.0.1](https://github.com/kkinder/Charmap) | Greek and Coptic → Show Editor → Ωβ → scroll → tap the last cell → ΩβϿ | Pass | Pass | Pass | Clipboard is private to the VM |
 | [Cowsay 1.4](https://github.com/rorist/Cowsay-android) | Type Droidless → Say → Think → Paranoid eyes | Pass | Pass | Pass | Image export and sharing untested |
-| [Tallyphant 0.4](https://gitlab.com/CiaranG/tallyphant) | Use + twice and − once → 1, 2, 3, 2 | Pass | Pass | Pass | Editing tally settings untested |
+| [Tallyphant 0.4](https://gitlab.com/CiaranG/tallyphant) | Count 1 → 2 → 3 → 2, edit port → cancel → 9999 | Pass | Pass | Pass | UDP remains disabled |
 | [DieDroid 1.3.0](https://github.com/logomancer/diedroid) | Roll a d4 → verify 1 to 4 → roll a d3 in Dice Pool → verify 1 to 3 → Back | Pass | Pass | Pass | Single die per roll |
 | [Timesheet 1.5](https://github.com/ambrice/timesheet) | Add a billable task → start Design → stop it | Pass | Pass | Pass | Widget updates stay in the guest session |
 | [MoneyBalance 1.0](https://github.com/inguin/moneybalance) | Validate a title → replace Anna → add Pizza twice using autocomplete → verify $36.50 | Pass | Pass | Pass | Basic USD split. Currency picker untested |

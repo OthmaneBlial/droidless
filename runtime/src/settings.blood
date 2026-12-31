@@ -3,6 +3,7 @@ namespace droidless
 const PREF_ACTIVITY: str = "Landroid/preference/PreferenceActivity;"
 const PREF_SCREEN: str = "Landroid/preference/PreferenceScreen;"
 const PREF_LIST: str = "Landroid/preference/ListPreference;"
+const PREF_EDIT: str = "Landroid/preference/EditTextPreference;"
 const PREF_CHECK: str = "Landroid/preference/CheckBoxPreference;"
 
 fn default_store(apk: Apk, mut vm: Vm, host: u64) -> u64 needs { Platform } fails { Error } {
@@ -53,6 +54,7 @@ fn parse_settings(apk: Apk, mut vm: Vm, host: u64, id: u64) -> u64 needs { Platf
         let ty = match el.name {
             "CheckBoxPreference" => PREF_CHECK
             "ListPreference" => PREF_LIST
+            "EditTextPreference" => PREF_EDIT
             "PreferenceCategory" => "Landroid/preference/PreferenceCategory;"
             _ => fail problem("unsupported preference widget ${el.name}")
         }
@@ -79,9 +81,15 @@ fn parse_settings(apk: Apk, mut vm: Vm, host: u64, id: u64) -> u64 needs { Platf
             vm.set(pref,"labels",labels)?
             vm.set(pref,"values",values)?
         }
-        let kind = if ty == PREF_LIST { "Ljava/lang/String;" } else { wrapper_class("Z") }
+        if ty == PREF_EDIT {
+            let title = pref_text(apk,mut vm,el,"dialogTitle")?
+            vm.set(pref,"dialogTitle",title)?
+            vm.set(pref,"inputType",el.attr("inputType").data)?
+            vm.set(pref,"selectAllFocus",truth(el.attr("selectAllOnFocus").data != 0).bits)?
+        }
+        let kind = if ty == PREF_CHECK { wrapper_class("Z") } else { "Ljava/lang/String;" }
         if current == 0 && el.attr("defaultValue").kind != 0 {
-            if ty == PREF_LIST { current = pref_text(apk,mut vm,el,"defaultValue")? }
+            if ty != PREF_CHECK { current = pref_text(apk,mut vm,el,"defaultValue")? }
             else {
                 let v = apk.resources.resolved([],el.attr("defaultValue"),true)?.value
                 if v.kind != 18 { fail format_error("expected boolean preference") }
@@ -109,16 +117,19 @@ fn mount_settings(apk: Apk, mut vm: Vm, host: u64, screen: u64) needs { Platform
         let title = vm.text(vm.field(pref,"title")?)?
         let key = vm.text(vm.field(pref,"key")?)?
         let value = vm.field(store,key)?
-        let toggle = vm.get(pref)?.ty == PREF_CHECK
-        let label = panel_widget(apk,mut vm,screen,body,if toggle { "CheckBox" } else { "TextView" })?
+        let ty = vm.get(pref)?.ty.clone()
+        let kind = if ty == PREF_CHECK { "CheckBox" } else if ty == PREF_EDIT { "Button" } else { "TextView" }
+        let label = panel_widget(apk,mut vm,screen,body,kind)?
         let i = vm.view_id(label)?
         vm.views[i].text = move title
         vm.views[i].font_style = 1
         vm.views[i].margins[1] = 12.0
-        if toggle {
+        if ty == PREF_CHECK {
             vm.views[i].checked = value != 0 && vm.get(value)?.bits != 0
             vm.set(label,"setting",pref)?
-        } else if vm.get(pref)?.ty == PREF_LIST {
+        } else if ty == PREF_EDIT {
+            let _ = call(apk,mut vm,"","setOnClickListener(Landroid/view/View$$OnClickListener;)V",[label,pref])?
+        } else if ty == PREF_LIST {
             let picker = panel_widget(apk,mut vm,screen,body,"NumberPicker")?
             let labels = vm.field(pref,"labels")?
             let count = vm.get(labels)?.items.len()
@@ -132,7 +143,7 @@ fn mount_settings(apk: Apk, mut vm: Vm, host: u64, screen: u64) needs { Platform
             vm.views[j].content_description = vm.views[i].text.clone()
         }
         let summary = vm.field(pref,"summary")?
-        if summary != 0 || vm.get(pref)?.ty == PREF_LIST {
+        if summary != 0 || ty == PREF_LIST || ty == PREF_EDIT {
             let detail = panel_widget(apk,mut vm,screen,body,"TextView")?
             let j = vm.view_id(detail)?
             vm.views[j].text = vm.text(summary)?
@@ -144,12 +155,37 @@ fn mount_settings(apk: Apk, mut vm: Vm, host: u64, screen: u64) needs { Platform
     let _ = activity_call(apk,mut vm,"setContentView(Landroid/view/View;)V",[host,scroll])?
 }
 
+fn open_text_setting(apk: Apk, mut vm: Vm, pref: u64) needs { Platform } fails { Error } {
+    let store = vm.field(pref,"store")?
+    let key = vm.text(vm.field(pref,"key")?)?
+    let input = panel_widget(apk,mut vm,pref,0,"EditText")?
+    let kind = vm.field(pref,"inputType")?
+    if kind != 0 { let _ = call(apk,mut vm,"","setInputType(I)V",[input,kind])? }
+    vm.set(input,"selectAllFocus",vm.field(pref,"selectAllFocus")?)?
+    let _ = call(apk,mut vm,"","setText(Ljava/lang/CharSequence;)V",[input,vm.field(store,key)?])?
+    let builder = vm.alloc(ALERT_BUILDER)?
+    vm.set(builder,"base",vm.field(pref,"context")?)?
+    let title = vm.field(pref,"dialogTitle")?
+    vm.set(builder,"title",if title == 0 { vm.field(pref,"title")? } else { title })?
+    vm.set(builder,"view",input)?
+    let ok = vm.intern("OK")?
+    let cancel = vm.intern("Cancel")?
+    vm.set(builder,"label:1",ok)?
+    vm.set(builder,"label:2",cancel)?
+    vm.set(builder,"listener:1",pref)?
+    vm.set(builder,"dismiss",pref)?
+    let dialog = build_alert(apk,mut vm,builder)?
+    vm.set(dialog,"editor",input)?
+    vm.set(pref,"dialog",dialog)?
+    show_dialog(apk,mut vm,dialog)?
+}
+
 fn change_setting(apk: Apk, mut vm: Vm, pref: u64, selection: u64) -> bool needs { Platform } fails { Error } {
     let store = vm.field(pref,"store")?
     let key = vm.text(vm.field(pref,"key")?)?
     let value = if vm.get(pref)?.ty == PREF_CHECK {
         boxed(mut vm,wrapper_class("Z"),selection)?
-    } else {
+    } else if vm.get(pref)?.ty == PREF_EDIT { selection } else {
         vm.get(vm.field(pref,"values")?)?.items.get(selection) ?? fail problem("unknown preference option")
     }
     let listener = vm.field(pref,"listener")?
@@ -178,6 +214,21 @@ fn settings_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
             if !commit_prefs(apk,mut vm,edit)? { fail problem("preference default marker write failed") }
         }
         return .Some(ResultWord {})
+    }
+    if owner == PREF_EDIT && b != 0 && b == vm.field(a,"dialog")? {
+        if sig == ALERT_CHOICE {
+            vm.set(b,"accepted",truth(reg(args,2)? == 0xffffffff).bits)?
+            return .Some(ResultWord {})
+        }
+        if sig == "onDismiss(Landroid/content/DialogInterface;)V" {
+            vm.set(a,"dialog",0)?
+            if vm.field(b,"accepted")? != 0 {
+                let text = vm.view(vm.field(b,"editor")?)?.text.clone()
+                let value = vm.string(move text)?
+                let _ = change_setting(apk,mut vm,a,value)?
+            }
+            return .Some(ResultWord {})
+        }
     }
     if owner == PREF_ACTIVITY {
         match sig {
@@ -249,7 +300,21 @@ test "a PreferenceActivity persists XML defaults, allows a guest veto, and updat
                     if vm.view(h)?.kind == "TextView" && vm.view(h)?.text == "Gamma" { updated = true }
                 }
                 assert updated
+                for action in ["Cancel","Back","Veto","OK"] {
+                    event(apk,mut vm,"--click",0,"Step")?
+                    assert vm.top_dialog()? != 0
+                    let win = vm.field(vm.top_dialog()?,"window")?
+                    assert vm.text(vm.field(vm.field(win,"attributes")?,"title")?)? == "Change step"
+                    let input = edit(vm,0)?
+                    assert vm.view(input)?.text == "3" && vm.field(input,"selectAllFocus")? != 0
+                    event(apk,mut vm,"--input",0,if action == "Veto" { "0" } else { "5" })?
+                    assert vm.text(vm.field(store,"step")?)? == "3"
+                    if action == "Back" { event(apk,mut vm,"--back",0,"")? }
+                    else { event(apk,mut vm,"--click",0,if action == "Cancel" { action } else { "OK" })? }
+                    assert vm.top_dialog()? == 0
+                }
             }
+            assert vm.text(vm.field(store,"step")?)? == "5"
             assert vm.get(vm.field(store,"active")?)?.bits == 0
             assert vm.text(vm.field(store,"letter")?)? == "c"
             event(apk,mut vm,"--back",0,"")?
