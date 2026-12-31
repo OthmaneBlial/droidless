@@ -188,7 +188,12 @@ fn perform_click(apk: Apk, mut vm: Vm, h: u64) -> bool needs { Platform } fails 
     let cell = vm.field(h, "cell")?
     if cell != 0 && (vm.view(cell)?.kind == "ExpandableListView" || vm.field(cell, "itemClick")? != 0 || vm.field(cell, "choiceMode")? != 0) { return click_cell(apk, mut vm, cell, h)? }
     let toggle = !vm.views[i].check_role.is_empty() && vm.views[i].kind != "CheckedTextView" && vm.field(h,"clickable")? != 0
-    if toggle { let _ = call(apk,mut vm,"","toggle()V",[h])? }
+    if toggle {
+        let pref = vm.field(h,"setting")?
+        let next = truth(!vm.views[i].checked).bits
+        if pref != 0 && !change_setting(apk,mut vm,pref,next)? { return true }
+        let _ = call(apk,mut vm,"","toggle()V",[h])?
+    }
     let listener = vm.views[i].listener
     let name = vm.views[i].xml_click.clone()
     if listener != 0 {

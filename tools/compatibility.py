@@ -185,19 +185,25 @@ first = image_hashes[:1]
 assert "Start Slideshow" in gallery(viewer, first)
 gallery([*viewer, "--back"], image_hashes)
 print("PASS SwpieView full-screen image and Back to thumbnails")
-sequence = viewer.copy()
+# ImageViewActivity.onPostCreate posts its own hide message at 100 ms.
+assert "Start Slideshow" in gallery([*viewer, "--advance-ms", "99"], first)
+sequence = [*viewer, "--advance-ms", "100"]
+assert "Start Slideshow" not in gallery(sequence, first)
 for side, index in [(1, 1), (1, 2), (1, 2), (-1, 1), (-1, 0), (-1, 0)]:
     for action, dx in [("down", 145), ("move", 65), ("move", -15), ("up", -105)]:
         sequence.extend(["--touch", action, str(195 + side * dx), "350", "--advance-ms", "20"])
     gallery(sequence, [image_hashes[index]])
 tap = ["--tap", "200", "330", "--advance-ms", "300", "--advance-ms", "300"]
-assert "Start Slideshow" not in gallery([*sequence, *tap], first)
-assert "Start Slideshow" in gallery([*sequence, *tap, *tap], first)
-print("PASS SwpieView bounded next/previous swipes and confirmed taps hide/restore controls")
+assert "Start Slideshow" not in gallery(sequence, first)
+assert "Start Slideshow" in gallery([*sequence, *tap], first)
+assert "Start Slideshow" not in gallery([*sequence, *tap, *tap], first)
+print("PASS SwpieView post-create hide, bounded swipes and confirmed taps restore/hide controls")
 pressed = [*viewer, "--touch", "down", "320", "822"]
 # These counterintuitive labels are set by the APK in its own touch listener.
 assert "Start Slideshow" in gallery(pressed, first)
-assert "Stop Slideshow" in gallery([*pressed, "--advance-ms", "20", "--touch", "up", "320", "822", "--advance-ms", "20000"], first)
+released = [*pressed, "--advance-ms", "20", "--touch", "up", "320", "822"]
+assert "Stop Slideshow" in gallery(released, first)
+assert "Stop Slideshow" in gallery([*released, "--advance-ms", "20000", *tap], first)
 gallery([*pressed, "--advance-ms", "20000"], first, error="UI access from worker")
 print("PASS SwpieView slideshow diagnosis, tap starts/cancels and held task rejects worker UI access")
 if args.gallery:

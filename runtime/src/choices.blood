@@ -58,6 +58,8 @@ fn control_value(apk: Apk, mut vm: Vm, h: u64, value: u64, user: bool) needs { P
     if user && vm.view(h)?.kind == "Spinner" && vm.field(h,"count")? == 0 { fail problem("empty spinner") }
     let next = if value.to_i32() < 0 { low } else { std.num.clamp(value,low,high) }
     let previous = vm.field(h,"value")?
+    let pref = vm.field(h,"setting")?
+    if user && pref != 0 && previous != next && !change_setting(apk,mut vm,pref,next)? { return }
     let cb = vm.field(h,"change")?
     if user && seek && cb != 0 { let _ = call(apk,mut vm,"","onStartTrackingTouch(Landroid/widget/SeekBar;)V",[cb,h])? }
     vm.set(h,"value",next)?

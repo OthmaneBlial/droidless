@@ -96,10 +96,7 @@ fn pref_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord>
     if vm.heap[i].ty != owner { fail problem("invalid preference receiver") }
     if owner == PREFS {
         if sig == "edit()Landroid/content/SharedPreferences$$Editor;" {
-            let editor = vm.alloc(EDITOR)?
-            let j = vm.id(editor)?
-            vm.heap[j].items.push(h)
-            return .Some(single(editor))
+            return .Some(single(new_editor(mut vm,h)?))
         }
         if sig == "contains(Ljava/lang/String;)Z" { return .Some(truth(vm.heap[i].fields.contains(vm.text(b)?))) }
         let kind = extra_type(sig)

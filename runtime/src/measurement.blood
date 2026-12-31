@@ -57,7 +57,7 @@ fn on_measure(apk: Apk, mut vm: Vm, h: u64, w: u64, height: u64) needs { Platfor
         width = intrinsic.width-v.margins[0]-v.margins[2]
         size = intrinsic.height-v.margins[1]-v.margins[3]
         if v.kind.ends_with("TextView") || v.kind == "Button" || v.kind == "EditText" {
-            if w & MODE_MASK == 0 { width = units(v.text).to_f64()*v.text_size*0.6 + 24.0 + v.padding[0]+v.padding[2] }
+            if w & MODE_MASK == 0 { width = std.text.str_width(v.text).to_f64()*v.text_size*0.6 + 24.0 + v.padding[0]+v.padding[2] }
         }
     } else {
         let horizontal = linear(vm.views[i]) && vm.views[i].orientation == 0

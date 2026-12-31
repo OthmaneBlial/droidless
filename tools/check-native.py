@@ -129,8 +129,14 @@ with tempfile.TemporaryDirectory() as tmp:
                          {"expect": "Café"}], data=tmp)
         replay(notepad, [{"click": "Café"}, {"expect": "Body"}], data=tmp)
         replay(apk("swpieview-1.3.2.apk", "org.voidptr.swpieview"),
-               [{"images": 3}, {"image": True}, {"images": 1}, {"back": True}, {"images": 3}],
-               setup=["--documents", assets])
+               [{"images": 3}, {"image": True, "wait_ms": 550}, {"images": 1},
+                {"expect": "Start Slideshow", "count": 0},
+                {"hold": [200, 320, 45], "wait_ms": 710}, {"expect": "Start Slideshow"},
+                {"hold": [200, 320, 45], "wait_ms": 710}, {"expect": "Start Slideshow", "count": 0},
+                {"back": True}, {"images": 3}],
+               setup=["--documents", assets],
+               callbacks=["Lorg/voidptr/swpieview/ImageViewActivity;->onPostCreate(Landroid/os/Bundle;)V",
+                          "Lorg/voidptr/swpieview/ImageViewActivity;->toggle()V"])
         reference = json.loads((root / "compatibility/simple-calculator.json").read_text())
         calc = apk("SimpleCalculator.apk", "uk.ac.nott.cs.itxpm")
         for case in reference["scenarios"]:

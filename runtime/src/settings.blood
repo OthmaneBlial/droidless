@@ -1,0 +1,270 @@
+namespace droidless
+
+const PREF_ACTIVITY: str = "Landroid/preference/PreferenceActivity;"
+const PREF_SCREEN: str = "Landroid/preference/PreferenceScreen;"
+const PREF_LIST: str = "Landroid/preference/ListPreference;"
+const PREF_CHECK: str = "Landroid/preference/CheckBoxPreference;"
+
+fn default_store(apk: Apk, mut vm: Vm, host: u64) -> u64 needs { Platform } fails { Error } {
+    if !apk.is_a(vm.get(host)?.ty,"Landroid/content/Context;") { fail problem("invalid preference context") }
+    preferences(mut vm,"${apk.manifest.package}_preferences",0)?
+}
+
+fn new_editor(mut vm: Vm, store: u64) -> u64 fails { Error } {
+    let editor = vm.alloc(EDITOR)?
+    let i = vm.id(editor)?
+    vm.heap[i].items.push(store)
+    editor
+}
+
+fn pref_text(apk: Apk, mut vm: Vm, el: Element, key: str) -> u64 fails { Error } {
+    let value = el.attr(key)
+    if value.kind == 0 { return 0 }
+    let v = apk.resources.resolved([],value,true)?.value
+    if v.kind == 0 { return 0 }
+    vm.string(value_text(v))?
+}
+
+fn entry_index(vm: Vm, pref: u64, value: u64) -> u64 fails { Error } {
+    if value == 0 { return 0xffffffff }
+    let entries = vm.get(vm.field(pref,"values")?)?.items
+    let n = entries.len()
+    while n > 0 {
+        n -= 1
+        if vm.text(entries[n])? == vm.text(value)? { return n }
+    }
+    0xffffffff
+}
+
+fn parse_settings(apk: Apk, mut vm: Vm, host: u64, id: u64) -> u64 needs { Platform } fails { Error } {
+    let store = default_store(apk,mut vm,host)?
+    let path = apk.resources.string(id)?
+    let .Some(data) = apk.files.get_view(path) else { fail resource_fault(id) }
+    if data.len() > MIB { fail problem("preference XML larger than 1 MiB") }
+    let nodes = binary_xml(data.view_of())?
+    if nodes[0].name != "PreferenceScreen" || nodes.len() > 512 { fail problem("expected a bounded PreferenceScreen") }
+    let screen = vm.alloc(PREF_SCREEN)?
+    vm.set(screen,"store",store)?
+    vm.set(screen,"context",host)?
+    let editor = new_editor(mut vm,store)?
+    let keys = Map.new<str,u64>()
+    for n in 1..nodes.len() {
+        let el = nodes[n]
+        let ty = match el.name {
+            "CheckBoxPreference" => PREF_CHECK
+            "ListPreference" => PREF_LIST
+            "PreferenceCategory" => "Landroid/preference/PreferenceCategory;"
+            _ => fail problem("unsupported preference widget ${el.name}")
+        }
+        let pref = vm.alloc(ty)?
+        let i = vm.id(screen)?
+        vm.heap[i].items.push(pref)
+        vm.set(pref,"context",host)?
+        vm.set(pref,"store",store)?
+        for k in ["title","summary","key"] {
+            let v = pref_text(apk,mut vm,el,k)?
+            vm.set(pref,k,v)?
+        }
+        if el.name == "PreferenceCategory" { continue }
+        if !el.children.is_empty() { fail format_error("preference with nested children") }
+        let key = vm.text(vm.field(pref,"key")?)?
+        if key.is_empty() || keys.contains(key) { fail format_error("empty or duplicate preference key") }
+        keys.insert(key.clone(),pref)
+        let current = vm.field(store,key)?
+        if ty == PREF_LIST {
+            let labels = string_array(apk,mut vm,el.attr("entries").data)?
+            let values = string_array(apk,mut vm,el.attr("entryValues").data)?
+            let count = vm.get(labels)?.items.len()
+            if count == 0 || count > 4096 || count != vm.get(values)?.items.len() { fail format_error("invalid list preference options") }
+            vm.set(pref,"labels",labels)?
+            vm.set(pref,"values",values)?
+        }
+        let kind = if ty == PREF_LIST { "Ljava/lang/String;" } else { wrapper_class("Z") }
+        if current == 0 && el.attr("defaultValue").kind != 0 {
+            if ty == PREF_LIST { current = pref_text(apk,mut vm,el,"defaultValue")? }
+            else {
+                let v = apk.resources.resolved([],el.attr("defaultValue"),true)?.value
+                if v.kind != 18 { fail format_error("expected boolean preference") }
+                current = boxed(mut vm,kind,truth(v.data!=0).bits)?
+            }
+            vm.set(editor,key,current)?
+        }
+        if current != 0 && vm.get(current)?.ty != kind { fail thrown("ClassCastException","wrong preference type for $key") }
+    }
+    if vm.get(editor)?.fields.len() != 0 && !commit_prefs(mut vm,editor)? { fail problem("cannot persist preference defaults") }
+    screen
+}
+
+fn mount_settings(apk: Apk, mut vm: Vm, host: u64, screen: u64) needs { Platform } fails { Error } {
+    if vm.field(host,"screen")? != 0 { fail problem("appending multiple preference screens is unsupported") }
+    vm.set(host,"screen",screen)?
+    let store = vm.field(screen,"store")?
+    let scroll = panel_widget(apk,mut vm,screen,0,"ScrollView")?
+    let body = panel_widget(apk,mut vm,screen,scroll,"LinearLayout")?
+    let layout = vm.view_id(body)?
+    vm.views[layout].orientation = 1
+    vm.views[layout].padding = [16.0,12.0,16.0,12.0]
+    let items = vm.get(screen)?.items.clone()
+    for pref in items {
+        let title = vm.text(vm.field(pref,"title")?)?
+        let key = vm.text(vm.field(pref,"key")?)?
+        let value = vm.field(store,key)?
+        let toggle = vm.get(pref)?.ty == PREF_CHECK
+        let label = panel_widget(apk,mut vm,screen,body,if toggle { "CheckBox" } else { "TextView" })?
+        let i = vm.view_id(label)?
+        vm.views[i].text = move title
+        vm.views[i].font_style = 1
+        vm.views[i].margins[1] = 12.0
+        if toggle {
+            vm.views[i].checked = value != 0 && vm.get(value)?.bits != 0
+            vm.set(label,"setting",pref)?
+        } else if vm.get(pref)?.ty == PREF_LIST {
+            let picker = panel_widget(apk,mut vm,screen,body,"NumberPicker")?
+            let labels = vm.field(pref,"labels")?
+            let count = vm.get(labels)?.items.len()
+            let current = entry_index(vm,pref,value)?
+            if current >= count { fail problem("missing ListPreference selection for $key") }
+            vm.set(picker,"displayed",labels)?
+            vm.set(picker,"max",count-1)?
+            vm.set(picker,"value",current)?
+            vm.set(picker,"setting",pref)?
+            let j = vm.view_id(picker)?
+            vm.views[j].content_description = vm.views[i].text.clone()
+        }
+        let summary = vm.field(pref,"summary")?
+        if summary != 0 || vm.get(pref)?.ty == PREF_LIST {
+            let detail = panel_widget(apk,mut vm,screen,body,"TextView")?
+            let j = vm.view_id(detail)?
+            vm.views[j].text = vm.text(summary)?
+            vm.views[j].text_size = 15.0
+            if summary == 0 { vm.views[j].visible = 8 }
+            vm.set(pref,"description",detail)?
+        }
+    }
+    let _ = activity_call(apk,mut vm,"setContentView(Landroid/view/View;)V",[host,scroll])?
+}
+
+fn change_setting(apk: Apk, mut vm: Vm, pref: u64, selection: u64) -> bool needs { Platform } fails { Error } {
+    let store = vm.field(pref,"store")?
+    let key = vm.text(vm.field(pref,"key")?)?
+    let value = if vm.get(pref)?.ty == PREF_CHECK {
+        boxed(mut vm,wrapper_class("Z"),selection)?
+    } else {
+        vm.get(vm.field(pref,"values")?)?.items.get(selection) ?? fail problem("unknown preference option")
+    }
+    let listener = vm.field(pref,"listener")?
+    if listener != 0 && call(apk,mut vm,"","onPreferenceChange(Landroid/preference/Preference;Ljava/lang/Object;)Z",[listener,pref,value])?.bits == 0 { return false }
+    let editor = new_editor(mut vm,store)?
+    vm.set(editor,key,value)?
+    if !commit_prefs(mut vm,editor)? { fail problem("cannot persist preference") }
+    true
+}
+
+fn settings_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let a = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    if owner == "Landroid/preference/PreferenceManager;" {
+        if sig == "getDefaultSharedPreferences(Landroid/content/Context;)Landroid/content/SharedPreferences;" {
+            return .Some(single(default_store(apk,mut vm,a)?))
+        }
+        if sig != "setDefaultValues(Landroid/content/Context;IZ)V" { return .None }
+        let key = "_has_set_default_values"
+        let marker = preferences(mut vm,key,0)?
+        if reg(args,2)? != 0 || vm.field(marker,key)? == 0 {
+            let _ = parse_settings(apk,mut vm,a,b)?
+            let edit = new_editor(mut vm,marker)?
+            let set = boxed(mut vm,wrapper_class("Z"),1)?
+            vm.set(edit,key,set)?
+            if !commit_prefs(mut vm,edit)? { fail problem("preference default marker write failed") }
+        }
+        return .Some(ResultWord {})
+    }
+    if owner == PREF_ACTIVITY {
+        match sig {
+            "addPreferencesFromResource(I)V" => {
+                let screen = parse_settings(apk,mut vm,a,b)?
+                mount_settings(apk,mut vm,a,screen)?
+            }
+            "getPreferenceScreen()Landroid/preference/PreferenceScreen;" => return .Some(single(vm.field(a,"screen")?))
+            "findPreference(Ljava/lang/CharSequence;)Landroid/preference/Preference;" => {
+                let screen = vm.field(a,"screen")?
+                if screen != 0 {
+                    for pref in vm.get(screen)?.items {
+                        if vm.text(vm.field(pref,"key")?)? == vm.text(b)? { return .Some(single(pref)) }
+                    }
+                }
+                return .Some(single(0))
+            }
+            _ => return .None
+        }
+        return .Some(ResultWord {})
+    }
+    match sig {
+        "getContext()Landroid/content/Context;" => return .Some(single(vm.field(a,"context")?))
+        "getKey()Ljava/lang/String;" => return .Some(single(vm.field(a,"key")?))
+        "getSharedPreferences()Landroid/content/SharedPreferences;" => return .Some(single(vm.field(a,"store")?))
+        "getEditor()Landroid/content/SharedPreferences$$Editor;" => {
+            let store = vm.field(a,"store")?
+            return .Some(single(new_editor(mut vm,store)?))
+        }
+        "setOnPreferenceChangeListener(Landroid/preference/Preference$$OnPreferenceChangeListener;)V" => vm.set(a,"listener",b)?
+        "getEntries()[Ljava/lang/CharSequence;" => return .Some(single(vm.field(a,"labels")?))
+        "findIndexOfValue(Ljava/lang/String;)I" => return .Some(single(entry_index(vm,a,b)?))
+        "setSummary(Ljava/lang/CharSequence;)V" => {
+            vm.set(a,"summary",b)?
+            let label = vm.field(a,"description")?
+            if label != 0 {
+                let i = vm.view_id(label)?
+                vm.views[i].visible = if b == 0 { 8 } else { 0 }
+                let _ = call(apk,mut vm,"","setText(Ljava/lang/CharSequence;)V",[label,b])?
+            }
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+test "a PreferenceActivity persists XML defaults, allows a guest veto, and updates the visible summary" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/preferences.apk")?)?
+        let vm = Vm {}
+        launch(apk,mut vm)?
+        let parent = vm.foreground()?
+        let name = "org.droidless.preferences.Settings"
+        let store = default_store(apk,mut vm,parent)?
+        for n in 0..2 {
+            let open = vm.alloc(INTENT)?
+            let comp = vm.component_name(apk.manifest.package,name)?
+            vm.set(open,"component",comp)?
+            start_activity(apk,mut vm,parent,open,NONE)?
+            settle(apk,mut vm)?
+            if n == 0 {
+                assert vm.get(vm.field(store,"active")?)?.bits == 1
+                event(apk,mut vm,"--click",0,"Active")?
+                event(apk,mut vm,"--choose-at",0,"1")?
+                assert vm.text(vm.field(store,"letter")?)? == "a"
+                event(apk,mut vm,"--choose-at",0,"2")?
+                let updated = false
+                for h in vm.reachable()? {
+                    if vm.view(h)?.kind == "TextView" && vm.view(h)?.text == "Gamma" { updated = true }
+                }
+                assert updated
+            }
+            assert vm.get(vm.field(store,"active")?)?.bits == 0
+            assert vm.text(vm.field(store,"letter")?)? == "c"
+            event(apk,mut vm,"--back",0,"")?
+        }
+    }
+}
+
+test "a wrapping TextView reserves full width for Japanese glyphs and retains UTF-16 indices" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/preferences.apk")?)?
+        let vm = Vm {}
+        let h = vm.alloc("Landroid/widget/TextView;")?
+        let i = add_view(apk,mut vm,h,0)?
+        vm.views[i].text_size = 140.0
+        vm.views[i].text = "あ"
+        assert desired(vm,h,0)?.width >= 140.0 && units(vm.views[i].text) == 1
+    }
+}

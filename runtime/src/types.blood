@@ -179,6 +179,9 @@ fn platform_parent(ty: str) -> str {
         "Landroid/widget/TableRow;"
         | "Landroid/widget/TableLayout;"
         | "Landroid/widget/RadioGroup;" => "Landroid/widget/LinearLayout;"
+        "Landroid/preference/PreferenceActivity;" => "Landroid/app/ListActivity;"
+        "Landroid/preference/ListPreference;" | "Landroid/preference/CheckBoxPreference;" |
+        "Landroid/preference/PreferenceScreen;" | "Landroid/preference/PreferenceCategory;" => "Landroid/preference/Preference;"
         "Landroid/app/ListActivity;" | "Landroid/app/ExpandableListActivity;" => "Landroid/app/Activity;"
         "Landroid/app/IntentService;" => "Landroid/app/Service;"
         "Landroid/app/Activity;"

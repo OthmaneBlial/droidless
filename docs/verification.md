@@ -54,6 +54,7 @@ node tools/check-web.cjs --long-timers
 
 - The [pinned baseline](../benchmarks/rust-reference.md) records the pre-migration commands and results. Its [verification history](https://github.com/OthmaneBlial/droidless/blob/cf809ff87f694e3a598e749faff1e103109adf25/docs/verification.md) applies to that checkout.
 - The previous runtime explicitly disabled the support RecyclerView item animator during measurement. Blood keeps the app's animator. The [Counter layout contract](../examples/counter/TextLayoutContract.java) guards against clearing it. The Notepad replay advances the guest animation clock before checking that outgoing rows have disappeared.
+- Blood now invokes `onPostCreate` after the first `onStart`. SwpieView 1.3.2 uses that callback to schedule its own fullscreen transition. The [headless replay](../tools/compatibility.py) requires visible controls at 99 ms and hidden controls at 100 ms. The first confirmed tap now restores the controls and the second hides them. The original tap sequence started with visible controls. KanaDrill also creates its settings from this callback.
 - The current [reflection tests](reflection.md) cover selected primitive constructor arguments and declared field access. These contracts remain limited to the supported signatures.
 
 For timing boundaries, warm-up, sample counts and dispersion, see [benchmarks](../benchmarks/README.md).

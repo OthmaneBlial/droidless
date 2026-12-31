@@ -21,6 +21,8 @@ fn enter(apk: Apk, mut vm: Vm, ty: str, intent: u64) needs { Platform } fails { 
     fragment_phase(apk, mut vm, h, 2)?
     let _ = vm.child(h, "token", "Landroid/os/Binder;")?
     phase(apk, mut vm, h, "Start")?
+    let post = "onPostCreate(Landroid/os/Bundle;)V"
+    if apk.resolve(ty,post).is_some() { let _ = lifecycle(apk,mut vm,post,[h,0])? }
     phase(apk, mut vm, h, "Resume")?
 }
 
@@ -51,7 +53,7 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
     let b = reg(args, 1) ?? 0
     match sig {
         "onWindowAttributesChanged(Landroid/view/WindowManager$$LayoutParams;)V" => {}
-        "<init>()V" | "onRestart()V" | "onContentChanged()V" | "onActivityResult(IILandroid/content/Intent;)V" => {}
+        "<init>()V" | "onPostCreate(Landroid/os/Bundle;)V" | "onRestart()V" | "onContentChanged()V" | "onActivityResult(IILandroid/content/Intent;)V" => {}
         "onCreate(Landroid/os/Bundle;)V" | "onStart()V" | "onResume()V" | "onPause()V" |
         "onStop()V" | "onDestroy()V" => observers(apk, mut vm, sig, h, b)?
         "showDialog(I)V" | "showDialog(ILandroid/os/Bundle;)Z" | "dismissDialog(I)V" | "removeDialog(I)V" |
@@ -244,11 +246,7 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
         return .Some(single(0))
     }
     if owner == ACTION_BAR { return bar_api(mut vm,sig,args)? }
-    if owner == "Landroid/preference/PreferenceManager;" &&
-        sig == "getDefaultSharedPreferences(Landroid/content/Context;)Landroid/content/SharedPreferences;" {
-        if !apk.is_a(vm.get(reg(args,0)?)?.ty,"Landroid/content/Context;") { fail problem("invalid preference context") }
-        return .Some(single(preferences(mut vm,"${apk.manifest.package}_preferences",0)?))
-    }
+    if owner.starts_with("Landroid/preference/") && settings_api(apk,mut vm,owner,sig,args)? is .Some(v) { return .Some(v) }
     if owner == WINDOW { return window_api(apk, mut vm, sig, args)? }
     if owner == INFLATER { return inflater_api(apk, mut vm, sig, args)? }
     if app_service(apk, mut vm, owner, sig, args)? is .Some(v) { return .Some(v) }
@@ -275,7 +273,7 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
         if service_api(apk,mut vm,owner,sig,args)? is .Some(v) { return .Some(v) }
     }
     if (owner == LIST_ACTIVITY || owner == EXPAND_ACTIVITY) && list_activity(apk,mut vm,sig,args)? is .Some(v) { return .Some(v) }
-    if owner == "Landroid/app/Activity;" || owner == LIST_ACTIVITY || owner == EXPAND_ACTIVITY {
+    if owner == "Landroid/app/Activity;" || owner == LIST_ACTIVITY || owner == EXPAND_ACTIVITY || owner == PREF_ACTIVITY {
         if activity_call(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }
     }
     if owner == WINDOW_PARAMS && sig == "getTitle()Ljava/lang/CharSequence;" {

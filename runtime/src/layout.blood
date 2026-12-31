@@ -31,12 +31,13 @@ fn desired(vm: Vm, h: u64, depth: u64, wrap: u64 = 0) -> Rect fails { Error } {
     let children = vm.get(h)?.items
     if children.is_empty() {
         let font = std.num.clamp(positive(v.text_size), 10.0, 256.0)
-        let size = units(v.text).to_f64()
+        // UTF-16 indices stay in TextLayout. Intrinsic width needs full-width glyphs.
+        let size = std.text.str_width(v.text).to_f64()
         if v.kind == "Spinner" && v.width == -2.0 && vm.field(h,"count")? != 0 {
             let labels = vm.field(h,"displayed")?
             let n = vm.field(h,"value")?
             let idx = vm.array_pos(labels,n)?
-            size = units(vm.text(vm.heap[idx].items[n])?).to_f64()+3.0
+            size = std.text.str_width(vm.text(vm.heap[idx].items[n])?).to_f64()+3.0
         }
         if !v.check_role.is_empty() { size += 2.0 }
         w = std.num.max(48.0, size * font * 0.58 + 18.0)
@@ -305,8 +306,10 @@ fn node_json(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64) fails { Error
 // Respect explicit foreground colors even for apps designed for a dark theme.
 fn view_json(v: View, control: i32, caps: bool = false) -> str {
     let dark = control == 1 && !v.has_background && v.background == 0 && ink(v.text_color,0) == 0xff20212a
-    if !dark && !caps { return std.json.encode(v) }
+    let center = control == 2 && v.width == -2.0 && v.layout_gravity & 7 == 1 && v.gravity & 7 == 0
+    if !dark && !caps && !center { return std.json.encode(v) }
     let display = v.clone()
+    if center { display.gravity |= 1 }
     if dark {
         display.has_background = true
         display.background = 0xff303743

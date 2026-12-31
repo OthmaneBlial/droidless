@@ -44,9 +44,9 @@ fn managed_dialog(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultW
     .Some(ResultWord {})
 }
 
-fn alert_widget(apk: Apk, mut vm: Vm, dialog: u64, parent: u64, kind: str) -> u64 needs { Platform } fails { Error } {
+fn panel_widget(apk: Apk, mut vm: Vm, owner: u64, parent: u64, kind: str) -> u64 needs { Platform } fails { Error } {
     let h = vm.alloc(view_type(kind))?
-    let context = vm.field(dialog,"context")?
+    let context = vm.field(owner,"context")?
     let i = add_view(apk,mut vm,h,context)?
     vm.views[i].width = -1.0
     if parent != 0 { vm.attach(apk,parent,h,-1)? }
@@ -65,7 +65,7 @@ fn build_alert(apk: Apk, mut vm: Vm, builder: u64, existing: u64 = 0) -> u64 nee
         let listener = vm.field(builder,key)?
         set_listener(mut vm,dialog,"${key}Message",if key == "cancel" { 0x43u64 } else { 0x44u64 },listener)?
     }
-    let root = alert_widget(apk,mut vm,dialog,0,"LinearLayout")?
+    let root = panel_widget(apk,mut vm,dialog,0,"LinearLayout")?
     let i = vm.view_id(root)?
     vm.views[i].orientation = 1
     vm.views[i].padding = [16.0,12.0,16.0,12.0]
@@ -74,16 +74,16 @@ fn build_alert(apk: Apk, mut vm: Vm, builder: u64, existing: u64 = 0) -> u64 nee
     let icon = vm.field(builder,"icon")?
     if title != 0 {
         let _ = call(apk,mut vm,DIALOG,"setTitle(Ljava/lang/CharSequence;)V",[dialog,title])?
-        let row = alert_widget(apk,mut vm,dialog,root,"LinearLayout")?
+        let row = panel_widget(apk,mut vm,dialog,root,"LinearLayout")?
         if icon != 0 {
-            let holder = alert_widget(apk,mut vm,dialog,row,if icon == 0x01080027 { "TextView" } else { "ImageView" })?
+            let holder = panel_widget(apk,mut vm,dialog,row,if icon == 0x01080027 { "TextView" } else { "ImageView" })?
             let index = vm.view_id(holder)?
             vm.views[index].width = 38.0
             vm.views[index].height = 38.0
             if icon == 0x01080027 { vm.views[index].text = "⚠" }
             else { set_image(apk,mut vm,holder,icon,"resource")? }
         }
-        let label = alert_widget(apk,mut vm,dialog,row,"TextView")?
+        let label = panel_widget(apk,mut vm,dialog,row,"TextView")?
         let j = vm.view_id(label)?
         vm.views[j].id = 0x01020016
         vm.views[j].font_style = 1
@@ -92,10 +92,10 @@ fn build_alert(apk: Apk, mut vm: Vm, builder: u64, existing: u64 = 0) -> u64 nee
     }
     let text = vm.field(builder,"message")?
     if text != 0 {
-        let scroll = alert_widget(apk,mut vm,dialog,root,"ScrollView")?
+        let scroll = panel_widget(apk,mut vm,dialog,root,"ScrollView")?
         let box = vm.view_id(scroll)?
         vm.views[box].height = -1.0
-        let label = alert_widget(apk,mut vm,dialog,scroll,"TextView")?
+        let label = panel_widget(apk,mut vm,dialog,scroll,"TextView")?
         let j = vm.view_id(label)?
         vm.views[j].id = 0x0102000b
         vm.views[j].width = std.num.min(520.0,vm.width.to_f64()-64.0)
@@ -110,12 +110,12 @@ fn build_alert(apk: Apk, mut vm: Vm, builder: u64, existing: u64 = 0) -> u64 nee
         let label = vm.field(builder,"label:$n")?
         if label == 0 { continue }
         if row == 0 {
-            row = alert_widget(apk,mut vm,dialog,root,"LinearLayout")?
+            row = panel_widget(apk,mut vm,dialog,root,"LinearLayout")?
             let j = vm.view_id(row)?
             vm.views[j].height = 44.0
             vm.views[j].margins[1] = 4.0
         }
-        let button = alert_widget(apk,mut vm,dialog,row,"Button")?
+        let button = panel_widget(apk,mut vm,dialog,row,"Button")?
         let j = vm.view_id(button)?
         let which = integer(-n.to_i32()).bits
         vm.views[j].id = 0x01020018+n

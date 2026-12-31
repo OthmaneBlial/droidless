@@ -21,6 +21,8 @@ Look for `Result 7:-1:at finish:image/png`. Replace the second click with `--bac
 - Nested view groups compute separate painting and input bounds. Padding and `clipChildren` affect drawing. The [clip fixture](../examples/images/ClipContract.java) exercises seven combinations and XML inflation. Chrome also crops visible pixels at the input boundary when an ancestor allows painting outside it.
 - Horizontal and vertical `RelativeLayout` rules resolve independently. Wrapping a row accounts for siblings placed below another view. A true cycle on one axis fails with a layout diagnostic.
 
+[PreferenceActivity](../runtime/src/settings.blood) can load a single XML screen with categories, checkboxes and lists. List selections use their entry values. Defaults preserve existing choices. The [fixture](../examples/preferences/Settings.java) exercises a DEX listener that rejects an option. KanaDrill reads the saved order on a fresh launch. Intrinsic text width uses Blood’s Unicode column widths to accommodate Japanese glyphs. It remains an estimate.
+
 [TreeMap and TreeSet](../runtime/src/collections.blood) compare keys through guest `compareTo` or the supplied comparator. They use a sorted array and binary search. Mutating the collection inside a comparator invalidates the search. The Shopt replay also exercises `CREATE VIEW`, SQL joins and focus callbacks that commit edited prices.
 
 [ListActivity](../runtime/src/list_activity.blood) installs a default list or finds `android.R.id.list` in a custom layout. The [Android list contract](https://developer.android.com/reference/android/app/ListActivity) connects the empty view, adapter and `onListItemClick` callback.

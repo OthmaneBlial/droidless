@@ -29,12 +29,13 @@ These results are for the Blood runtime. Each pass requires the interaction and 
 | [Shopping List Calculator 2.5](https://github.com/buildsbyben/shopping-list-calc) | Add Tea → enter $3.25 → increase quantity → check off → reopen at $6.50 → uncheck | Pass | Pass | Pass | Default price input, tax and budget untested |
 | [Pomodoro 1.2](https://github.com/lithium/pomodoro) | Start work → watch the countdown → stop → restart and stop | Pass | Pass | Pass | In-session alarms only, no system ringtone or vibration |
 | [OpenTimer 2.2](https://github.com/wkillerud/hiofenigma-android) | Set six seconds → start → see countdown → hold to reset | Pass | Pass | Pass | No alarm outside the session |
+| [KanaDrill 1.1.0](https://archive.softwareheritage.org/browse/origin/https://github.com/jorgecastillo/KanaDrill/directory/) | Choose linear order → Train → あ, い, う → reopen → あ, い | Pass | Pass | Pass | Linear training only |
 
 The [Counter sample](../examples/counter/) and [other fixtures](../fixtures/generated/) are maintained here and counted separately. A pass refers to the path in that row. This is a compatibility experiment. Only use trusted APKs and isolated test data.
 
 ## Other public APKs
 
-Across 43 third-party binaries, 25 have a verified multi-action path. [SmallestAPK](https://github.com/krossovochkin/SmallestAPK/tree/c6e1063d8b6c3b3ad852db534a8ccd63b877e92e) displays **OK** headless, in AppKit and Chrome. It has no interactive path. The 17 cases below check the first failure on all three targets. A rejection during native startup happens before AppKit draws a window.
+Across 43 third-party binaries, 26 have a verified multi-action path. [SmallestAPK](https://github.com/krossovochkin/SmallestAPK/tree/c6e1063d8b6c3b3ad852db534a8ccd63b877e92e) displays **OK** headless, in AppKit and Chrome. It has no interactive path. The 16 cases below check the first failure on all three targets. A rejection during native startup happens before AppKit draws a window.
 
 The file stem in the second column is accepted by both commands. The [catalog](catalog.json) records the source, artifact URL, digest, full signature and first guest program counter when execution reached a DEX call.
 
@@ -45,7 +46,7 @@ python3 tools/check-contract.py --binary target/blood/droidless --corpus Scribbl
 
 | APK | File stem | Trigger | Headless | Native | Chrome | First blocker |
 |:--|:--|:--|:--:|:--:|:--:|:--|
-| Anstop 1.5 | `Anstop` | Open | Blocked | Blocked | Blocked | `PreferenceManager.setDefaultValues` |
+| Anstop 1.5 | `Anstop` | Open | Blocked | Blocked | Blocked | `DecimalFormat.setMinimumIntegerDigits` |
 | Budget 3.0 | `Budget` | Open | Blocked | Blocked | Blocked | `Activity.getLoaderManager` |
 | Color Picker 2.2 | `ColorPicker` | Open | Blocked | Blocked | Blocked | `AbsoluteLayout` |
 | Dew Point 1.06-21 | `DewPoint` | Open | Blocked | Blocked | Blocked | `classes.dex: format: DEX SHA-1 mismatch` |
@@ -54,7 +55,6 @@ python3 tools/check-contract.py --binary target/blood/droidless --corpus Scribbl
 | Geological Time Scale 0.7.1 | `TimeScale` | Open | Blocked | Blocked | Blocked | `DocumentBuilderFactory.newInstance` |
 | Giant Stopwatch 1.31 | `Stopwatch` | Open | Blocked | Blocked | Blocked | `classes.dex: format: DEX SHA-1 mismatch` |
 | HandyNotes 1.6 | `HandyNotes` | Open | Blocked | Blocked | Blocked | `manifest has no enabled MAIN/LAUNCHER Activity` |
-| KanaDrill 1.1.0 | `Kanadrill` | Open | Blocked | Blocked | Blocked | `SettingsActivity (PreferenceActivity)` |
 | Mathdroid 2.9.3 | `Mathdroid` | Open | Blocked | Blocked | Blocked | `EnumMap.<init>` |
 | Micro Timer 1.9 | `MicroTimer` | Open | Blocked | Blocked | Blocked | `Class.getCanonicalName` |
 | Pizza Cost 1.05-12 | `PizzaCost` | Open | Blocked | Blocked | Blocked | `classes.dex: format: DEX SHA-1 mismatch` |

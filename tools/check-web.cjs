@@ -58,7 +58,8 @@ async function gallery(page) {
   await expectImages(bytes);
   await pictures.first().click();
   await expectImages([bytes[0]]);
-  await page.getByText('Start Slideshow', {exact: true}).waitFor();
+  const controls = page.getByText('Start Slideshow', {exact: true});
+  await controls.waitFor({state: 'hidden'});
   const box = await page.locator('#screen').boundingBox();
   const drag = async (side, expected) => {
     const y = box.y + box.height * .6;
@@ -73,11 +74,10 @@ async function gallery(page) {
   await drag(.15, 1);
   await drag(.15, 0);
   const tap = () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  const controls = page.getByText('Start Slideshow', {exact: true});
-  await tap();
-  await controls.waitFor({state: 'hidden'});
   await tap();
   await controls.waitFor();
+  await tap();
+  await controls.waitFor({state: 'hidden'});
   await page.keyboard.press('Escape');
   await expectImages(bytes);
   console.log('PASS SwpieView folder, 3 original bitmaps, full-screen swipes, taps and Back');

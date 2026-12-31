@@ -1122,8 +1122,8 @@
       "artifact_url": "https://f-droid.org/archive/An.stop_10.apk",
       "file": "Anstop.apk",
       "status": "blocked",
-      "blocker": "unsupported API Landroid/preference/PreferenceManager;->setDefaultValues(Landroid/content/Context;IZ)V",
-      "location": "LAn/stop/Anstop;->onCreate(Landroid/os/Bundle;)V (DEX 1, pc 0x000c)"
+      "blocker": "unsupported API Ljava/text/DecimalFormat;->setMinimumIntegerDigits(I)V",
+      "location": "LAn/stop/Clock$LapFormatter;-><init>()V (DEX 1, pc 0x000f)"
     },
     {
       "package": "ivl.android.moneybalance",
@@ -1598,8 +1598,87 @@
       "origin": "third-party",
       "artifact_url": "https://f-droid.org/archive/com.jorgecastillo.kanadrill_10.apk",
       "file": "Kanadrill.apk",
-      "status": "blocked",
-      "blocker": "unsupported Activity Lcom/jorgecastillo/kanadrill/SettingsActivity;"
+      "status": "interactive-subset",
+      "notes": "Turn off Katakana, choose linear order and train on あ → い → う. Reopen to check the saved order and repeat the first transition.",
+      "actions": [
+        {
+          "expect": "Katakana too",
+          "checked": true
+        },
+        {
+          "click": "Katakana too"
+        },
+        {
+          "expect": "Katakana too",
+          "checked": false
+        },
+        {
+          "choose": [
+            1,
+            1
+          ]
+        },
+        {
+          "back": true
+        },
+        {
+          "expect": "Train"
+        },
+        {
+          "click": "Train"
+        },
+        {
+          "expect": "あ"
+        },
+        {
+          "expect": "a"
+        },
+        {
+          "click": "Next"
+        },
+        {
+          "expect": "い"
+        },
+        {
+          "expect": "i"
+        },
+        {
+          "click": "Next"
+        },
+        {
+          "expect": "う"
+        },
+        {
+          "expect": "u"
+        }
+      ],
+      "callbacks": [
+        "Lcom/jorgecastillo/kanadrill/SettingsActivity;->onPostCreate(Landroid/os/Bundle;)V",
+        "Lcom/jorgecastillo/kanadrill/MainActivity;->onClickButtonTrain(Landroid/view/View;)V",
+        "Lcom/jorgecastillo/kanadrill/TrainingActivity;->onCreate(Landroid/os/Bundle;)V",
+        "Lcom/jorgecastillo/kanadrill/CommonCode;->orderLinear(I[I)V",
+        "Lcom/jorgecastillo/kanadrill/TrainingActivity;->onClickButtonNext(Landroid/view/View;)V"
+      ],
+      "reopen": [
+        {
+          "expect": "Train"
+        },
+        {
+          "click": "Train"
+        },
+        {
+          "expect": "あ"
+        },
+        {
+          "click": "Next"
+        },
+        {
+          "expect": "い"
+        },
+        {
+          "expect": "i"
+        }
+      ]
     },
     {
       "package": "jpf.android.diary",

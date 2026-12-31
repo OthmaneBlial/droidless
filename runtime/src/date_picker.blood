@@ -31,7 +31,7 @@ fn set_date(apk: Apk, mut vm: Vm, h: u64, year: u64, month: u64, day: u64, notif
     for key in ["Year","Month","Day"] {
         let picker = vm.field(h,key)?
         if picker == 0 {
-            picker = alert_widget(apk,mut vm,h,h,"NumberPicker")?
+            picker = panel_widget(apk,mut vm,h,h,"NumberPicker")?
             let i = vm.view_id(picker)?
             vm.views[i].content_description = key.clone()
             vm.views[i].height = 48.0

@@ -1,0 +1,4 @@
+<resources>
+  <string-array name="titles"><item>Alpha</item><item>Beta</item><item>Gamma</item></string-array>
+  <string-array name="values"><item>a</item><item>b</item><item>c</item></string-array>
+</resources>
