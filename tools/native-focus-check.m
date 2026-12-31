@@ -36,6 +36,17 @@ int main(void) {
         [host.window selectKeyViewFollowingView:first];
         assert(check.requests==2 && check.handle==2 && second.currentEditor && !first.currentEditor);
         [host.window makeFirstResponder:nil];
+        // Reveal a third field between two retained controls, then move it to the front.
+        for(int frame=0;frame<2;frame++) {
+            dl_begin(opaque,"Native focus contract",1,0);
+            node.handle=frame ? 3 : 1; node.y=0; dl_view(opaque,&node);
+            node.handle=frame ? 1 : 3; node.y=40; dl_view(opaque,&node);
+            node.handle=2; node.y=80; dl_view(opaque,&node);
+            dl_end(opaque);
+            NSView *third=host.views[@3];
+            NSArray *order=frame ? @[third,first,second] : @[first,third,second];
+            assert([host.window.contentView.subviews isEqualToArray:order]);
+        }
         check.result=1; [host.window makeFirstResponder:first];
         assert(check.requests==3 && check.handle==1 && !first.currentEditor && host.running);
         [host.window makeFirstResponder:nil];

@@ -1089,7 +1089,7 @@
       "artifact_url": "https://f-droid.org/archive/com.ciarang.tallyphant_5.apk",
       "file": "Tallyphant.apk",
       "status": "interactive-subset",
-      "notes": "Press + twice and − once to count from 1 to 3 to 2. Edit the port, cancel, then reopen the dialog. UDP stays off.",
+      "notes": "Count to two, cancel a port edit and leave UDP off. Create Pear with plural Pears, count to two, then reopen and subtract one.",
       "actions": [
         {
           "expect": "1 Elephant"
@@ -1148,13 +1148,83 @@
         },
         {
           "expect": "2 Elephant"
+        },
+        {
+          "menu": "New Item"
+        },
+        {
+          "choose": [
+            1,
+            2
+          ]
+        },
+        {
+          "focus": 0
+        },
+        {
+          "type": "Pear",
+          "replace": true
+        },
+        {
+          "focus": 1
+        },
+        {
+          "type": "Pears",
+          "replace": true
+        },
+        {
+          "click": "Ok"
+        },
+        {
+          "expect": "0 Pears"
+        },
+        {
+          "tap": [
+            352,
+            105
+          ]
+        },
+        {
+          "expect": "1 Pear"
+        },
+        {
+          "tap": [
+            352,
+            105
+          ]
+        },
+        {
+          "expect": "2 Pears"
+        },
+        {
+          "expect": "2 Elephant"
         }
       ],
       "callbacks": [
         "Lcom/ciarang/tallyphant/TallyphantActivity$ItemListAdapter$4;->onClick(Landroid/view/View;)V",
         "Lcom/ciarang/tallyphant/TallyphantActivity$ItemListAdapter$2;->onClick(Landroid/view/View;)V",
         "Lcom/ciarang/tallyphant/DB;->updateCount(Ljava/lang/String;I)I",
-        "Lcom/ciarang/tallyphant/Preferences;->onCreate(Landroid/os/Bundle;)V"
+        "Lcom/ciarang/tallyphant/Preferences;->onCreate(Landroid/os/Bundle;)V",
+        "Lcom/ciarang/tallyphant/ItemEdit$1;->onItemSelected(Landroid/widget/AdapterView;Landroid/view/View;IJ)V",
+        "Lcom/ciarang/tallyphant/ItemEdit$2;->onClick(Landroid/view/View;)V",
+        "Lcom/ciarang/tallyphant/DB;->updateItem(Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Lcom/ciarang/tallyphant/DB$ButtonStyle;Lcom/ciarang/tallyphant/DB$LabelStyle;)V"
+      ],
+      "reopen": [
+        {
+          "expect": "2 Pears"
+        },
+        {
+          "expect": "2 Elephant"
+        },
+        {
+          "tap": [
+            32,
+            105
+          ]
+        },
+        {
+          "expect": "1 Pear"
+        }
       ]
     },
     {

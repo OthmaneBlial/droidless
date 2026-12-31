@@ -90,9 +90,9 @@ function arm() {
 }
 
 // Snapshot positions are absolute. Keep live editors in place across frames.
-function draw(node, active, parent = main, inherited = 0, alpha = 1) {
+function draw(node, active, parent = main, inherited = 0, alpha = 1, next = parent.firstElementChild) {
   const {handle, control, rect, view: v} = node;
-  if (v.visible) return;
+  if (v.visible) return next;
   if (node.scroll && !parent.inert) scrollAreas.push({bounds: node.clips?.input || rect, axis: node.scroll});
   const target = node.target || inherited;
   const tag = ['div', 'button', 'output', 'input', 'img', 'input', 'select'][control];
@@ -110,8 +110,12 @@ function draw(node, active, parent = main, inherited = 0, alpha = 1) {
       };
       el.oninput = () => send('input', handle, el.value);
     }
-    parent.append(el);
     controls.set(handle, el);
+  }
+  // An APK may reveal a field between two existing ones. Keep paint and tab order in sync.
+  if (el !== next) {
+    if (el.isConnected && parent.moveBefore) parent.moveBefore(el, next);
+    else parent.insertBefore(el, next);
   }
   active.add(handle);
   el.style.left = rect.x + 'px';
@@ -223,7 +227,9 @@ function draw(node, active, parent = main, inherited = 0, alpha = 1) {
       if (!event.detail || !screen.classList.contains('touch')) send('click', target);
     } : null;
   }
-  for (const child of node.children) draw(child, active, parent, target, alpha * v.alpha);
+  next = el.nextElementSibling;
+  for (const child of node.children) next = draw(child, active, parent, target, alpha * v.alpha, next);
+  return next;
 }
 
 function show({op, frame, timing, error, images: added, activeImages, effects}) {

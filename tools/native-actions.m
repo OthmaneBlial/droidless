@@ -31,6 +31,11 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
     id action = steps[i];
     NSString *click = action[@"click"];
     NSNumber *input = action[@"focus"];
+    if (action[@"type"] && [action[@"replace"] boolValue]) {
+        NSTextView *editor = (id)window.firstResponder;
+        verify([editor isKindOfClass:NSTextView.class], @"Expected field editor");
+        [editor selectAll:nil];
+    }
     if (action[@"choose"]) {
         NSInteger index = [action[@"choose"][0] integerValue], value = [action[@"choose"][1] integerValue];
         NSControl *control = nil;

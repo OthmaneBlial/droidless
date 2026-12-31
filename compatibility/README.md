@@ -16,7 +16,7 @@ These results are for the Blood runtime. Each pass requires the interaction and 
 | [Bodha Converter 1.0](https://github.com/dillbyrne/Bodha-Converter) | 255 → Hex ff → Binary 11111111 → ASCII table → scroll to DEL → Back | Pass | Pass | Pass | Approximate column spacing |
 | [Charmap 1.0.1](https://github.com/kkinder/Charmap) | Greek and Coptic → Show Editor → Ωβ → scroll → ΩβϿ → Hide Editor → Ω closes the app | Pass | Pass | Pass | Clipboard is private to the VM |
 | [Cowsay 1.4](https://github.com/rorist/Cowsay-android) | Type Droidless → Say → Think → Paranoid eyes | Pass | Pass | Pass | Image export and sharing untested |
-| [Tallyphant 0.4](https://gitlab.com/CiaranG/tallyphant) | Count 1 → 2 → 3 → 2, edit port → cancel → 9999 | Pass | Pass | Pass | UDP remains disabled |
+| [Tallyphant 0.4](https://gitlab.com/CiaranG/tallyphant) | Count 1 → 2 → 3 → 2, cancel port edit → 9999, add Pear and Pears → 2 Pears → reopen → 1 Pear | Pass | Pass | Pass | UDP remains disabled |
 | [DieDroid 1.3.0](https://github.com/logomancer/diedroid) | Roll a d4 → verify 1 to 4 → roll a d3 in Dice Pool → verify 1 to 3 → Back | Pass | Pass | Pass | Single die per roll |
 | [Timesheet 1.5](https://github.com/ambrice/timesheet) | Add a billable task → start Design → stop it | Pass | Pass | Pass | Widget updates stay in the guest session |
 | [MoneyBalance 1.0](https://github.com/inguin/moneybalance) | Validate a title → replace Anna → add Pizza twice using autocomplete → verify $36.50 | Pass | Pass | Pass | Basic USD split. Currency picker untested |

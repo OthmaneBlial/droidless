@@ -341,6 +341,7 @@ async function corpus(browser) {
       } else if ('focus' in step) {
         await screen.locator('input:not([type=range]), textarea').nth(step.focus).click();
       } else if (step.type) {
+        if (step.replace) await page.keyboard.press('ControlOrMeta+a');
         await page.keyboard.type(step.type);
       } else if (step.hold) {
         const [x,y,ms] = step.hold;

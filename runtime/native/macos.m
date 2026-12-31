@@ -118,6 +118,7 @@ static void clipView(NSView *view, NSRect clip) {
 @property NSMenu *options;
 @property NSMutableDictionary<NSNumber *,NSView *> *views;
 @property NSMutableSet<NSNumber *> *touched;
+@property NSMutableOrderedSet<NSView *> *drawOrder;
 @property NSMutableDictionary<NSNumber *,NSView *> *foregrounds;
 @property NSMutableSet<NSNumber *> *foregroundTouched;
 @property void *context;
@@ -413,6 +414,7 @@ void dl_begin(void *opaque, const char *title, uint32_t touchEnabled, uint32_t t
     host.touchEnabled = touchEnabled != 0;
     if (!host.touchEnabled || !touchActive) host.touchTracking = NO;
     [host.touched removeAllObjects];
+    host.drawOrder = [NSMutableOrderedSet orderedSet];
     [host.foregroundTouched removeAllObjects];
     host.keyTarget = 0;
 }
@@ -455,6 +457,7 @@ void dl_view(void *opaque, const NativeView *node) {
         host.views[key] = view;
         [host.window.contentView addSubview:view];
     }
+    [host.drawOrder addObject:view];
     view.frame = NSMakeRect(node->x,node->y,node->width,node->height);
     view.hidden = node->visible != 0;
     view.alphaValue = node->alpha;
@@ -607,6 +610,12 @@ void dl_end(void *opaque) {
             [host.foregrounds[key] removeFromSuperview]; [host.foregrounds removeObjectForKey:key];
         }
     }
+    // Reorder only our own siblings. AppKit may also have an active field editor.
+    NSView *surface = host.window.contentView;
+    if (host.drawOrder.count > 1 && surface.subviews.count == host.drawOrder.count &&
+        ![surface.subviews isEqualToArray:host.drawOrder.array])
+        surface.subviews = host.drawOrder.array;
+    host.drawOrder = nil;
     // Initial drawing happens after the caller has installed the returned host pointer.
     host.options.delegate = host;
     host.drawing = NO;
@@ -617,6 +626,7 @@ void dl_foreground(void *opaque, size_t handle, uint32_t argb, float x, float y,
     NSView *view = host.foregrounds[key];
     if (!view) { view = [DroidlessForeground new]; host.foregrounds[key] = view; }
     [host.foregroundTouched addObject:key];
+    [host.drawOrder addObject:view];
     view.frame = NSMakeRect(x,y,width,height);
     view.wantsLayer = YES;
     view.layer.backgroundColor = color(argb).CGColor;
