@@ -6,7 +6,7 @@ The [Blood runtime](../runtime/src/) reads the original APK and interprets 16-bi
 
 [The DEX reader](../runtime/src/dex.blood) accepts standalone little-endian 035, 037, 038, 039 and 040 headers. It checks declared size, header, SHA-1, Adler-32, section ranges and indices as they are read. It handles modified UTF-8, delta-encoded class members, code items, try ranges, catch handlers, selected annotations and static values. Container 041, quickened code and arbitrary native methods are outside this subset. Parsing a newer header does not enable every instruction in that version.
 
-`classes.dex` and numbered modules have separate string, type, field and method tables. A [class location](../runtime/src/apk.blood) is a pair of module and class indices. Method and field locations use the same convention. Resolution uses full signatures. Duplicate definitions are rejected.
+`classes.dex` and numbered modules have separate string, type, field and method tables. A [class location](../runtime/src/apk.blood) is a pair of module and class indices. Method and field locations use the same convention. Resolution uses full signatures. Duplicate definitions are rejected. [Replay a launcher and its callbacks across three DEX modules](verification.md#follow-calls-across-dex-files).
 
 ## Executing a method
 

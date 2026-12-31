@@ -72,6 +72,19 @@ test "view inflation, listener dispatch, input and redraw share the guest heap" 
     }
 }
 
+test "numbered DEX files resolve classes by module even in reverse ZIP order" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter-multidex.apk")?)?
+        let main = "Lorg/droidless/counter/MainActivity;"
+        assert apk.dex.len() == 3 && apk.classes.get(main)?.module == 2
+        assert apk.classes.get("Lorg/droidless/counter/MainActivity$$2;")?.module == 1
+        assert apk.classes.get("Lorg/droidless/counter/FrameContract;")?.module == 0
+        let vm = Vm {}
+        assert call(apk, mut vm, main, "dispatch()I", [])?.bits == 18
+        assert call(apk, mut vm, main, "inheritedTypes()I", [])?.bits == 18
+    }
+}
+
 test "collections delegate guest methods and keep iterators alive across transactions" {
     provide { std.sys.Host, Platform } {
         let apk = load_apk(std.sys.Fs.read("../fixtures/generated/collections.apk")?)?

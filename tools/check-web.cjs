@@ -563,6 +563,19 @@ async function check(browser) {
       await page.getByText('Copy input', {exact: true}).click();
       await page.locator('output').filter({hasText: 'Café'}).waitFor();
       assert.match(await page.locator('#trace').textContent(), /->onClick/);
+      const multi = require('../compatibility/catalog.json').apps.find(app => app.multidex).multidex;
+      await choose(page, resolve(__dirname, '../fixtures/generated', multi.file));
+      let trace = '';
+      for (const step of multi.actions) {
+        if (step.click) await page.getByText(step.click, {exact: true}).click();
+        else {
+          await page.locator('#stage[aria-busy=false]').waitFor();
+          assert.equal(await page.locator('#screen output').textContent(), step.expect);
+          trace += await page.locator('#trace').textContent();
+        }
+      }
+      assert.equal(sha(trace), multi.trace_sha256);
+      console.log('PASS cross-module launcher, recursion and listeners with matching DEX trace');
       await page.uncheck('#tracing');
       await page.keyboard.press('Escape');
       await page.locator('#status').filter({hasText: 'closed'}).waitFor();

@@ -35,9 +35,21 @@ The [recorded calculator states](../compatibility/simple-calculator.json) includ
 
 ## Cross-host coverage
 
-The [twelve authored APKs](../fixtures/generated/) cover targeted contracts. The [public APK catalog](../compatibility/catalog.json) has separate records for downloaded applications. The original four have dedicated replay scripts. Additional releases use the same ordered actions, expected states and callback descriptors in all three hosts. A blocker is tested by matching its first error and, when available, the nearest DEX location. Reproducing a blocker counts as a diagnostic check only.
+The [twelve fixture apps](../fixtures/generated/) cover targeted contracts. Counter ships in both single-DEX and three-DEX layouts. The [public APK catalog](../compatibility/catalog.json) has separate records for downloaded applications. The original four have dedicated replay scripts. Additional releases use the same ordered actions, expected states and callback descriptors in all three hosts. A blocker is tested by matching its first error and, when available, the nearest DEX location. Reproducing a blocker counts as a diagnostic check only.
 
 The native tests create background windows with their own event queue. A locked Mac uses programmatic control actions and the field editor. Folder grants and some setup steps can be supplied before showing the window. No physical input or approval of a system file dialog is implied. Chrome runs headless by default, using browser pointer and keyboard events. The tests use a fresh browser context with opt-in package storage for restart cases.
+
+### Follow calls across DEX files
+
+[Counter in three modules](../fixtures/generated/counter-multidex.apk) puts the launcher in `classes3.dex`, its button listeners in `classes2.dex` and the recursive frame and exception checks in `classes.dex`. ZIP order is reversed. All three hosts follow the sequence **0 → 1 → 2 → 1** and check the same 252-instruction [trace digest](../compatibility/catalog.json) as the pinned reference. The Blood test also exercises interface dispatch across modules.
+
+```sh
+target/blood/droidless dex fixtures/generated/counter-multidex.apk
+python3 tools/check-contract.py counter-multidex
+python3 tools/check-native.py --fixtures-only
+```
+
+The standard Chrome run checks the same trace after opening the single-DEX sample. Only regeneration requires a JDK and Android SDK. The checked-in files were built with JDK 17, Build Tools 37.0.0 and `python3 tools/build-fixtures.py --app counter`. A different D8 build may change the instruction words.
 
 ### Work through a full timer
 

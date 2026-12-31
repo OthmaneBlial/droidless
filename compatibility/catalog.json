@@ -58,7 +58,34 @@
       "source": "examples/counter",
       "origin": "droidless-fixture",
       "status": "interactive-fixture",
-      "notes": "Increment, copy edited text, keyboard listener, callbacks, layout and DEX frame tests."
+      "notes": "Increment, copy edited text, keyboard listener, callbacks, layout and DEX frame tests.",
+      "multidex": {
+        "file": "counter-multidex.apk",
+        "actions": [
+          {
+            "expect": "0"
+          },
+          {
+            "click": "Increment"
+          },
+          {
+            "expect": "1"
+          },
+          {
+            "click": "Increment"
+          },
+          {
+            "expect": "2"
+          },
+          {
+            "click": "Decrement"
+          },
+          {
+            "expect": "1"
+          }
+        ],
+        "trace_sha256": "3e725326f0e523b3a8558c791f37ac5ce8dcbda9544fad25d23a2f74ba42d67f"
+      }
     },
     {
       "package": "org.droidless.intents",

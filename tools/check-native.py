@@ -83,6 +83,8 @@ with tempfile.TemporaryDirectory() as tmp:
     replay(root / "fixtures/generated/counter.apk",
            [{"click": "Increment"}, {"expect": "1"}, {"focus": 0}, {"type": "test", "append": True},
             {"click": "Copy input"}, {"expect": "Type heretest"}])
+    multi = next(app["multidex"] for app in catalog if "multidex" in app)
+    replay(root / "fixtures/generated" / multi["file"], multi["actions"], trace=multi["trace_sha256"])
     replay(root / "fixtures/generated/images.apk",
            [{"images": 4}, {"expect": "PNG 96x64 | JPEG 96x64 | WebP 96x64 | XML pull OK"}])
     replay(root / "fixtures/generated/grids.apk",

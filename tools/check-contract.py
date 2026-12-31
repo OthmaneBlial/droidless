@@ -22,6 +22,7 @@ hashes = {r["package"]: r["sha256"] for r in catalog if r.get("sha256")}
 packages = {"SimpleCalculator": "uk.ac.nott.cs.itxpm", "KasCalc": "com.kasroudra.kascalc",
             "notepad-v1.0.0": "ir.cafebazaar.notepad", "swpieview-1.3.2": "org.voidptr.swpieview"}
 assets = root / "examples/images/assets"
+multidex = next(app["multidex"] for app in catalog if "multidex" in app)
 # Each step starts a fresh process. Only steps of the same case share a private data root.
 cases = {
     "SimpleCalculator": [(["--click", "9", "--click", "/", "--click", "3", "--click", "="], ["3"])],
@@ -35,6 +36,7 @@ cases = {
     "swpieview-1.3.2": [([], 3), (["--click-first-image"], 1), (["--click-first-image", "--back"], 3)],
     "counter": [(["--click", "Increment", "--click", "Increment", "--click", "Decrement"], ["1"]),
                 (["--input", "Café", "--click", "Copy input"], ["Café", "Café"])],
+    Path(multidex["file"]).stem: multidex["actions"],
     "intents": [(["--click", "Open detail"], ["Original extras"]),
                 (["--click", "Open detail", "--back"], ["Home resume 2"])],
     "preferences": [(["--click", "Edit note", "--input", "Café", "--click", "Save note"], ["Café"]),
@@ -65,6 +67,12 @@ def views(node, bottom=None):
 
 def replay(name, data):
     apk = root / "fixtures/generated" / f"{name}.apk"
+    if apk.name == multidex["file"]:
+        cmd = [args.binary, "run", "--headless", "--ephemeral", "--trace-bytecode", apk]
+        result = replay_steps(name, cmd, cases[name])
+        if hashlib.sha256(result.stderr.encode()).hexdigest() != multidex["trace_sha256"]:
+            raise ValueError("multi-DEX instruction trace changed")
+        return
     if not apk.exists():
         apk = root / "artifacts/apks" / apk.name
         if hashlib.sha256(apk.read_bytes()).hexdigest() != hashes[packages[name]]:

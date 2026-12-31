@@ -44,7 +44,7 @@ Drop that same file into the [browser player](https://othmaneblial.github.io/dro
 
 ## Which APKs work?
 
-**33 of 43 public APKs** completed a multi-step test on all three targets. Two more reached a screen. Eight stopped at a [reproducible error](compatibility/README.md#other-public-apks). The twelve project fixtures, including Counter, are counted separately.
+**33 of 43 public APKs** completed a multi-step test on all three targets. Two more reached a screen. Eight stopped at a [reproducible error](compatibility/README.md#other-public-apks). The twelve fixture apps, including [Counter in three DEX files](docs/verification.md#follow-calls-across-dex-files), are counted separately.
 
 | Try this app | Verified interaction | Headless | AppKit | Chrome |
 |:--|:--|:--:|:--:|:--:|
