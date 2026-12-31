@@ -100,16 +100,16 @@ Both release builds ran on the same Apple M2 with 16 GiB and macOS 26.6. The [Ru
 
 | AppKit path | Engine | First frame (ms) | Actions (ms) | Peak RSS (MiB) |
 |:--|:--|--:|--:|--:|
-| Simple Calculator · 37 presses | Rust | 206.0 | 88.8 | 84.6 |
-| Simple Calculator · 37 presses | Blood | 193.9 | 94.0 | 86.5 |
-| KasCalc · 9 then √ | Rust | 218.0 | 9.9 | 86.7 |
-| KasCalc · 9 then √ | Blood | 208.1 | 8.4 | 88.0 |
-| Notepad · open editor | Rust | 1,064.9 | 456.4 | 105.5 |
-| Notepad · open editor | Blood | 222.9 | 24.5 | 111.4 |
+| Simple Calculator · 37 presses | Rust | 206.0 | 88.8 | 84.5 |
+| Simple Calculator · 37 presses | Blood | 194.1 | 94.0 | 86.5 |
+| KasCalc · 9 then √ | Rust | 217.6 | 9.9 | 86.5 |
+| KasCalc · 9 then √ | Blood | 209.2 | 8.4 | 87.8 |
+| Notepad · open editor | Rust | 1,065.2 | 455.9 | 105.4 |
+| Notepad · open editor | Blood | 220.7 | 24.5 | 111.1 |
 
-Blood opened the Notepad editor in 24.5 ms after the button press. The 37 calculator actions took 5.2 ms longer than the reference. The [bitmap reuse profile](benchmarks/profiling.md#appkit-bitmap-reuse) explains how reusing key backgrounds brought that path down from 321.6 to 94.0 ms.
+Blood opened the Notepad editor in 24.5 ms after the button press. The 37 calculator actions took 5.2 ms longer than the reference. The [bitmap reuse profile](benchmarks/profiling.md#appkit-bitmap-reuse) shows how caching the key backgrounds reduced work on each redraw.
 
-In **Chrome 159**, the 7,995,443-byte WASM module produced the first calculator screen in **76.6 ms** on localhost. That interval starts at file selection and includes worker startup. The four clicks for `7 + 5 =` took 192.1 ms including frame scheduling.
+In **Chrome 159**, the 8,077,297-byte WASM module produced the first calculator screen in **77.1 ms** on localhost. That interval starts at file selection and includes worker startup. The four clicks for `7 + 5 =` took 191.8 ms including frame scheduling.
 
 [**See all timings, quartiles and commands →**](benchmarks/README.md)
 

@@ -1,6 +1,6 @@
 # Benchmark Droidless
 
-Measured on **31 December 2026** on an Apple M2 with 16 GiB, macOS 26.6 (25G72), arm64. [Blood build `81e6b9b`](https://github.com/OthmaneBlial/droidless/tree/81e6b9b6a9b61e689b28501dda15571a08f08fcc) used Blood 0.0.27 (`fcb6d629`) and Apple Clang 21.0.0. The [historical build](rust-reference.md#prepare-the-historical-executable-for-paired-appkit-runs) used Rust 1.95.0 at [`cf809ff`](https://github.com/OthmaneBlial/droidless/tree/cf809ff87f694e3a598e749faff1e103109adf25) with the documented background-window patch. Python 3.15.3 and Node 26.15.1 drove the tests.
+Measured on **31 December 2026** on an Apple M2 with 16 GiB, macOS 26.6 (25G72), arm64. [Blood build `e2821dc`](https://github.com/OthmaneBlial/droidless/tree/e2821dc3822f3163208255273ffa8afe7f3a5462) used Blood 0.0.27 (`fcb6d629`) and Apple Clang 21.0.0. The [historical build](rust-reference.md#prepare-the-historical-executable-for-paired-appkit-runs) used Rust 1.95.0 at [`cf809ff`](https://github.com/OthmaneBlial/droidless/tree/cf809ff87f694e3a598e749faff1e103109adf25) with the documented background-window patch. Python 3.15.3 and Node 26.15.1 drove the tests.
 
 Each cell gives the **median (Q1–Q3)** of 11 rounds after one warm-up. Wall times are in milliseconds. Use the [native samples](native.json) and [Chrome samples](web.json) for individual timings, digests and unrounded values.
 
@@ -8,36 +8,36 @@ Each cell gives the **median (Q1–Q3)** of 11 rounds after one warm-up. Wall ti
 
 | AppKit path | Engine | First frame, ms | All actions, ms | Peak RSS, MiB | Largest peak, MiB |
 |:--|:--|--:|--:|--:|--:|
-| Simple Calculator · 37 presses | Rust | 206.0 (205.4–206.3) | 88.8 (88.3–89.0) | 84.6 (84.5–84.6) | 84.7 |
-| Simple Calculator · 37 presses | Blood | 193.9 (193.5–194.2) | 94.0 (93.4–94.3) | 86.5 (86.5–86.6) | 86.6 |
-| KasCalc · 9 then √ | Rust | 218.0 (216.7–219.2) | 9.9 (9.9–9.9) | 86.7 (86.7–86.7) | 86.7 |
-| KasCalc · 9 then √ | Blood | 208.1 (206.7–209.5) | 8.4 (8.4–8.4) | 88.0 (87.9–88.0) | 88.2 |
-| Notepad · open editor | Rust | 1,064.9 (1,064.0–1,066.2) | 456.4 (455.6–456.5) | 105.5 (105.5–105.6) | 105.7 |
-| Notepad · open editor | Blood | 222.9 (221.7–223.3) | 24.5 (24.1–24.7) | 111.4 (111.4–111.4) | 111.5 |
+| Simple Calculator · 37 presses | Rust | 206.0 (205.7–206.2) | 88.8 (88.4–89.2) | 84.5 (84.4–84.5) | 84.5 |
+| Simple Calculator · 37 presses | Blood | 194.1 (193.7–194.6) | 94.0 (93.9–94.5) | 86.5 (86.4–86.5) | 86.5 |
+| KasCalc · 9 then √ | Rust | 217.6 (216.6–220.4) | 9.9 (9.8–10.0) | 86.5 (86.5–86.5) | 86.6 |
+| KasCalc · 9 then √ | Blood | 209.2 (207.2–210.6) | 8.4 (8.4–8.5) | 87.8 (87.8–87.9) | 87.9 |
+| Notepad · open editor | Rust | 1,065.2 (1,064.5–1,066.2) | 455.9 (455.4–456.1) | 105.4 (105.3–105.4) | 105.5 |
+| Notepad · open editor | Blood | 220.7 (219.5–221.0) | 24.5 (24.5–24.7) | 111.1 (111.0–111.2) | 111.2 |
 
-The native CLI binaries were 7,244,614 bytes (Blood) and 6,450,064 bytes (Rust). These are standalone release executables before application packaging.
+The native CLI binaries were 7,311,238 bytes (Blood) and 6,450,064 bytes (Rust). These are standalone release executables before application packaging.
 
 | Headless Notepad | Save, ms | Fresh process reopen, ms | Peak RSS, MiB |
 |:--|--:|--:|--:|
-| Rust | 2,290.7 (2,288.2–2,298.8) | 1,001.7 (1,001.4–1,002.3) | 34.2 (34.1–34.2) |
-| Blood | 72.2 (72.1–72.4) | 48.6 (48.5–48.7) | 35.4 (35.4–35.5) |
+| Rust | 2,289.4 (2,288.4–2,298.9) | 1,002.6 (1,000.0–1,004.5) | 34.2 (34.2–34.2) |
+| Blood | 72.2 (71.9–72.3) | 48.4 (48.3–48.6) | 35.4 (35.4–35.4) |
 
 ## Chrome release results
 
-Google Chrome 159.0.8154.113 in headless mode, Playwright Core 1.66.1, same Mac, local HTTP. The standalone WASM module was **7,995,443 bytes** before compression. The first frame includes the full path from file selection. The phases below are measured separately inside the worker. Their medians do not sum to the end-to-end median.
+Google Chrome 159.0.8154.113 in headless mode, Playwright Core 1.66.1, same Mac, local HTTP. The standalone WASM module was **8,077,297 bytes** before compression. The first frame includes the full path from file selection. The phases below are measured separately inside the worker. Their medians do not sum to the end-to-end median.
 
 | Phase, ms | Simple Calculator | KasCalc | Notepad |
 |:--|--:|--:|--:|
-| Fetch WASM | 16.9 (16.9–17.0) | 16.9 (16.9–17.1) | 16.9 (16.8–17.1) |
-| Compile WASM | 9.6 (9.5–9.7) | 9.5 (9.4–9.5) | 9.6 (9.5–9.6) |
-| Instantiate | 0.2 (0.2–0.3) | 0.2 (0.2–0.2) | 0.3 (0.2–0.3) |
-| Read APK | 0.3 (0.3–0.4) | 0.6 (0.5–0.6) | 1.0 (1.0–1.0) |
-| Parse APK | 8.6 (8.5–8.7) | 12.7 (12.7–12.8) | 50.6 (50.5–50.6) |
-| Start activity | 19.9 (19.9–20.5) | 19.9 (19.9–21.1) | 120.2 (119.5–120.4) |
-| First frame | 76.6 (76.0–77.0) | 77.5 (77.2–78.2) | 227.8 (226.2–228.7) |
-| Actions | 192.1 (191.1–192.9) | 96.7 (96.5–97.2) | 48.3 (48.2–48.4) |
+| Fetch WASM | 17.0 (16.9–17.1) | 17.0 (16.9–17.1) | 17.0 (16.9–17.1) |
+| Compile WASM | 9.6 (9.5–9.6) | 9.6 (9.6–9.6) | 9.6 (9.6–9.7) |
+| Instantiate | 0.2 (0.2–0.3) | 0.2 (0.2–0.3) | 0.2 (0.2–0.3) |
+| Read APK | 0.3 (0.3–0.4) | 0.5 (0.5–0.6) | 1.1 (1.0–1.1) |
+| Parse APK | 8.6 (8.6–8.6) | 12.8 (12.7–12.8) | 50.8 (50.6–51.0) |
+| Start activity | 20.0 (19.9–20.3) | 20.9 (20.4–21.5) | 120.6 (119.7–123.5) |
+| First frame | 77.1 (76.7–77.9) | 78.0 (77.6–79.3) | 228.2 (227.9–228.4) |
+| Actions | 191.8 (191.2–193.1) | 96.3 (95.5–97.5) | 48.2 (48.0–48.3) |
 
-The first Chrome run took 95.6 ms, 90.6 ms and 266.0 ms respectively. The warm-up AppKit rounds measured 194.6, 208.1 and 225.1 ms with Blood. Each native launch starts a new process. No OS file cache was flushed, so these first observations do not establish cold-boot latency. Loopback HTTP does not measure GitHub Pages network time.
+The first Chrome run took 94.7, 91.7 and 268.7 ms respectively. The warm-up AppKit rounds measured 196.6, 210.7 and 223.5 ms with Blood. Each native launch starts a new process. No OS file cache was flushed, so these first observations do not establish cold-boot latency. Loopback HTTP does not measure GitHub Pages network time.
 
 ## Reproduce the native run
 
@@ -70,7 +70,7 @@ The player uses a 390 × 620 guest viewport. The default player address is `http
 
 `artifacts/web.json` contains 11 measured samples after one warm-up per APK, a digest of the served module and its uncompressed byte count. Browser and OS caches may be warm. The calculator path here is `7+5=`. The other two paths use the same buttons as AppKit.
 
-[Blood profiling and optimizations](profiling.md) covers view storage, allocation pressure DEX class lookup and AppKit bitmap reuse.
+[Blood profiling and optimizations](profiling.md) covers view storage, allocation pressure, DEX class lookup and AppKit bitmap reuse.
 
 ## Historical measurements
 
