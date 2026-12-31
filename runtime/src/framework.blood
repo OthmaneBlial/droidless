@@ -37,6 +37,16 @@ fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> Result
             _ => {}
         }
     }
+    if owner == NOTIFICATION && s.op >= 0x52 && s.op < 0x60 {
+        match f.key {
+            "flags:I" | "icon:I" | "when:J" | "defaults:I" | "contentIntent:Landroid/app/PendingIntent;" => {
+                if s.op < 0x59 { return as_kind(f.ty,vm.field(s.obj,f.name)?) }
+                vm.set(s.obj,f.name,s.value.bits)?
+                return ResultWord {}
+            }
+            _ => {}
+        }
+    }
     if (owner == RECT || owner == RECT_F) && s.op >= 0x52 && s.op < 0x60 {
         for n in 0..4 {
             if f.name != edge(n) || f.ty != (if owner == RECT { "I" } else { "F" }) { continue }

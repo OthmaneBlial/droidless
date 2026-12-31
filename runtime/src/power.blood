@@ -1,0 +1,61 @@
+namespace droidless
+
+const VIBRATOR: str = "Landroid/os/Vibrator;"
+const POWER: str = "Landroid/os/PowerManager;"
+const LOCK: str = "Landroid/os/PowerManager$$WakeLock;"
+
+// The virtual device is awake while its session runs. Guest lock accounting
+// never prevents the Mac or browser from sleeping or suspending a tab.
+fn power_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    // Android devices without haptic hardware expose a NullVibrator.
+    if owner == VIBRATOR {
+        match sig {
+            "hasVibrator()Z" => return .Some(truth(false))
+            "vibrate([JI)V" => {
+                let pattern = vm.get(b)?
+                if pattern.ty != "[J" { fail problem("invalid vibration pattern") }
+                let index = reg(args,2)?.to_i32()
+                if index < -1 || index.to_i64() >= pattern.items.len().to_i64() { fail thrown("ArrayIndexOutOfBoundsException","vibration repeat") }
+            }
+            "cancel()V" | "vibrate(J)V" => {}
+            _ => return .None
+        }
+        return .Some(ResultWord {})
+    }
+    if owner == POWER {
+        if sig == "isInteractive()Z" || sig == "isScreenOn()Z" { return .Some(truth(true)) }
+        if sig != "newWakeLock(ILjava/lang/String;)Landroid/os/PowerManager$$WakeLock;" { return .None }
+        let level = b & 65535
+        if level != 1 && level != 6 && level != 10 && level != 26 { fail problem("unsupported WakeLock type $level") }
+        let tag = vm.get(reg(args,2)?)?.text.clone()
+        let lock = vm.alloc(LOCK)?
+        vm.set_text(lock,move tag)?
+        return .Some(single(lock))
+    }
+    let count = vm.field(h,"held")?
+    let refs = vm.default_field(h,"counted",1)? != 0
+    match sig {
+        "setReferenceCounted(Z)V" => vm.set(h,"counted",b)?
+        "acquire()V" => vm.set(h,"held",if refs { count+1 } else { 1u64 })?
+        "isHeld()Z" => return .Some(truth(count > 0))
+        "release()V" => {
+            if refs && count == 0 { fail thrown("RuntimeException","WakeLock under-locked") }
+            vm.set(h,"held",if refs { count-1 } else { 0u64 })?
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+
+test "virtual wake locks count acquisitions and never request system power privileges" {
+    let vm = Vm {}
+    let h = vm.alloc(LOCK)?
+    for _ in 0..2 { let _ = power_api(mut vm,LOCK,"acquire()V",[h])? }
+    let _ = power_api(mut vm,LOCK,"release()V",[h])?
+    assert vm.field(h,"held")? == 1
+    let _ = power_api(mut vm,LOCK,"release()V",[h])?
+    assert (try power_api(mut vm,LOCK,"release()V",[h])).is_err()
+}

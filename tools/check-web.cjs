@@ -228,6 +228,11 @@ async function corpus(browser) {
   });
   const screen = page.locator('#screen');
   for (const app of require('../compatibility/catalog.json').apps.filter(a => a.file && !a.fetch)) {
+    if (process.argv.includes('--long-timers')) {
+      if (!app.long_run) continue;
+      Object.assign(app, app.long_run);
+      console.log('Waiting on the guest timer', app.title);
+    }
     const file = resolve(__dirname, '../artifacts/apks', app.file);
     assert.equal(sha(readFileSync(file)), app.sha256);
     await page.goto(url);
@@ -447,6 +452,7 @@ async function benchmark(browser) {
 
 async function check(browser) {
   if (process.argv.includes('--benchmark')) return benchmark(browser);
+  if (process.argv.includes('--long-timers')) return corpus(browser);
   if (process.argv.includes('--corpus')) {
     await corpus(browser);
     return scrollGrid(browser);

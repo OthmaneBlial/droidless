@@ -223,7 +223,13 @@ fn menu_choices(vm: Vm) -> Vec<MenuChoice> fails { Error } {
     if vm.activities.is_empty() || vm.top_dialog()? != 0 { return list }
     let h = vm.foreground()?
     let menu = vm.field(h,"menu")?
-    if menu == 0 || vm.field(menu,"ready")? == 0 || vm.field(h,"finishing")? != 0 { return list }
+    if vm.field(h,"finishing")? != 0 { return list }
+    for item in vm.notices()? {
+        let token = vm.field(item,"contentIntent")?
+        let enabled = token != 0 && vm.field(token,"cancelled")? == 0
+        list.push(MenuChoice {handle:item,title:vm.text(item)?,enabled,checked:false})
+    }
+    if menu == 0 || vm.field(menu,"ready")? == 0 { return list }
     for item in vm.get(menu)?.items {
         if vm.field(item,"visible")? == 0 { continue }
         list.push(MenuChoice {
@@ -266,6 +272,12 @@ fn choose_menu(apk: Apk, mut vm: Vm, item: u64, title: str) needs { Platform } f
         }
     }
     if found == 0 { fail problem("no enabled Menu item '$title' ($item)") }
+    if vm.get(found)?.ty == NOTIFICATION {
+        let token = vm.field(found,"contentIntent")?
+        let _ = call(apk,mut vm,"","send()V",[token])?
+        if vm.field(found,"flags")? & 16 != 0 { dismiss_notice(mut vm,found)? }
+        return
+    }
     let listener = vm.field(found,"listener")?
     if listener != 0 && call(apk,mut vm,"","onMenuItemClick(Landroid/view/MenuItem;)Z",[listener,found])?.bits != 0 { return }
     let _ = call(apk,mut vm,"","onOptionsItemSelected(Landroid/view/MenuItem;)Z",[h,found])?

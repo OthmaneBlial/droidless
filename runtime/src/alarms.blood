@@ -1,0 +1,162 @@
+namespace droidless
+
+const RECEIVER: str = "Landroid/content/BroadcastReceiver;"
+const INTENT_FILTER: str = "Landroid/content/IntentFilter;"
+const PENDING: str = "Landroid/app/PendingIntent;"
+const ALARM: str = "Landroid/app/AlarmManager;"
+const RECEIVE: str = "onReceive(Landroid/content/Context;Landroid/content/Intent;)V"
+
+// Alarm identity excludes extras. The package is implicit in this session's registry.
+fn pending_key(apk: Apk, vm: Vm, intent: u64, operation: str, code: u64, flags: u64) -> str fails { Error } {
+    if vm.get(intent)?.ty != INTENT { fail problem("expected Intent") }
+    let component = vm.field(intent,"component")?
+    let pkg = vm.text(vm.field(intent,"package")?)?
+    if (!pkg.is_empty() && pkg != apk.manifest.package) ||
+        (component != 0 && vm.text(vm.field(component,"package")?)? != apk.manifest.package) {
+        fail problem("unsupported external PendingIntent")
+    }
+    let fields: Vec<str> = []
+    for key in ["component","package","action","data","type"] {
+        let v = vm.field(intent,key)?
+        fields.push(if v == 0 { "" } else { vm.text(v)? })
+    }
+    let id = std.json.encode(fields)
+    if id.len() > 8192 { fail problem("PendingIntent identity limit") }
+    "$operation:$code:$flags:$id"
+}
+
+fn cancel_alarm(mut vm: Vm, token: u64) fails { Error } {
+    if vm.get(token)?.ty != PENDING { fail problem("invalid alarm operation") }
+    for i in 0..vm.jobs.len() {
+        if vm.jobs[i].task == token && vm.jobs[i].delivery == "alarm" {
+            let _ = vm.jobs.remove(i) ?? fail problem("missing scheduled alarm")
+            return
+        }
+    }
+}
+
+fn cancel_pending(mut vm: Vm, token: u64) fails { Error } {
+    cancel_alarm(mut vm,token)?
+    if vm.field(token,"cancelled")? != 0 { return }
+    let registry = shared_object(mut vm,PENDING)?
+    let key = vm.text(token)?
+    let i = vm.id(registry)?
+    let _ = vm.heap[i].fields.remove(key)
+    vm.set(token,"cancelled",1)?
+}
+
+fn pending_intent(apk: Apk, mut vm: Vm, operation: str, args: [u64]) -> u64 needs { Platform } fails { Error } {
+    if !apk.is_a(vm.get(reg(args,0)?)?.ty,"Landroid/content/Context;") { fail problem("invalid PendingIntent context") }
+    let intent = reg(args,2)?
+    let flags = reg(args,3)?
+    if flags & 0x81ffffff != 0 || flags & 0x06000000 == 0x06000000 { fail problem("unsupported PendingIntent flags $flags") }
+    if operation == "service" { let _ = service_target(apk,vm,intent)? }
+    let key = pending_key(apk,vm,intent,operation,reg(args,1)?,flags & 0x46000000)?
+    let registry = shared_object(mut vm,PENDING)?
+    let existing = vm.field(registry,key)?
+    if existing != 0 {
+        if flags & 0x10000000 == 0 {
+            if flags & 0x08000000 != 0 {
+                let fresh = transfer_intent(apk,mut vm,intent)?
+                vm.set(existing,"intent",fresh)?
+            }
+            return existing
+        }
+        cancel_pending(mut vm,existing)?
+    }
+    if flags & 0x20000000 != 0 { return 0 }
+    if vm.get(registry)?.fields.len() >= 1024 { fail problem("PendingIntent limit") }
+    let copy = transfer_intent(apk,mut vm,intent)?
+    let token = vm.alloc(PENDING)?
+    vm.set(token,"intent",copy)?
+    vm.set(token,operation,1)?
+    vm.set(token,"once",flags & 0x40000000)?
+    vm.set(registry,key,token)?
+    vm.set_text(token,move key)?
+    token
+}
+
+fn schedule_alarm(mut vm: Vm, kind: u64, due: u64, token: u64) fails { Error } {
+    if kind > 3 { fail thrown("IllegalArgumentException","unknown alarm type") }
+    cancel_alarm(mut vm,token)?
+    if vm.field(token,"cancelled")? != 0 { return }
+    let base = if kind < 2 { vm.epoch } else { 0u64 }
+    let when = if due.to_i64() <= base.to_i64() { 0u64 } else { due-base }
+    enqueue(mut vm,Job { thread:vm.main_thread,task:token,due:std.num.max(when,vm.now),delivery:"alarm" })?
+}
+
+fn broadcast_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let a = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    if owner == RECEIVER && sig == "<init>()V" { return .Some(ResultWord {}) }
+    if owner == INTENT_FILTER {
+        match sig {
+            "<init>()V" => {}
+            "<init>(Ljava/lang/String;)V" | "addAction(Ljava/lang/String;)V" => {
+                let name = vm.get(b)?.text.clone()
+                let action = vm.intern(name)?
+                let i = vm.id(a)?
+                if !vm.heap[i].items.contains(action) {
+                    if vm.heap[i].items.len() >= 256 { fail problem("IntentFilter action limit") }
+                    vm.heap[i].items.push(action)
+                }
+            }
+            _ => return .None
+        }
+    } else if owner == PENDING {
+        match sig {
+            "getBroadcast(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;" |
+            "getActivity(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;" |
+            "getService(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;" => {
+                let op = if sig.starts_with("getService") { "service" } else if sig.starts_with("getActivity") { "activity" } else { "broadcast" }
+                return .Some(single(pending_intent(apk,mut vm,op,args)?))
+            }
+            "cancel()V" => cancel_pending(mut vm,a)?
+            "send()V" => {
+                if vm.field(a,"cancelled")? != 0 { fail Error {exception:"Landroid/app/PendingIntent$$CanceledException;",message:"cancelled PendingIntent"} }
+                enqueue(mut vm,Job {thread:vm.main_thread,task:a,due:vm.now,delivery:"send"})?
+            }
+            _ => return .None
+        }
+    } else if owner == ALARM {
+        match sig {
+            "set(IJLandroid/app/PendingIntent;)V" | "setExact(IJLandroid/app/PendingIntent;)V" |
+            "setExactAndAllowWhileIdle(IJLandroid/app/PendingIntent;)V" => schedule_alarm(mut vm,b,pair(args,2)?,reg(args,4)?)?
+            "cancel(Landroid/app/PendingIntent;)V" => cancel_alarm(mut vm,b)?
+            "canScheduleExactAlarms()Z" => return .Some(truth(true))
+            _ => return .None
+        }
+    } else { return .None }
+    .Some(ResultWord {})
+}
+
+
+test "alarms replace and cancel by intent identity and deliver isolated copies on the guest main looper" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/scheduling.apk")?)?
+        let vm = Vm {epoch:1700000000000}
+        launch(apk,mut vm)?
+        let ty = "Lorg/droidless/scheduling/AlarmReceiver;"
+        let host = vm.foreground()?
+        try {
+            let _ = call(apk,mut vm,ty,"schedule(Landroid/content/Context;)V",[host])?
+            let n = 0u64
+            for expected in ["","DAMA","DAMA","DAMADCMC","DAMADCMCME"] {
+                vm.collect()
+                if n == 4 { let _ = call(apk,mut vm,ty,"finish(Landroid/content/Context;)V",[host])? }
+                vm.now = [3u64,5,7,10,10][n]
+                pump(apk,mut vm)?
+                let log = call(apk,mut vm,ty,"report()Ljava/lang/String;",[])?.bits
+                let got = vm.text(log)?
+                if got != expected { fail problem("alarm $n: got '$got' expected '$expected'") }
+                n += 1
+            }
+            assert vm.jobs.is_empty()
+            let foreign = vm.component_name("org.other","org.droidless.scheduling.AlarmReceiver")?
+            let intent = vm.alloc(INTENT)?
+            vm.set(intent,"component",foreign)?
+            assert (try pending_intent(apk,mut vm,"broadcast",[host,1,intent,0])).is_err()
+            assert (try deliver_broadcast(apk,mut vm,intent)).is_err()
+        } catch { failure => { std.sys.Stdio.eprintln(describe(failure)); fail failure } }
+    }
+}

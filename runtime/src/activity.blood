@@ -226,6 +226,11 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
         }
         return result
     }
+    if owner == VIBRATOR || owner == POWER || owner == LOCK { return power_api(mut vm,owner,sig,args)? }
+    if owner == NOTIFICATION || owner == NOTICES { return notification_api(apk,mut vm,owner,sig,args)? }
+    if owner == RECEIVER || owner == INTENT_FILTER || owner == PENDING || owner == ALARM {
+        return broadcast_api(apk,mut vm,owner,sig,args)?
+    }
     if owner == DATE_DIALOG { return date_dialog(apk,mut vm,sig,args)? }
     if owner == ALERT_BUILDER || owner == ALERT { return alert_api(apk,mut vm,owner,sig,args)? }
     if owner == DIALOG || owner == "Landroid/content/DialogInterface;" { return dialog_api(apk,mut vm,sig,args)? }
@@ -263,7 +268,7 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     if owner == INTENT || owner == BUNDLE || owner == "Landroid/os/BaseBundle;" || owner == COMPONENT {
         return intent_api(apk, mut vm, owner, sig, args)?
     }
-    if owner == PENDING || owner == REMOTE || owner == WIDGETS { return widget_api(apk,mut vm,owner,sig,args)? }
+    if owner == REMOTE || owner == WIDGETS { return widget_api(apk,mut vm,owner,sig,args)? }
     if owner == SERVICE || owner == INTENT_SERVICE {
         if service_api(apk,mut vm,owner,sig,args)? is .Some(v) { return .Some(v) }
     }
@@ -292,6 +297,28 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
         if sig == "getDrawable(I)Landroid/graphics/drawable/Drawable;" { return resource_api(apk, mut vm, sig, args)? }
         if file_context(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }
         match sig {
+            "startActivity(Landroid/content/Intent;)V" => {
+                let intent = reg(args,1)?
+                if vm.field(intent,"flags")? & 0x10000000 == 0 {
+                    fail Error {exception:"Landroid/util/AndroidRuntimeException;",message:"non-Activity launch requires FLAG_ACTIVITY_NEW_TASK"}
+                }
+                start_activity(apk,mut vm,reg(args,0)?,intent,NONE)?
+                return .Some(ResultWord {})
+            }
+            "sendBroadcast(Landroid/content/Intent;)V" => {
+                let task = transfer_intent(apk,mut vm,reg(args,1)?)?
+                enqueue(mut vm,Job {thread:vm.main_thread,task,due:vm.now,delivery:"broadcast"})?
+                return .Some(ResultWord {})
+            }
+            "registerReceiver(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;)Landroid/content/Intent;" => {
+                register_receiver(apk,mut vm,reg(args,0)?,reg(args,1)?,reg(args,2)?)?
+                return .Some(single(0))
+            }
+            "unregisterReceiver(Landroid/content/BroadcastReceiver;)V" => {
+                if reg(args,1)? == 0 { fail thrown("IllegalArgumentException","missing receiver") }
+                unregister_receiver(mut vm,reg(args,0)?,reg(args,1)?)?
+                return .Some(ResultWord {})
+            }
             "startService(Landroid/content/Intent;)Landroid/content/ComponentName;" |
             "stopService(Landroid/content/Intent;)Z" => return .Some(service_request(apk,mut vm,reg(args,1)?,sig.starts_with("start"))?)
             "getContentResolver()Landroid/content/ContentResolver;" => return .Some(single(shared_object(mut vm, RESOLVER)?))

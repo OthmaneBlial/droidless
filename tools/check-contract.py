@@ -111,6 +111,12 @@ def replay_public(name, data):
     for callback in app["callbacks"]:
         if callback + " 0000:" not in final.stderr:
             raise ValueError(f"no DEX entry for {callback}")
+    if app.get("long_run"):
+        run = app["long_run"]
+        timed = replay_steps(name, cmd.copy(), run["actions"])
+        for callback in run["callbacks"]:
+            if callback + " 0000:" not in timed.stderr:
+                raise ValueError(f"no timed DEX entry for {callback}")
     if app.get("reopen"):
         pos = cmd.index("--ephemeral")
         cmd[pos:pos + 1] = ["--data-dir", data]

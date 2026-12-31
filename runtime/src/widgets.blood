@@ -1,6 +1,5 @@
 namespace droidless
 
-const PENDING: str = "Landroid/app/PendingIntent;"
 const REMOTE: str = "Landroid/widget/RemoteViews;"
 const WIDGETS: str = "Landroid/appwidget/AppWidgetManager;"
 
@@ -9,27 +8,6 @@ fn widget_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option
     let a = reg(args,0)?
     let b = reg(args,1) ?? 0
     let c = reg(args,2) ?? 0
-    if owner == PENDING {
-        if sig == "getService(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;" {
-            let ty = service_target(apk,vm,c)?
-            if reg(args,3)? != 0 || vm.field(c,"action")? != 0 || vm.field(c,"data")? != 0 || vm.field(c,"type")? != 0 {
-                fail problem("unsupported PendingIntent flags or filter")
-            }
-            let registry = shared_object(mut vm,owner)?
-            let token = vm.child(registry,"$ty:$b",owner)?
-            if vm.field(token,"intent")? == 0 {
-                let snapshot = transfer_intent(apk,mut vm,c)?
-                vm.set(token,"intent",snapshot)?
-            }
-            return .Some(single(token))
-        }
-        if sig == "send()V" {
-            let intent = vm.field(a,"intent")?
-            let _ = service_request(apk,mut vm,intent,true)?
-            return .Some(ResultWord {})
-        }
-        return .None
-    }
     if owner == WIDGETS {
         if sig == "getInstance(Landroid/content/Context;)Landroid/appwidget/AppWidgetManager;" {
             return .Some(single(shared_object(mut vm,owner)?))

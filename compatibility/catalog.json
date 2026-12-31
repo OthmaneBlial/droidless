@@ -1021,8 +1021,8 @@
       "artifact_url": "https://f-droid.org/archive/edu.killerud.kitchentimer_5.apk",
       "file": "OpenTimer.apk",
       "status": "blocked",
-      "blocker": "unsupported API Landroid/content/BroadcastReceiver;-><init>()V",
-      "location": "Ledu/killerud/kitchentimer/OpenTimerActivity$4;-><init>(Ledu/killerud/kitchentimer/OpenTimerActivity;)V (DEX 1, pc 0x0002)"
+      "blocker": "unsupported API Landroid/app/Activity;->bindService(Landroid/content/Intent;Landroid/content/ServiceConnection;I)Z",
+      "location": "Ledu/killerud/kitchentimer/OpenTimerActivity;->onCreate(Landroid/os/Bundle;)V (DEX 1, pc 0x000e)"
     },
     {
       "package": "An.stop",
@@ -1780,10 +1780,91 @@
       "origin": "third-party",
       "artifact_url": "https://f-droid.org/archive/com.hlidskialf.android.pomodoro_102000.apk",
       "file": "Pomodoro.apk",
-      "status": "blocked",
-      "trigger": "Start working",
-      "blocker": "unsupported API Landroid/app/PendingIntent;->getBroadcast(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;",
-      "location": "Lcom/hlidskialf/android/pomodoro/Pomodoro;->pendingAlert(Landroid/content/Context;IJJ)V (DEX 1, pc 0x0047)"
+      "status": "interactive-subset",
+      "notes": "Start a 25-minute focus session, watch the guest countdown change, stop it and start another session. No system alarm or notification.",
+      "actions": [
+        {
+          "expect": "0:0"
+        },
+        {
+          "click": "Start working",
+          "wait_ms": 1250
+        },
+        {
+          "expect": "Working"
+        },
+        {
+          "expect": "24:",
+          "contains": true
+        },
+        {
+          "click": "Stop working"
+        },
+        {
+          "expect": "0:0"
+        },
+        {
+          "click": "Start working"
+        },
+        {
+          "expect": "Working"
+        },
+        {
+          "click": "Stop working"
+        },
+        {
+          "expect": "0:0"
+        }
+      ],
+      "callbacks": [
+        "Lcom/hlidskialf/android/pomodoro/PomodoroActivity$1;->onClick(Landroid/view/View;)V",
+        "Lcom/hlidskialf/android/pomodoro/PomodoroActivity$2;->onClick(Landroid/view/View;)V",
+        "Lcom/hlidskialf/android/widget/CountDownView;->tick()V",
+        "Lcom/hlidskialf/android/pomodoro/Pomodoro$CountDownNotification;->tick()V",
+        "Lcom/hlidskialf/android/pomodoro/Pomodoro$CountDownNotification;->cancel()V"
+      ],
+      "long_run": {
+        "actions": [
+          {
+            "click": "Start working"
+          },
+          {
+            "expect": "Working",
+            "wait_ms": 1503000
+          },
+          {
+            "expect": "Your tomato is up!",
+            "contains": true
+          },
+          {
+            "click": "Silence alarm"
+          },
+          {
+            "click": "Start resting"
+          },
+          {
+            "expect": "Break",
+            "wait_ms": 303000
+          },
+          {
+            "expect": "Break is over",
+            "contains": true
+          },
+          {
+            "click": "Stop working"
+          },
+          {
+            "expect": "0:0"
+          }
+        ],
+        "callbacks": [
+          "Lcom/hlidskialf/android/pomodoro/PomodoroReceiver;->onReceive(Landroid/content/Context;Landroid/content/Intent;)V",
+          "Lcom/hlidskialf/android/pomodoro/PomodoroAlert;->onCreate(Landroid/os/Bundle;)V",
+          "Lcom/hlidskialf/android/pomodoro/PomodoroAlert$1;->onClick(Landroid/view/View;)V",
+          "Lcom/hlidskialf/android/pomodoro/PomodoroAlert$2;->onClick(Landroid/view/View;)V",
+          "Lcom/hlidskialf/android/pomodoro/PomodoroAlert$3;->onClick(Landroid/view/View;)V"
+        ]
+      }
     },
     {
       "package": "net.logomancy.diedroid",

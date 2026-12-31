@@ -118,6 +118,7 @@ fn phase(apk: Apk, mut vm: Vm, h: u64, stage: str) needs { Platform } fails { Er
                 for cursor in cursors { let _ = call(apk,mut vm,"","close()V",[cursor])? }
                 vm.set(h,"managedCursors",0)?
             }
+            if vm.statics.contains(RECEIVER) { unregister_receiver(mut vm,h,0)? }
             vm.set(h, "token", 0)?
         }
         _ => {}

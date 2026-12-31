@@ -15,6 +15,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--binary", type=Path, default=root / "target/blood/droidless")
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument("--fixtures-only", action="store_true")
+mode.add_argument("--long-timers", action="store_true", help="wait for actual deadlines (about 30 minutes)")
 mode.add_argument("--corpus", action="store_true", help="run the extended catalog actions")
 args = parser.parse_args()
 if b'"CGSSessionScreenIsLocked"=Yes' in subprocess.check_output(["ioreg", "-n", "Root", "-d1"]):
@@ -35,7 +36,8 @@ def replay(path, actions, *, trace=None, callbacks=(), size="390x720", data=None
     cmd += ["--data-dir", data] if data else ["--ephemeral"]
     if trace or callbacks:
         cmd.append("--trace-bytecode")
-    proc = subprocess.run(cmd, capture_output=True, timeout=60, env=dict(
+    timeout = 60 + sum(step.get("wait_ms", 0) for step in actions) / 1000
+    proc = subprocess.run(cmd, capture_output=True, timeout=timeout, env=dict(
         os.environ, DROIDLESS_BACKGROUND="1", DYLD_INSERT_LIBRARIES=str(driver), DROIDLESS_ACTIONS=json.dumps(actions)))
     if blocked:
         reason = blocked["blocker"]
@@ -58,6 +60,12 @@ with tempfile.TemporaryDirectory() as tmp:
     driver = Path(tmp) / "native-actions.dylib"
     subprocess.run(["xcrun", "clang", "-fobjc-arc", "-Wall", "-Wextra", "-Werror", "-dynamiclib",
                     "-framework", "AppKit", root / "tools/native-actions.m", "-o", driver], check=True)
+    if args.long_timers:
+        for app in corpus.values():
+            if run := app.get("long_run"):
+                print("Waiting on the guest timer", app["title"], flush=True)
+                replay(obtain(app), run["actions"], callbacks=run["callbacks"], size="390x620")
+        raise SystemExit(0)
     if args.corpus:
         for app in corpus.values():
             if "blocker" in app:

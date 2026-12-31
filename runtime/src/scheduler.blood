@@ -12,6 +12,7 @@ struct Job {
     thread: u64
     message: u64 = 0
     task: u64 = 0
+    delivery: str = ""
     due: u64 = 0
     wait: Wait = Wait {}
     frames: Vec<Frame> = []
@@ -92,6 +93,8 @@ fn run_job(apk: Apk, mut vm: Vm, mut job: Job) needs { Platform } fails { Error 
             vm.set(thread, "woke", 1)?
         }
         let _ = execute(apk, mut vm, 0)?
+    } else if !job.delivery.is_empty() {
+        deliver_job(apk,mut vm,job.task,job.delivery)?
     } else if service {
         if thread == vm.main_thread { service_dispatch(apk,mut vm,job.task)? }
         else if vm.field(thread,"alive")? != 0 {

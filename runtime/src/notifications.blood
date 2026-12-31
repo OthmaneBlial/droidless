@@ -1,0 +1,117 @@
+namespace droidless
+
+const NOTIFICATION: str = "Landroid/app/Notification;"
+const NOTICES: str = "Landroid/app/NotificationManager;"
+
+fn Vm.notices(vm: Vm) -> Vec<u64> fails { Error } {
+    let registry = vm.statics.lookup(NOTICES) ?? return []
+    vm.get(registry)?.items.clone()
+}
+
+fn dismiss_notice(mut vm: Vm, item: u64) fails { Error } {
+    let registry = shared_object(mut vm,NOTICES)?
+    let i = vm.id(registry)?
+    for n in 0..vm.heap[i].items.len() {
+        if vm.heap[i].items[n] == item {
+            let _ = vm.heap[i].items.remove(n) ?? fail problem("missing notification")
+            return
+        }
+    }
+}
+
+fn post_notice(apk: Apk, mut vm: Vm, id: u64, notification: u64) fails { Error } {
+    if !apk.is_a(vm.get(notification)?.ty,NOTIFICATION) { fail problem("expected Notification") }
+    let item = 0u64
+    for h in vm.notices()? {
+        if vm.get(h)?.bits == id { item = h; break }
+    }
+    if item == 0 {
+        if vm.notices()?.len() >= 64 { fail problem("active notification limit") }
+        let registry = shared_object(mut vm,NOTICES)?
+        item = boxed(mut vm,NOTIFICATION,id)?
+        let i = vm.id(registry)?
+        vm.heap[i].items.push(item)
+    }
+    let title = vm.text(vm.field(notification,"title")?)?
+    let body = vm.text(vm.field(notification,"body")?)?
+    if title.len()+body.len() > 4096 { fail problem("notification text limit") }
+    let label = if body.is_empty() || title.is_empty() { "$title$body" } else { "$title · $body" }
+    vm.set_text(item,"Notification · $label")?
+    for key in ["contentIntent","flags","icon","when"] {
+        let v = vm.field(notification,key)?
+        vm.set(item,key,v)?
+    }
+}
+
+fn notification_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let a = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    if owner == NOTIFICATION {
+        match sig {
+            "<init>()V" => vm.set(a,"when",vm.epoch+vm.now)?
+            "<init>(ILjava/lang/CharSequence;J)V" => {
+                vm.set(a,"icon",b)?
+                vm.set(a,"body",reg(args,2)?)?
+                vm.set(a,"when",pair(args,3)?)?
+            }
+            "setLatestEventInfo(Landroid/content/Context;Ljava/lang/CharSequence;Ljava/lang/CharSequence;Landroid/app/PendingIntent;)V" => {
+                let tap = reg(args,4)?
+                if tap != 0 && vm.get(tap)?.ty != PENDING { fail problem("expected notification PendingIntent") }
+                vm.set(a,"title",reg(args,2)?)?
+                vm.set(a,"body",reg(args,3)?)?
+                vm.set(a,"contentIntent",tap)?
+            }
+            _ => return .None
+        }
+    } else {
+        match sig {
+            "notify(ILandroid/app/Notification;)V" => post_notice(apk,mut vm,b,reg(args,2)?)?
+            "cancel(I)V" => {
+                let selected = 0u64
+                for item in vm.notices()? {
+                    if vm.get(item)?.bits == b { selected = item; break }
+                }
+                if selected != 0 { dismiss_notice(mut vm,selected)? }
+            }
+            "cancelAll()V" => {
+                let i = vm.id(a)?
+                vm.heap[i].items.clear()
+            }
+            _ => return .None
+        }
+    }
+    .Some(ResultWord {})
+}
+
+
+test "private notification snapshot updates in place and delivers a one-shot intent via the host options" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/scheduling.apk")?)?
+        let vm = Vm {}
+        launch(apk,mut vm)?
+        let host = vm.foreground()?
+        let action = vm.intern("org.droidless.scheduling.TICK")?
+        let event = vm.alloc(INTENT)?
+        vm.set(event,"action",action)?
+        let key = vm.intern("value")?
+        let value = vm.intern("A")?
+        let _ = call(apk,mut vm,"","putExtra(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",[event,key,value])?
+        let token = pending_intent(apk,mut vm,"broadcast",[host,2,event,0x40000000])?
+        let message = vm.alloc(NOTIFICATION)?
+        vm.set(message,"contentIntent",token)?
+        vm.set(message,"flags",16)?
+        vm.set(message,"title",key)?
+        post_notice(apk,mut vm,9,message)?
+        let entry = vm.notices()?[0]
+        vm.set(message,"title",value)?
+        assert vm.text(entry)? == "Notification · value"
+        post_notice(apk,mut vm,9,message)?
+        assert vm.notices()?.len() == 1 && vm.notices()?[0] == entry
+        choose_menu(apk,mut vm,entry,"")?
+        assert vm.notices()?.is_empty()
+        pump(apk,mut vm)?
+        assert vm.field(token,"cancelled")? == 1
+        let log = call(apk,mut vm,"Lorg/droidless/scheduling/AlarmReceiver;","report()Ljava/lang/String;",[])?.bits
+        assert vm.text(log)? == "MA"
+    }
+}

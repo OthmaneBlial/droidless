@@ -19,6 +19,10 @@ fn service_object(mut vm: Vm, ctx: u64, name: str) -> u64 fails { Error } {
         "connectivity" => CONNECTIVITY
         "clipboard" => CLIPBOARD
         "input_method" => "Landroid/view/inputmethod/InputMethodManager;"
+        "alarm" => ALARM
+        "power" => POWER
+        "vibrator" => VIBRATOR
+        "notification" => NOTICES
         "accessibility" => "Landroid/view/accessibility/AccessibilityManager;"
         _ => return 0
     }

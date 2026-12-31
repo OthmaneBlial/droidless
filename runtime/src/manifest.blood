@@ -21,6 +21,7 @@ struct Manifest {
     permissions: Vec<str> = []
     services: Vec<str> = []
     receivers: Vec<str> = []
+    broadcasts: Vec<Route> = []
     providers: Vec<str> = []
     authorities: Map<str,str> = Map.new<str,str>()
     label: str = ""
@@ -70,13 +71,14 @@ fn manifest(data: [u8]) -> Manifest fails { Error } {
                     let name = qualify(pkg, child.text("name"))
                     if name.is_empty() { continue }
                     match child.name {
-                        "activity" | "activity-alias" => {
+                        "activity" | "activity-alias" | "receiver" => {
                             if child.name == "activity" {
                                 m.activities.push(name.clone())
                                 if child.attr("theme").kind == 1 { m.themes.insert(name.clone(), child.attr("theme").data) }
                             }
                             let enabled = child.attr("enabled")
                             if enabled.kind == 18 && enabled.data == 0 { continue }
+                            if child.name == "receiver" { m.receivers.push(name.clone()) }
                             for f in child.children {
                                 if doc[f].name != "intent-filter" { continue }
                                 let target = child.text("targetActivity")
@@ -96,6 +98,13 @@ fn manifest(data: [u8]) -> Manifest fails { Error } {
                                         else { rule.types.push(move mime) }
                                     }
                                 }
+                                if child.name == "receiver" {
+                                    if typed && rule.types.is_empty() {
+                                        rule.target = name.clone()
+                                        m.broadcasts.push(move rule)
+                                    }
+                                    continue
+                                }
                                 if launcher && m.main_activity.is_empty() && rule.actions.contains("android.intent.action.MAIN") {
                                     m.main_activity = rule.target.clone()
                                 }
@@ -103,7 +112,6 @@ fn manifest(data: [u8]) -> Manifest fails { Error } {
                             }
                         }
                         "service" => m.services.push(name.clone())
-                        "receiver" => m.receivers.push(name.clone())
                         "provider" => {
                             let enabled = child.attr("enabled")
                             if enabled.kind == 18 && enabled.data == 0 { continue }

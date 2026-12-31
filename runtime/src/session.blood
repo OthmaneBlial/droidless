@@ -22,7 +22,7 @@ fn render(app: Apk, vm: Vm) -> str fails { Error } {
     let label = if host == 0 { "" } else { vm.text(vm.field(host,"title")?)? }
     if label.is_empty() { label = app.manifest.label.clone() }
     let options = !activity.is_empty() && vm.top_dialog()? == 0 &&
-        app.resolve(activity,"onCreateOptionsMenu(Landroid/view/Menu;)Z").is_some()
+        (!vm.notices()?.is_empty() || app.resolve(activity,"onCreateOptionsMenu(Landroid/view/Menu;)Z").is_some())
     let menu = menu_choices(vm)?
     let tree = snapshot(vm)?
     let layer = ""

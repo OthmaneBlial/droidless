@@ -1,0 +1,90 @@
+namespace droidless
+
+fn register_receiver(apk: Apk, mut vm: Vm, context: u64, listener: u64, filter: u64) fails { Error } {
+    if vm.get(filter)?.ty != INTENT_FILTER { fail problem("expected IntentFilter") }
+    if listener == 0 { return }
+    if !apk.is_a(vm.get(listener)?.ty,RECEIVER) { fail problem("expected BroadcastReceiver") }
+    let registry = shared_object(mut vm,RECEIVER)?
+    let i = vm.id(registry)?
+    if vm.heap[i].items.len() >= 512 { fail problem("broadcast registration limit") }
+    let record = vm.alloc(INTENT_FILTER)?
+    let actions = vm.get(filter)?.items.clone()
+    let j = vm.id(record)?
+    vm.heap[j].items = move actions
+    vm.set(record,"receiver",listener)?
+    vm.set(record,"context",context)?
+    vm.heap[i].items.push(record)
+}
+
+fn unregister_receiver(mut vm: Vm, context: u64, listener: u64) fails { Error } {
+    let registry = shared_object(mut vm,RECEIVER)?
+    let i = vm.id(registry)?
+    let n = vm.heap[i].items.len()
+    let removed = false
+    while n > 0 {
+        n -= 1
+        let record = vm.heap[i].items[n]
+        if vm.field(record,"context")? == context && (listener == 0 || vm.field(record,"receiver")? == listener) {
+            let _ = vm.heap[i].items.remove(n) ?? fail problem("missing receiver")
+            removed = true
+        }
+    }
+    if !removed && listener != 0 { fail thrown("IllegalArgumentException","unregistered receiver") }
+}
+
+fn deliver_broadcast(apk: Apk, mut vm: Vm, intent: u64) needs { Platform } fails { Error } {
+    let component = vm.field(intent,"component")?
+    let pkg = vm.text(vm.field(intent,"package")?)?
+    if (!pkg.is_empty() && pkg != apk.manifest.package) ||
+        (component != 0 && vm.text(vm.field(component,"package")?)? != apk.manifest.package) {
+        fail problem("unsupported external broadcast")
+    }
+    let targets: Vec<str> = []
+    if component != 0 {
+        let target = vm.text(component)?
+        if !apk.manifest.receivers.contains(target) { fail problem("undeclared receiver $target") }
+        targets.push(move target)
+    } else {
+        if vm.field(intent,"data")? != 0 || vm.field(intent,"type")? != 0 { fail problem("unsupported typed broadcast") }
+        let action = vm.field(intent,"action")?
+        let name = vm.text(action)?
+        let registry = shared_object(mut vm,RECEIVER)?
+        let entries = vm.get(registry)?.items.clone()
+        let sent = Set.new<u64>()
+        for item in entries {
+            if !vm.get(registry)?.items.contains(item) || !vm.get(item)?.items.contains(action) { continue }
+            let h = vm.field(item,"receiver")?
+            if sent.contains(h) { continue }
+            sent.insert(h)
+            let context = vm.field(item,"context")?
+            let copy = transfer_intent(apk,mut vm,intent)?
+            let _ = call(apk,mut vm,"",RECEIVE,[h,context,copy])?
+        }
+        for route in apk.manifest.broadcasts {
+            if route.actions.contains(name) && !targets.contains(route.target) { targets.push(route.target.clone()) }
+        }
+    }
+    for target in targets {
+        let ty = descriptor(target)
+        if !apk.classes.contains(ty) || !apk.is_a(ty,RECEIVER) { fail problem("unsupported BroadcastReceiver $target") }
+        init_class(apk,mut vm,ty)?
+        let h = vm.alloc(ty)?
+        let _ = call(apk,mut vm,ty,"<init>()V",[h])?
+        let app = vm.application
+        let copy = transfer_intent(apk,mut vm,intent)?
+        let _ = lifecycle(apk,mut vm,RECEIVE,[h,app,copy])?
+    }
+}
+
+fn deliver_job(apk: Apk, mut vm: Vm, task: u64, delivery: str) needs { Platform } fails { Error } {
+    if delivery == "broadcast" { deliver_broadcast(apk,mut vm,task)?; return }
+    if vm.field(task,"cancelled")? != 0 { return }
+    let intent = vm.field(task,"intent")?
+    if vm.field(task,"once")? != 0 { cancel_pending(mut vm,task)? }
+    if vm.field(task,"activity")? != 0 {
+        let app = vm.application
+        start_activity(apk,mut vm,app,intent,NONE)?
+    } else if vm.field(task,"service")? != 0 {
+        let _ = service_request(apk,mut vm,intent,true)?
+    } else { deliver_broadcast(apk,mut vm,intent)? }
+}

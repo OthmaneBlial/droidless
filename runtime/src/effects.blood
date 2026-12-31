@@ -40,8 +40,33 @@ fn media_player(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWor
         vm.set_text(player,move path)?
         return .Some(single(player))
     }
+    if sig == "<init>()V" { return .Some(ResultWord {}) }
+    if vm.get(h)?.text.is_empty() {
+        let b = reg(args,1) ?? 0
+        match sig {
+            "setAudioStreamType(I)V" | "setLooping(Z)V" |
+            "setOnErrorListener(Landroid/media/MediaPlayer$$OnErrorListener;)V" |
+            "setOnCompletionListener(Landroid/media/MediaPlayer$$OnCompletionListener;)V" => vm.set(h,sig,b)?
+            "setVolume(FF)V" => {
+                let r = reg(args,2)?
+                if !fp(b).is_finite() || !fp(r).is_finite() { fail thrown("IllegalArgumentException","invalid volume") }
+                vm.set(h,"leftVolume",b)?
+                vm.set(h,"rightVolume",r)?
+            }
+            "setDataSource(Landroid/content/Context;Landroid/net/Uri;)V" => {
+                let uri = vm.get(reg(args,2)?)?
+                if uri.ty != URI { fail problem("expected media Uri") }
+                // The virtual device has no configured system tones. Let the APK handle a missing tone.
+                if uri.text.starts_with("content://settings/system/") { fail file_error(uri.text) }
+                fail problem("unsupported media data source ${uri.text}")
+            }
+            "stop()V" => { vm.set(h,"stopped",1)? }
+            "start()V" => fail thrown("IllegalStateException","unprepared media player")
+            _ => return .None
+        }
+        return .Some(ResultWord {})
+    }
     if sig == "start()V" {
-        if vm.get(h)?.text.is_empty() { fail thrown("IllegalStateException","unprepared media player") }
         if !vm.effects.contains(h) {
             if vm.effects.len() >= 4 { fail problem("too many simultaneous effects") }
             vm.effects.push(h)
