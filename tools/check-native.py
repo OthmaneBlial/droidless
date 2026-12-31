@@ -128,8 +128,15 @@ with tempfile.TemporaryDirectory() as tmp:
                          {"expect": "Deleted Note Café"}, {"click": "UNDO", "wait_ms": 500},
                          {"expect": "Café"}], data=tmp)
         replay(notepad, [{"click": "Café"}, {"expect": "Body"}], data=tmp)
+        def picture(ext):
+            return {"images": 1, "picture": str(assets / f"sample.{ext}")}
+
+        forward = {"swipe": [330, 430, 60, 430], "wait_ms": 470}
+        backward = {"swipe": [60, 430, 330, 430], "wait_ms": 470}
         replay(apk("swpieview-1.3.2.apk", "org.voidptr.swpieview"),
-               [{"images": 3}, {"image": True, "wait_ms": 550}, {"images": 1},
+               [{"images": 3}, {"image": True, "wait_ms": 550}, picture("jpg"),
+                forward, picture("png"), forward, picture("webp"),
+                backward, picture("png"), backward, picture("jpg"),
                 {"expect": "Start Slideshow", "count": 0},
                 {"hold": [200, 320, 45], "wait_ms": 710}, {"expect": "Start Slideshow"},
                 {"hold": [200, 320, 45], "wait_ms": 710}, {"expect": "Start Slideshow", "count": 0},

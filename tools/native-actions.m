@@ -164,6 +164,11 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
         for (NSView *v in surface.subviews) {
             if (v.hidden || ![v isKindOfClass:NSImageView.class]) continue;
             NSImage *image = ((NSImageView *)v).image;
+            if (action[@"picture"]) {
+                NSImage *expected = [[NSImage alloc] initWithContentsOfFile:action[@"picture"]];
+                verify(expected.valid && [image.TIFFRepresentation isEqualToData:expected.TIFFRepresentation],
+                       @"Displayed image differs from %@", action[@"picture"]);
+            }
             if (image.valid && image.size.width > 0 && image.size.height > 0) ++count;
         }
         verify(count == [action[@"images"] intValue], @"Expected %@ decoded images, found %d", action, count);

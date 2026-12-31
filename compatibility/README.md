@@ -7,7 +7,7 @@ These results are for the Blood runtime. Each pass requires the interaction and 
 | [Simple Calculator 1.0](../tools/fetch-simple-calculator.sh) | [Eight scenarios](simple-calculator.json), 37 clicks | Pass | Pass | Pass | Layout and theme fidelity |
 | [KasCalc 1.0](../tools/fetch-kascalc.sh) | 9 → √ → 3.0 and keyboard 7 − 5 = 2.0 | Pass | Pass | Pass | Menus untested |
 | [Notepad 1.0.0](../tools/fetch-notepad.sh) | Create, save, reopen, back up, edit, restore, delete, undo | Pass | Pass | Pass | Opt into storage for a page reload |
-| [SwpieView 1.3.2](../tools/fetch-swpieview.sh) | Select a folder → open an image → Back | Pass | Pass | Pass | Manual swipes tested headless and in Chrome. Slideshow blocked on worker UI access |
+| [SwpieView 1.3.2](../tools/fetch-swpieview.sh) | Select a folder → open JPEG → swipe through PNG and WebP → return to JPEG → toggle controls → Back | Pass | Pass | Pass | Automatic slideshow stops on worker UI access |
 | [Holo Counter 1.0](https://github.com/omegavesko/HoloCounter) | Increment twice → decrement → reset from menu | Pass | Pass | Pass | Settings untested |
 | [Bad Pixel Detector 0.2](https://github.com/SibDev/BadPixels) | Swipe left twice, right once → red, green, red | Pass | Pass | Pass | Single pointer only |
 | [Simple Chess Clock 2.12.0](https://github.com/simenheg/simple-chess-clock) | Switch sides → pause → both clocks hold at 9:59 | Pass | Pass | Pass | No system ringtone or vibration |
@@ -77,7 +77,7 @@ python3 tools/check-native.py --binary target/blood/droidless --corpus
 
 Run `python3 tools/catalog.py` to fetch every public input, or pass one or more file stems, e.g. `python3 tools/catalog.py SimpleCalculator notepad-v1.0.0`. The existing `sh tools/fetch-*.sh` helpers select individual files. The extra corpus uses the same [catalog](catalog.json) for all three targets. The download script checks file hashes against the pinned [F-Droid repository and archive](https://f-droid.org/en/docs/All_our_APIs/) releases. The repository includes the [licensed SmallestAPK sample](../fixtures/third-party/). The other public APKs are fetched locally. Use `python3 tools/catalog.py --offline` to recheck cached files.
 
-The AppKit driver uses background windows. In a locked session it sends button actions and edits through the native field editor. The swipe test posts mouse events to the window queue. The native gallery check passes the selected folder to the CLI. These are automated interactions. The Chrome tests use the browser's file chooser, pointer and keyboard. All three hosts check DEX method entry traces for the extra corpus and the complete instruction hashes for Simple Calculator.
+The AppKit driver uses background windows. In a locked session it sends button actions and edits through the native field editor. The swipe test posts mouse events to the window queue. The native gallery check supplies the folder through the CLI and compares each visible image with a separate AppKit decode of the expected file after every swipe. These are automated interactions. The Chrome tests use the browser's file chooser, pointer and keyboard. All three hosts check DEX method entry traces for the extra corpus and the complete instruction hashes for Simple Calculator.
 
 ```sh
 sh tools/build-web.sh
