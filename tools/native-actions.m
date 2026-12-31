@@ -95,9 +95,9 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
         NSPoint point = NSMakePoint([tap[0] doubleValue],[tap[1] doubleValue]);
         for (NSView *v in surface.subviews) {
             if (v.hidden || NSIsEmptyRect(v.frame)) continue;
-            if (tap && NSPointInRect(point,v.frame) && ([v isKindOfClass:NSButton.class] ||
-                v.gestureRecognizers.count)) found = v;
-            if ((click && ([v.accessibilityLabel isEqualToString:click] ||
+            BOOL actionable = [v isKindOfClass:NSButton.class] || v.gestureRecognizers.count;
+            if (tap && actionable && NSPointInRect(point,v.frame)) found = v;
+            if ((click && actionable && ([v.accessibilityLabel isEqualToString:click] ||
                     ([v isKindOfClass:NSButton.class] && [((NSButton *)v).title isEqualToString:click]))) ||
                 (input && [v isKindOfClass:NSTextField.class] && ((NSTextField *)v).editable && index-- == 0) ||
                 (action[@"image"] && [v isKindOfClass:NSImageView.class] && ((NSImageView *)v).image)) {

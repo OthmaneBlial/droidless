@@ -150,10 +150,12 @@ with tempfile.TemporaryDirectory() as tmp:
                           "Lorg/voidptr/swpieview/ImageViewActivity;->toggle()V"])
         reference = json.loads((root / "compatibility/simple-calculator.json").read_text())
         calc = apk("SimpleCalculator.apk", "uk.ac.nott.cs.itxpm")
+        # The display and key both read 0 after the first press. Only the key can handle the next click.
+        replay(calc, [{"click": "0"}, {"expect": ["0"]}, {"click": "0"}, {"expect": ["0"]}], size=reference["size"])
         for case in reference["scenarios"]:
             steps = [{"keyBackground": "7"}]
             for key, display in zip(case["keys"], case["displays"], strict=True):
-                steps.extend([{"click": key}, {"expect": display}])
+                steps.extend([{"click": key}, {"expect": [display]}])
             steps.append({"keyBackground": "7", "reuse": True})
             replay(calc, steps, trace=case["trace_sha256"], size=reference["size"])
         replay(apk("KasCalc.apk", "com.kasroudra.kascalc"),
