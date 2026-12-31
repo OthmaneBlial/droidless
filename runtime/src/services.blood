@@ -30,6 +30,82 @@ fn service_object(mut vm: Vm, ctx: u64, name: str) -> u64 fails { Error } {
     shared_object(mut vm, ty)?
 }
 
+const CLIP_DATA: str = "Landroid/content/ClipData;"
+const CLIP_ITEM: str = "Landroid/content/ClipData$$Item;"
+const CLIP_DESCRIPTION: str = "Landroid/content/ClipDescription;"
+
+fn plain_clip(mut vm: Vm, label: u64, text: u64) -> u64 fails { Error } {
+    let clip = vm.alloc(CLIP_DATA)?
+    let item = vm.child(clip,"item",CLIP_ITEM)?
+    let description = vm.child(clip,"description",CLIP_DESCRIPTION)?
+    vm.set(item,"text",text)?
+    vm.set(description,"label",label)?
+    clip
+}
+
+fn clip_string(apk: Apk, mut vm: Vm, h: u64) -> u64 needs { Platform } fails { Error } {
+    if h == 0 { return 0 }
+    if !apk.is_a(vm.get(h)?.ty,"Ljava/lang/CharSequence;") { fail problem("expected clipboard text") }
+    let text = object_text(apk,mut vm,h)?
+    vm.string(move text)?
+}
+
+// A text clip is shared by the two clipboard APIs, within one guest VM.
+fn clipboard_api(apk: Apk, mut vm: Vm, owner: str, sig: str, h: u64, b: u64) -> Option<ResultWord> needs { Platform } fails { Error } {
+    if owner == CLIP_DATA {
+        match sig {
+            "newPlainText(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Landroid/content/ClipData;" =>
+                return .Some(single(plain_clip(mut vm,h,b)?))
+            "getItemCount()I" => return .Some(single(1))
+            "getItemAt(I)Landroid/content/ClipData$$Item;" => {
+                if b != 0 { fail thrown("IndexOutOfBoundsException","clipboard item index") }
+                return .Some(single(vm.field(h,"item")?))
+            }
+            "getDescription()Landroid/content/ClipDescription;" => return .Some(single(vm.field(h,"description")?))
+            _ => return .None
+        }
+    }
+    if owner == CLIP_DESCRIPTION {
+        match sig {
+            "getLabel()Ljava/lang/CharSequence;" => return .Some(single(vm.field(h,"label")?))
+            "getMimeTypeCount()I" => return .Some(single(1))
+            "getMimeType(I)Ljava/lang/String;" => {
+                if b != 0 { fail thrown("IndexOutOfBoundsException","clipboard MIME index") }
+                return .Some(single(vm.intern("text/plain")?))
+            }
+            _ => return .None
+        }
+    }
+    if owner == CLIP_ITEM {
+        if sig == "getText()Ljava/lang/CharSequence;" { return .Some(single(vm.field(h,"text")?)) }
+        return .None
+    }
+    let clip = vm.field(h,"clip")?
+    match sig {
+        "setText(Ljava/lang/CharSequence;)V" | "setPrimaryClip(Landroid/content/ClipData;)V" => {
+            let text = b
+            let label = 0u64
+            if sig.starts_with("setPrimaryClip") {
+                if vm.get(b)?.ty != CLIP_DATA { fail problem("invalid ClipData") }
+                text = vm.field(vm.field(b,"item")?,"text")?
+                label = vm.field(vm.field(b,"description")?,"label")?
+            }
+            let name = clip_string(apk,mut vm,label)?
+            let content = clip_string(apk,mut vm,text)?
+            let copy = plain_clip(mut vm,name,content)?
+            vm.set(h,"clip",copy)?
+        }
+        "getPrimaryClip()Landroid/content/ClipData;" => return .Some(single(clip))
+        "hasPrimaryClip()Z" => return .Some(truth(clip != 0))
+        "getText()Ljava/lang/CharSequence;" | "hasText()Z" => {
+            let text = if clip == 0 { 0u64 } else { vm.field(vm.field(clip,"item")?,"text")? }
+            return .Some(if sig == "hasText()Z" { truth(!vm.text(text)?.is_empty()) } else { single(text) })
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
 fn app_service(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     let h = reg(args, 0) ?? 0
     let b = reg(args, 1) ?? 0
@@ -38,19 +114,8 @@ fn app_service(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Optio
         if sig == "getSensorList(I)Ljava/util/List;" { return .Some(single(vm.alloc("Ljava/util/ArrayList;")?)) }
         if sig == "unregisterListener(Landroid/hardware/SensorEventListener;)V" { return .Some(ResultWord {}) }
     }
-    // Never bridge the host pasteboard. This text is rooted only in the current VM.
-    if owner == CLIPBOARD || owner == LEGACY_CLIPBOARD {
-        match sig {
-            "setText(Ljava/lang/CharSequence;)V" => {
-                let text = vm.text(b)?
-                let copy = vm.string(move text)?
-                vm.set(h,"clip",copy)?
-                return .Some(ResultWord {})
-            }
-            "getText()Ljava/lang/CharSequence;" => return .Some(single(vm.field(h,"clip")?))
-            "hasText()Z" => return .Some(truth(!vm.text(vm.field(h,"clip")?)?.is_empty()))
-            _ => return .None
-        }
+    if owner == CLIPBOARD || owner == LEGACY_CLIPBOARD || owner == CLIP_DATA || owner == CLIP_ITEM || owner == CLIP_DESCRIPTION {
+        return clipboard_api(apk,mut vm,owner,sig,h,b)?
     }
     if owner == "Landroid/text/method/NumberKeyListener;" {
         if sig == "<init>()V" { return .Some(ResultWord {}) }

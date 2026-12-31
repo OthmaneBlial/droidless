@@ -421,7 +421,7 @@
       "artifact_url": "https://f-droid.org/repo/com.page.bizzle_2.apk",
       "file": "Bizzle.apk",
       "status": "interactive-subset",
-      "notes": "Type a note and save a new font size through the app menu. Sharing and device clipboard integration are outside this test.",
+      "notes": "Type a draft, save a new font size, copy to the guest clipboard, then reopen and clear the draft. The Mac and browser clipboards stay separate.",
       "actions": [
         {
           "focus": 0
@@ -448,6 +448,13 @@
         {
           "expect": "First draft",
           "font": 28
+        },
+        {
+          "menu": "Copy"
+        },
+        {
+          "expect": "First draft",
+          "font": 28
         }
       ],
       "callbacks": [
@@ -455,6 +462,19 @@
         "Lcom/page/bizzle/MainActivity;->onOptionsItemSelected(Landroid/view/MenuItem;)Z",
         "Lcom/page/bizzle/MainActivity$2;->onProgressChanged(Landroid/widget/SeekBar;IZ)V",
         "Lcom/page/bizzle/MainActivity$4;->onClick(Landroid/view/View;)V"
+      ],
+      "reopen": [
+        {
+          "expect": "First draft",
+          "font": 28
+        },
+        {
+          "menu": "Clear"
+        },
+        {
+          "expect": "",
+          "font": 28
+        }
       ]
     },
     {
@@ -517,7 +537,7 @@
       "artifact_url": "https://f-droid.org/archive/com.kkinder.charmap_101.apk",
       "file": "Charmap.apk",
       "status": "interactive-subset",
-      "notes": "Choose Greek and Coptic and Show Editor. Enter Ωβ, scroll to the last row, then tap Ͽ to get ΩβϿ.",
+      "notes": "Show the editor, type Ωβ and scroll to the last Greek character. Hide the editor and tap Ω to copy in the guest session and close.",
       "actions": [
         {
           "choose": [
@@ -553,6 +573,13 @@
         },
         {
           "expect": "ΩβϿ"
+        },
+        {
+          "menu": "Hide Editor"
+        },
+        {
+          "click": "Ω",
+          "closes": true
         }
       ],
       "callbacks": [

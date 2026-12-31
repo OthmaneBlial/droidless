@@ -12,9 +12,9 @@ These results are for the Blood runtime. Each pass requires the interaction and 
 | [Bad Pixel Detector 0.2](https://github.com/SibDev/BadPixels) | Swipe left twice, right once → red, green, red | Pass | Pass | Pass | Single pointer only |
 | [Simple Chess Clock 2.12.0](https://github.com/simenheg/simple-chess-clock) | Switch sides → pause → both clocks hold at 9:59 | Pass | Pass | Pass | No system ringtone or vibration |
 | [ND Filter 1.2](https://github.com/nciric/NDFilter) | Change shutter speed and filter → 1/250 s then 1/125 s | Pass | Pass | Pass | Drop-downs for Android number wheels |
-| [Page 1.2](https://github.com/8izzle/page) | Type a draft → Font size → 28 → Save | Pass | Pass | Pass | Sharing and clipboard untested |
+| [Page 1.2](https://github.com/8izzle/page) | Type a draft → Font size → 28 → Save → Copy → reopen → Clear | Pass | Pass | Pass | Guest-only clipboard. Sharing untested |
 | [Bodha Converter 1.0](https://github.com/dillbyrne/Bodha-Converter) | Enter 255 → Hex → ff → Binary → 11111111 | Pass | Pass | Pass | ASCII table untested |
-| [Charmap 1.0.1](https://github.com/kkinder/Charmap) | Greek and Coptic → Show Editor → Ωβ → scroll → tap the last cell → ΩβϿ | Pass | Pass | Pass | Clipboard is private to the VM |
+| [Charmap 1.0.1](https://github.com/kkinder/Charmap) | Greek and Coptic → Show Editor → Ωβ → scroll → ΩβϿ → Hide Editor → Ω closes the app | Pass | Pass | Pass | Clipboard is private to the VM |
 | [Cowsay 1.4](https://github.com/rorist/Cowsay-android) | Type Droidless → Say → Think → Paranoid eyes | Pass | Pass | Pass | Image export and sharing untested |
 | [Tallyphant 0.4](https://gitlab.com/CiaranG/tallyphant) | Count 1 → 2 → 3 → 2, edit port → cancel → 9999 | Pass | Pass | Pass | UDP remains disabled |
 | [DieDroid 1.3.0](https://github.com/logomancer/diedroid) | Roll a d4 → verify 1 to 4 → roll a d3 in Dice Pool → verify 1 to 3 → Back | Pass | Pass | Pass | Single die per roll |

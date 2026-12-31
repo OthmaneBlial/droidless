@@ -186,8 +186,30 @@ test "clipboard writes snapshot the guest text and cannot escape to a new VM" {
         vm.collect()
         let result = call(apk,mut vm,"","getText()Ljava/lang/CharSequence;",[h])?.bits
         assert vm.text(result)? == "Ωβ"
+        let clip = call(apk,mut vm,"","getPrimaryClip()Landroid/content/ClipData;",[h])?.bits
+        assert call(apk,mut vm,"","getItemCount()I",[clip])?.bits == 1
+        let get = "getItemAt(I)Landroid/content/ClipData$$Item;"
+        assert (try call(apk,mut vm,"",get,[clip,1])).is_err()
+        let item = call(apk,mut vm,"",get,[clip,0])?.bits
+        assert vm.text(call(apk,mut vm,"","getText()Ljava/lang/CharSequence;",[item])?.bits)? == "Ωβ"
+        let draft = vm.alloc("Ljava/lang/StringBuilder;")?
+        vm.set_text(draft,"Draft")?
+        let label = vm.string("Note")?
+        let data = call(apk,mut vm,CLIP_DATA,"newPlainText(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Landroid/content/ClipData;",[label,draft])?.bits
+        let set = "setPrimaryClip(Landroid/content/ClipData;)V"
+        assert (try call(apk,mut vm,"",set,[h,label])).is_err()
+        let _ = call(apk,mut vm,"",set,[h,data])?
+        assert call(apk,mut vm,"","hasPrimaryClip()Z",[h])?.bits == 1
+        vm.set_text(draft,"Edited")?
+        vm.collect()
+        let saved = call(apk,mut vm,"","getPrimaryClip()Landroid/content/ClipData;",[h])?.bits
+        let info = call(apk,mut vm,"","getDescription()Landroid/content/ClipDescription;",[saved])?.bits
+        assert vm.text(call(apk,mut vm,"","getLabel()Ljava/lang/CharSequence;",[info])?.bits)? == "Note"
+        assert vm.text(call(apk,mut vm,"","getMimeType(I)Ljava/lang/String;",[info,0])?.bits)? == "text/plain"
+        assert vm.text(call(apk,mut vm,LEGACY_CLIPBOARD,"getText()Ljava/lang/CharSequence;",[h])?.bits)? == "Draft"
         let other = Vm {}
         let empty = service_object(mut other,0,"clipboard")?
+        assert call(apk,mut other,"","hasPrimaryClip()Z",[empty])?.bits == 0
         assert call(apk,mut other,"","hasText()Z",[empty])?.bits == 0
     }
 }
