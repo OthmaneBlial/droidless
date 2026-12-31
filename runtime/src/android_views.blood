@@ -306,14 +306,14 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
         }
         "requestApplyInsets()V" | "requestFitSystemWindows()V" | "requestLayout()V" => vm.set(a, "requested", 1)?
         // Frames are repainted as a whole after each guest transaction.
-        "invalidate(Landroid/graphics/Rect;)V" => { let _ = vm.get(b)? }
-        "invalidate(IIII)V" => {}
-        "postInvalidateOnAnimation()V" => {
-            if vm.window_token(a)? != 0 { vm.redraw = true }
+        "invalidate()V" | "invalidate(Landroid/graphics/Rect;)V" | "invalidate(IIII)V" | "postInvalidateOnAnimation()V" => {
+            if sig == "invalidate(Landroid/graphics/Rect;)V" && b != 0 { let _ = vm.get(b)? }
+            if vm.field(a,"paints")? != 0 { vm.set(a,"invalidated",1)? }
+            if sig == "postInvalidateOnAnimation()V" && vm.window_token(a)? != 0 { vm.redraw = true }
         }
         "hasWindowFocus()Z" => return .Some(truth(vm.window_focus && vm.window_token(a)? != 0))
         "onAttachedToWindow()V" | "onDetachedFromWindow()V" => {}
-        "onFinishInflate()V" | "invalidate()V" | "computeScroll()V" => {}
+        "onFinishInflate()V" | "onSizeChanged(IIII)V" | "onDraw(Landroid/graphics/Canvas;)V" | "computeScroll()V" => {}
         _ => {
             if apk.is_a(owner, "Landroid/widget/TextView;") {
                 if text_properties(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }

@@ -8,8 +8,9 @@
 
 - Moved APK loading, binary XML, resources, DEX execution, guest objects, Android services and the CLI to one [Blood package](runtime/). The desktop and WebAssembly builds use the same event and view model.
 - Replaced the calculator-specific browser demo with a local APK picker, background worker, keyboard input, Back, menus, dialogs and error recovery. Browser persistence is optional and per package.
-- Verified 32 multi-step paths across 43 public APKs on the CLI, AppKit and Chrome. Two more APKs reached a screen. Nine have reproducible blockers in the [compatibility matrix](compatibility/README.md).
+- Verified 33 multi-step paths across 43 public APKs on the CLI, AppKit and Chrome. Two more APKs reached a screen. Eight have reproducible blockers in the [compatibility matrix](compatibility/README.md).
 - Added real APK interactions across calculators, text editing, local files, images, menus, pickers and timers. Calculator tests compare every recorded display and complete instruction traces. Notepad tests verify restart, backup and restore. SwpieView checks use explicitly selected files.
+- Added a bounded Canvas for custom views and bitmaps. Scribbler draws strokes from guest touch events. DroidWeight redraws its History graph when the date range changes.
 - Reclaimed view storage when detached controls become unreachable. Simplified method, field and type lookup for common classes. AppKit reuses decoded images while controls display them. [Release measurements](benchmarks/README.md) and [profiling results](benchmarks/profiling.md)
 
 ### Developer tools and delivery

@@ -121,7 +121,7 @@ pub fn read_image(handle: u64, image: u64, mut out: [u8]) -> u32 {
     let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0 }
     let i = s.vm.id(image) ?? NONE
     let size = 0u64
-    if i < s.vm.heap.len() && s.vm.heap[i].ty == BITMAP {
+    if i < s.vm.heap.len() && s.vm.heap[i].ty == BITMAP && !s.vm.heap[i].fields.contains("mutable") {
         let bytes = s.vm.heap[i].bytes
         size = bytes.len()
         if out.len() >= size { for n in 0..size { out[n] = bytes[n] } }

@@ -36,7 +36,7 @@ Timesheet starts a service after saving a task. Its DEX reads the shared databas
 
 [Local bindings](../runtime/src/bindings.blood) connect clients to the guest binder returned by the service. A started service stays alive after the last client leaves. An auto-create binding can keep a stopped service alive until the last such client disconnects. The [two-client fixture](../examples/scheduling/BoundService.java) verifies binder identity, unbinding, rebinding and destruction. The current implementation accepts a single intent filter per bound service.
 
-A foreground service can publish a session-local [notification](../runtime/src/notifications.blood). After the last Activity finishes, selecting the notification can open an Activity through its pending intent. Scribbler exercises this path before its drawing setup hits an unsupported Paint call.
+A foreground service can publish a session-local [notification](../runtime/src/notifications.blood). After the last Activity finishes, selecting the notification can open an Activity through its pending intent. Scribbler uses this path to enter its drawing view. Pressing Back returns to the guest notification while the service is running.
 
 ## Limits and evidence
 

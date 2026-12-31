@@ -38,6 +38,7 @@ struct Vm {
     picker: u64 = 0
     grant: u64 = 0
     documents: Vec<Document> = []
+    has_surfaces: bool = false
     image_bytes: u64 = 0
     effects: Vec<u64> = []
     typed: Map<u64, Vec<Resolved>> = Map.new<u64, Vec<Resolved>>()

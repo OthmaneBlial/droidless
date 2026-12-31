@@ -1,0 +1,274 @@
+namespace droidless
+
+const CANVAS: str = "Landroid/graphics/Canvas;"
+const PATH: str = "Landroid/graphics/Path;"
+const BITMAP_CONFIG: str = "Landroid/graphics/Bitmap$$Config;"
+const POINT: str = "Landroid/graphics/Point;"
+
+fn coord(word: u64) -> f32 fails { Error } {
+    let v = fp(word)
+    if !valid_point(v) { fail problem("invalid Canvas coordinate") }
+    v
+}
+
+fn bitmap_surface(mut vm: Vm, width: u64, height: u64) -> u64 fails { Error } {
+    if width.to_i32() <= 0 || height.to_i32() <= 0 { fail thrown("IllegalArgumentException","invalid bitmap dimensions") }
+    if width > 4096 || height > 4096 { fail problem("Canvas dimensions exceed 4096") }
+    let bitmap = vm.store_bitmap([],width,height)?
+    vm.set(bitmap,"mutable",1)?
+    vm.has_surfaces = true
+    bitmap
+}
+
+fn surface_id(vm: Vm, bitmap: u64) -> u64 fails { Error } {
+    let i = vm.id(bitmap)?
+    if vm.heap[i].ty != BITMAP || vm.field(bitmap,"mutable")? == 0 { fail problem("expected a mutable ARGB_8888 bitmap") }
+    if vm.field(bitmap,"recycled")? != 0 { fail thrown("IllegalStateException","recycled bitmap") }
+    i
+}
+
+// Record only primitives serialized here. APK XML, file paths and raw bitmap
+// bytes never become markup. Publish a new immutable handle after each edit.
+fn record_shape(mut vm: Vm, bitmap: u64, shape: str) fails { Error } {
+    let i = surface_id(vm,bitmap)?
+    if vm.heap[i].bytes.len()+shape.len() > MIB || vm.image_bytes+shape.len() > 96*MIB {
+        fail problem("Canvas command limit")
+    }
+    let bytes: [u8] = shape
+    for byte in bytes { vm.heap[i].bytes.push(byte) }
+    vm.image_bytes += shape.len()
+    vm.set(bitmap,"picture",0)?
+}
+
+fn publish_surfaces(mut vm: Vm) fails { Error } {
+    if !vm.has_surfaces { return }
+    for i in 0..vm.views.len() {
+        let h = vm.views[i].image
+        if h == 0 || vm.field(h,"mutable")? == 0 || vm.field(h,"picture")? != 0 || vm.field(h,"recycled")? != 0 { continue }
+        let width = vm.field(h,"width")?
+        let height = vm.field(h,"height")?
+        let body = utf8(vm.get(h)?.bytes.view_of())?
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='$width' height='$height' viewBox='0 0 $width $height'>$body</svg>"
+        let bytes: [u8] = svg
+        let image = vm.store_bitmap(bytes.to_vec(),width,height)?
+        vm.set(h,"picture",image)?
+    }
+}
+
+fn path_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args,0)?
+    let i = vm.id(h)?
+    if !apk.is_a(vm.heap[i].ty,PATH) { fail problem("expected Path") }
+    let command = match sig {
+        "<init>()V" | "reset()V" | "rewind()V" => { vm.heap[i].text = ""; return .Some(ResultWord {}) }
+        "moveTo(FF)V" => "M"
+        "lineTo(FF)V" => "L"
+        "quadTo(FFFF)V" => "Q"
+        _ => return .None
+    }
+    let x = coord(reg(args,1)?)?
+    let y = coord(reg(args,2)?)?
+    if vm.heap[i].text.is_empty() && command != "M" { vm.heap[i].text = "M0 0" }
+    vm.heap[i].text.push("$command$x $y")
+    if command == "Q" { vm.heap[i].text.push(" ${coord(reg(args,3)?)?} ${coord(reg(args,4)?)?}") }
+    if vm.heap[i].text.len() > 32768 { fail problem("Path length limit") }
+    .Some(ResultWord {})
+}
+
+fn paint_style(vm: Vm, paint: u64, line: bool) -> str fails { Error } {
+    let color = vm.default_field(paint,"color",0xff000000)?
+    let opacity = ((color >> 24) & 255).to_f64()/255.0
+    let rgb = "#${hex(color & 0xffffff,6)}"
+    let style = vm.field(paint,"style")?
+    let kind = if line { 1u64 } else if style == 0 { 0u64 } else { vm.field(style,"ordinal")? }
+    let fill = if kind == 1 { "none" } else { rgb.clone() }
+    let attrs = "fill='$fill' opacity='$opacity'"
+    if kind != 0 {
+        let width = coord(vm.field(paint,"strokeWidth")?)?
+        let cap = match vm.field(paint,"cap")? { 1 => "round", 2 => "square", _ => "butt" }
+        let join = match vm.field(paint,"join")? { 1 => "round", 2 => "bevel", _ => "miter" }
+        attrs.push(" stroke='$rgb' stroke-width='${if width > 0.0 { width } else { 1.0f32 }}' stroke-linecap='$cap' stroke-linejoin='$join'")
+    }
+    if vm.field(paint,"flags")? & 1 == 0 { attrs.push(" shape-rendering='crispEdges'") }
+    attrs
+}
+
+fn paint_size(vm: Vm, paint: u64) -> f32 fails { Error } {
+    coord(vm.default_field(paint,"textSize",float32(12.0).bits)?)?
+}
+
+// Use the same approximate scalar advances as text layout. Android returns
+// one slot per UTF-16 code unit, with zero advance on a trailing surrogate.
+fn paint_widths(mut vm: Vm, paint: u64, text: u64, array: u64) -> u64 fails { Error } {
+    let size = paint_size(vm,paint)?
+    let units = std.utf16.utf8_to_utf16(vm.get(text)?.text)
+    let i = vm.id(array)?
+    if vm.heap[i].ty != "[F" || units.len() > vm.heap[i].items.len() { fail thrown("ArrayIndexOutOfBoundsException","Paint widths array") }
+    for n in 0..units.len() {
+        let c = units[n]
+        vm.heap[i].items[n] = if c >= 0xdc00 && c <= 0xdfff { 0u64 } else { float32(size*0.6).bits }
+    }
+    units.len()
+}
+
+// Canvas rotates around a local pivot. Compose the transform so a long run
+// of rotations never produces a growing list of nested SVG groups.
+fn rotate_canvas(mut vm: Vm, h: u64, angle: f32, x: f32, y: f32) fails { Error } {
+    let a = fp(vm.default_field(h,"cos",0x3f800000)?)
+    let b = fp(vm.field(h,"sin")?)
+    let r = angle.to_f64()*0.017453292519943295
+    let c = r.cos().to_f32()
+    let s = r.sin().to_f32()
+    let dx = x-c*x+s*y
+    let dy = y-s*x-c*y
+    vm.set(h,"x",float32(fp(vm.field(h,"x")?)+a*dx-b*dy).bits)?
+    vm.set(h,"y",float32(fp(vm.field(h,"y")?)+b*dx+a*dy).bits)?
+    vm.set(h,"cos",float32(a*c-b*s).bits)?
+    vm.set(h,"sin",float32(b*c+a*s).bits)?
+}
+
+fn canvas_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    if sig == "<init>(Landroid/graphics/Bitmap;)V" {
+        let _ = surface_id(vm,b)?
+        vm.set(h,"bitmap",b)?
+        return .Some(ResultWord {})
+    }
+    let bitmap = vm.field(h,"bitmap")?
+    let shape = match sig {
+        "drawColor(I)V" => {
+            let alpha = ((b >> 24) & 255).to_f64()/255.0
+            if alpha == 0.0 { return .Some(ResultWord {}) }
+            record_shape(mut vm,bitmap,"<rect width='100%' height='100%' fill='#${hex(b & 0xffffff,6)}' opacity='$alpha'/>")?
+            return .Some(ResultWord {})
+        }
+        "drawBitmap(Landroid/graphics/Bitmap;FFLandroid/graphics/Paint;)V" => {
+            let i = surface_id(vm,b)?
+            let x = coord(reg(args,2)?)?
+            let y = coord(reg(args,3)?)?
+            let paint = reg(args,4)?
+            let color = if paint == 0 { 0xff000000u64 } else { vm.default_field(paint,"color",0xff000000)? }
+            let opacity = ((color >> 24) & 255).to_f64()/255.0
+            let w = vm.field(b,"width")?
+            let d = vm.field(b,"height")?
+            if vm.heap[i].bytes.is_empty() { return .Some(ResultWord {}) }
+            let body = utf8(vm.heap[i].bytes.view_of())?
+            let depth = vm.field(b,"layers")?+1
+            if depth > 16 { fail problem("Canvas layer depth limit") }
+            vm.set(bitmap,"layers",std.num.max(depth,vm.field(bitmap,"layers")?))?
+            if x == 0.0 && y == 0.0 && opacity == 1.0 && w == vm.field(bitmap,"width")? && d == vm.field(bitmap,"height")? {
+                body
+            } else { "<svg x='$x' y='$y' width='$w' height='$d' opacity='$opacity'>$body</svg>" }
+        }
+        "rotate(FFF)V" => {
+            rotate_canvas(mut vm,h,coord(b)?,coord(reg(args,2)?)?,coord(reg(args,3)?)?)?
+            return .Some(ResultWord {})
+        }
+        "drawLine(FFFFLandroid/graphics/Paint;)V" | "drawRect(FFFFLandroid/graphics/Paint;)V" => {
+            let x = coord(b)?
+            let y = coord(reg(args,2)?)?
+            let r = coord(reg(args,3)?)?
+            let d = coord(reg(args,4)?)?
+            let line = sig.starts_with("drawLine")
+            let paint = paint_style(vm,reg(args,5)?,line)?
+            if line { "<line x1='$x' y1='$y' x2='$r' y2='$d' $paint/>" }
+            else if x >= r || y >= d { return .Some(ResultWord {}) }
+            else { "<rect x='$x' y='$y' width='${r-x}' height='${d-y}' $paint/>" }
+        }
+        "drawText(Ljava/lang/String;FFLandroid/graphics/Paint;)V" => {
+            let x = coord(reg(args,2)?)?
+            let y = coord(reg(args,3)?)?
+            let paint = reg(args,4)?
+            let size = paint_size(vm,paint)?
+            if vm.get(b)?.text.len() > 8192 { fail problem("Canvas text length limit") }
+            let raw = vm.text(b)?
+            for c in raw.chars() {
+                if c < 32 && c != 9 && c != 10 && c != 13 || c == 65534 || c == 65535 { fail problem("invalid Canvas text") }
+            }
+            let value = raw.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
+            "<text x='$x' y='$y' font-family='sans-serif' font-size='$size' ${paint_style(vm,paint,false)?}>$value</text>"
+        }
+        "drawPath(Landroid/graphics/Path;Landroid/graphics/Paint;)V" => {
+            let d = vm.get(b)?.text
+            if d.is_empty() { return .Some(ResultWord {}) }
+            path_data(d)?
+            "<path d='$d' ${paint_style(vm,reg(args,2)?,false)?}/>"
+        }
+        _ => return .None
+    }
+    if vm.get(h)?.fields.contains("cos") {
+        let a = coord(vm.field(h,"cos")?)?
+        let s = coord(vm.field(h,"sin")?)?
+        let dx = coord(vm.field(h,"x")?)?
+        let dy = coord(vm.field(h,"y")?)?
+        shape = "<g transform='matrix($a $s ${-s} $a $dx $dy)'>$shape</g>"
+    }
+    record_shape(mut vm,bitmap,shape)?
+    .Some(ResultWord {})
+}
+
+// View.onDraw gets a fresh target. A Bitmap kept by the guest survives
+// invalidation and can be copied into that target on every redraw.
+fn paint_view(apk: Apk, mut vm: Vm, h: u64, rect: Rect) needs { Platform } fails { Error } {
+    let width = positive(rect.width).to_u64()
+    let height = positive(rect.height).to_u64()
+    let old = vm.field(h,"canvasImage")?
+    let w = if old != 0 { vm.field(old,"width")? } else { 0u64 }
+    let d = if old != 0 { vm.field(old,"height")? } else { 0u64 }
+    if width == w && height == d && vm.field(h,"invalidated")? == 0 { return }
+    if width != w || height != d {
+        let _ = call(apk,mut vm,"","onSizeChanged(IIII)V",[h,width,height,w,d])?
+    }
+    let i = vm.view_id(h)?
+    if width == 0 || height == 0 {
+        vm.set(h,"canvasImage",0)?
+        vm.views[i].image = 0
+        return
+    }
+    let bitmap = bitmap_surface(mut vm,width,height)?
+    let canvas = vm.alloc(CANVAS)?
+    vm.set(canvas,"bitmap",bitmap)?
+    vm.set(h,"invalidated",0)?
+    let _ = call(apk,mut vm,"","onDraw(Landroid/graphics/Canvas;)V",[h,canvas])?
+    vm.set(canvas,"bitmap",0)?
+    vm.set(h,"canvasImage",bitmap)?
+    vm.views[i].image = bitmap
+    vm.views[i].image_scale = 1
+}
+
+
+test "drawing publishes immutable images, bounds sizes and rejects untrusted markup" {
+    let vm = Vm {}
+    let target = bitmap_surface(mut vm,64,80)?
+    let ctx = vm.alloc(CANVAS)?
+    let _ = canvas_api(mut vm,"<init>(Landroid/graphics/Bitmap;)V",[ctx,target])?
+    let paint = vm.alloc("Landroid/graphics/Paint;")?
+    vm.views.push(View { kind:"ImageView",image:target })
+    let label = vm.string("<a>&🙂")?
+    let widths = vm.array("[F",6)?
+    assert paint_widths(mut vm,paint,label,widths)? == 6 && vm.get(widths)?.items[5] == 0
+    let draw = "drawText(Ljava/lang/String;FFLandroid/graphics/Paint;)V"
+    let _ = canvas_api(mut vm,draw,[ctx,label,0,0,paint])?
+    publish_surfaces(mut vm)?
+    let first = vm.field(target,"picture")?
+    let text = utf8(vm.get(first)?.bytes.view_of())?
+    assert text.contains("&lt;a&gt;&amp;🙂") && !text.contains("<a>")
+    publish_surfaces(mut vm)?
+    assert vm.field(target,"picture")? == first
+    let _ = canvas_api(mut vm,"drawLine(FFFFLandroid/graphics/Paint;)V",[ctx,0,0,0x42000000,0x42000000,paint])?
+    publish_surfaces(mut vm)?
+    let second = vm.field(target,"picture")?
+    assert second != first && utf8(vm.get(second)?.bytes.view_of())?.contains("<line")
+    assert !utf8(vm.get(first)?.bytes.view_of())?.contains("<line")
+    assert (try canvas_api(mut vm,draw,[ctx,label,0x7fc00000,0,paint])).is_err()
+    assert (try bitmap_surface(mut vm,5000,200)).is_err()
+    assert (try canvas_api(mut vm,"<init>(Landroid/graphics/Bitmap;)V",[ctx,first])).is_err()
+    let path = vm.alloc(PATH)?
+    vm.set_text(path,"M0 0' onload='x")?
+    assert (try canvas_api(mut vm,"drawPath(Landroid/graphics/Path;Landroid/graphics/Paint;)V",[ctx,path,paint])).is_err()
+    vm.set(target,"recycled",1)?
+    assert (try canvas_api(mut vm,draw,[ctx,label,0,0,paint])).is_err()
+    vm.collect()
+    assert vm.image_bytes == 0
+}

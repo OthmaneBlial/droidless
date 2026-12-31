@@ -8,7 +8,7 @@
   &nbsp;&nbsp;&nbsp; <a href="benchmarks/README.md">Benchmarks</a>
 </p>
 
-**Run real Android APKs on macOS and in your browser.** Droidless is an experimental Android compatibility runtime written in [Blood](runtime/). It reads the APK, interprets its DEX instructions and turns Android views into native AppKit controls or a web interface. [32 public APKs](compatibility/README.md) passed multi-step tests on both hosts.
+**Run real Android APKs on macOS and in your browser.** Droidless is an experimental Android compatibility runtime written in [Blood](runtime/). It reads the APK, interprets its DEX instructions and turns Android views into native AppKit controls or a web interface. [33 public APKs](compatibility/README.md) passed multi-step tests on both hosts.
 
 [**Open the player**](https://othmaneblial.github.io/droidless/play/) and press **Try Counter → Increment**. Type something and press **Copy input**. The app running in your tab is a [compiled Android fixture](examples/counter/). Switch on tracing and restart to see the exact method behind each click.
 
@@ -44,7 +44,7 @@ Drop that same file into the [browser player](https://othmaneblial.github.io/dro
 
 ## Which APKs work?
 
-**32 of 43 public APKs** completed a multi-step test on all three targets. Two more reached a screen. Nine stopped at a [reproducible error](compatibility/README.md#other-public-apks). The twelve project fixtures, including Counter, are counted separately.
+**33 of 43 public APKs** completed a multi-step test on all three targets. Two more reached a screen. Eight stopped at a [reproducible error](compatibility/README.md#other-public-apks). The twelve project fixtures, including Counter, are counted separately.
 
 | Try this app | Verified interaction | Headless | AppKit | Chrome |
 |:--|:--|:--:|:--:|:--:|
@@ -54,11 +54,12 @@ Drop that same file into the [browser player](https://othmaneblial.github.io/dro
 | [Mathdroid](compatibility/README.md) | Enter `7 + 5 × 3`, check 22 and find it in history | ✓ | ✓ | ✓ |
 | [KanaDrill](compatibility/README.md) | Pick linear order, train on あ → い → う and reopen | ✓ | ✓ | ✓ |
 | [Budget](compatibility/README.md) | Add a Travel envelope and open it after a restart | ✓ | ✓ | ✓ |
+| [Scribbler](runtime/src/canvas.blood) | Open its notification, draw two crossing strokes and press Back | ✓ | ✓ | ✓ |
 | [Pomodoro](docs/verification.md#work-through-a-full-timer) | Finish a work interval, acknowledge the alarm and take a break | ✓ | ✓ | ✓ |
 
 [**All 43 APKs and test steps →**](https://othmaneblial.github.io/droidless/apps.html) &nbsp; · &nbsp; [Versions, sources and checksums](compatibility/catalog.json)
 
-Each result applies to the path shown. For example, DroidWeight can switch tabs and calculate a result, but drawing its History chart still requires Canvas support. Use trusted APKs and test data. Droidless has no Android security sandbox. In Chrome, persistence is off by default. Enabling it shares local data between APKs with the same package name.
+Each result applies to the path shown. For example, Scribbler draws inside the Droidless window. It cannot draw over other apps. Use trusted APKs and test data. Droidless has no Android security sandbox. In Chrome, persistence is off by default. Enabling it shares local data between APKs with the same package name.
 
 ## Follow a click
 

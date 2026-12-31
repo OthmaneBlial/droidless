@@ -76,7 +76,7 @@ fn platform_parent(ty: str) -> str {
         "Ljava/io/InputStreamReader;" | "Ljava/io/BufferedReader;" | "Ljava/io/StringReader;" | "Ljava/io/FilterReader;" => "Ljava/io/Reader;"
         "Ljava/io/Reader;" => "Ljava/io/Closeable;"
         "Ljava/util/ListResourceBundle;" => "Ljava/util/ResourceBundle;"
-        "Landroid/widget/ImageView$$ScaleType;" | "Landroid/graphics/PorterDuff$$Mode;" | "Landroid/graphics/Paint$$Cap;" |
+        "Landroid/graphics/Bitmap$$Config;" | "Landroid/widget/ImageView$$ScaleType;" | "Landroid/graphics/PorterDuff$$Mode;" | "Landroid/graphics/Paint$$Cap;" |
         "Landroid/graphics/drawable/GradientDrawable$$Orientation;" | "Landroid/graphics/Paint$$Join;" | "Landroid/graphics/Paint$$Style;" | "Landroid/graphics/Path$$FillType;" |
         "Ljava/util/concurrent/TimeUnit;" | "Landroid/text/TextUtils$$TruncateAt;" => "Ljava/lang/Enum;"
         "Ljava/lang/ref/WeakReference;" => "Ljava/lang/ref/Reference;"

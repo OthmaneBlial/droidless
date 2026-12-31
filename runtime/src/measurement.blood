@@ -194,6 +194,7 @@ fn layout_subtree(apk: Apk, mut vm: Vm, h: u64, rect: Rect, depth: u64) needs { 
             let _ = call(apk, mut vm,"","layout(IIII)V",[h,bounds[0],bounds[1],bounds[2],bounds[3]])?
         }
     }
+    if vm.field(h,"paints")? != 0 && vm.view(h)?.visible == 0 { paint_view(apk,mut vm,h,rect)? }
     let children = vm.get(h)?.items.clone()
     let axis = scroll_axis(vm.view(h)?.kind)
     if children.is_empty() && axis == 0 { return }

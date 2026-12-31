@@ -161,6 +161,10 @@ fn bitmap_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option
     }
     if owner == BITMAP {
         match sig {
+            "createBitmap(IILandroid/graphics/Bitmap$$Config;)Landroid/graphics/Bitmap;" => {
+                if vm.get(c)?.ty != BITMAP_CONFIG || vm.get(c)?.text != "ARGB_8888" { fail problem("expected ARGB_8888 config") }
+                return .Some(single(bitmap_surface(mut vm,h,b)?))
+            }
             "getWidth()I" => return .Some(single(vm.field(h, "width")?))
             "getHeight()I" => return .Some(single(vm.field(h, "height")?))
             "isRecycled()Z" => return .Some(single(vm.field(h, "recycled")?))
@@ -169,6 +173,7 @@ fn bitmap_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option
                 if vm.heap[i].ty != BITMAP || vm.heap[i].bytes.len() > vm.image_bytes { fail problem("invalid bitmap receiver") }
                 vm.image_bytes -= vm.heap[i].bytes.len()
                 vm.heap[i].bytes = []
+                vm.set(h,"picture",0)?
                 vm.set(h, "recycled", 1)?
                 return .Some(ResultWord {})
             }

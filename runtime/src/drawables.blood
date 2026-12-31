@@ -153,7 +153,9 @@ fn graphics_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     if owner == RECT || owner == RECT_F { return rect_api(mut vm, owner, sig, args)? }
     if owner == MATRIX { return matrix_api(mut vm, sig, args)? }
     if apk.is_a(owner, DRAWABLE) { return drawable_api(apk, mut vm, sig, args)? }
-    if (owner == "Landroid/graphics/drawable/Drawable$$ConstantState;" || owner == "Landroid/graphics/Path;") && sig == "<init>()V" {
+    if owner == CANVAS { return canvas_api(mut vm,sig,args)? }
+    if owner == PATH { return path_api(apk,mut vm,sig,args)? }
+    if (owner == "Landroid/graphics/drawable/Drawable$$ConstantState;" || owner == POINT) && sig == "<init>()V" {
         return .Some(ResultWord {})
     }
     if owner == "Landroid/graphics/Color;" && sig == "colorToHSV(I[F)V" {
@@ -209,6 +211,22 @@ fn graphics_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
             "<init>()V" | "<init>(I)V" => vm.set(h, "flags", b)?
             "setColor(I)V" => vm.set(h, "color", b)?
             "setStrokeWidth(F)V" => vm.set(h, "strokeWidth", b)?
+            "getStrokeWidth()F" => return .Some(single(vm.field(h,"strokeWidth")?))
+            "setAntiAlias(Z)V" | "setDither(Z)V" => {
+                let mask = if sig.starts_with("setAnti") { 1u64 } else { 4u64 }
+                let flags = vm.field(h,"flags")?
+                vm.set(h,"flags",if b == 0 { flags & ~mask } else { flags | mask })?
+            }
+            "setStrokeCap(Landroid/graphics/Paint$$Cap;)V" | "setStrokeJoin(Landroid/graphics/Paint$$Join;)V" => {
+                let kind = if sig.starts_with("setStrokeCap") { "cap" } else { "join" }
+                vm.set(h,kind,vm.field(b,"ordinal")?)?
+            }
+            "setTextSize(F)V" => {
+                if coord(b)? < 0.0 { fail thrown("IllegalArgumentException","negative text size") }
+                vm.set(h,"textSize",b)?
+            }
+            "getTextSize()F" => return .Some(float32(paint_size(vm,h)?))
+            "getTextWidths(Ljava/lang/String;[F)I" => return .Some(single(paint_widths(mut vm,h,b,reg(args,2)?)?))
             "setStyle(Landroid/graphics/Paint$$Style;)V" => vm.set(h, "style", b)?
             "getColor()I" => return .Some(single(vm.default_field(h, "color", 0xff000000)?))
             _ => return .None

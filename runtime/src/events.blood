@@ -109,7 +109,7 @@ fn settle(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
         for job in vm.jobs {
             if ready(vm, job)? { again = true; break }
         }
-        if !again { return }
+        if !again { publish_surfaces(mut vm)?; return }
     }
     fail problem("unstable layout or activity callbacks")
 }

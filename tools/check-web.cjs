@@ -290,6 +290,7 @@ async function corpus(browser) {
         assert.deepEqual(await page.evaluate(() => window.effects), app.effects, app.file + ' packaged sound effects');
       }
     }
+    let lastImage;
     for (const step of steps) {
       if (step.restart) {
         await checkCallbacks();
@@ -314,6 +315,24 @@ async function corpus(browser) {
               (strike === undefined || getComputedStyle(el).textDecorationLine.includes('line-through') === strike) &&
               (error === undefined || el.title === error) &&
               (!font || parseFloat(getComputedStyle(el).fontSize) === font)).length === count, step);
+      } else if (step.images) {
+        const list = screen.locator('img:visible');
+        assert.equal(await list.count(), step.images);
+        const bitmap = await list.first().evaluate(async (img, pixels) => {
+          await img.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = img.naturalWidth;
+          canvas.height = img.naturalHeight;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0);
+          for (const [x, y, white] of pixels) {
+            const rgba = ctx.getImageData(x, y, 1, 1).data;
+            if (white ? !rgba.every(c => c > 242) : rgba[3] > 12) throw Error('Unexpected image pixel ' + [x, y, ...rgba]);
+          }
+          return canvas.toDataURL();
+        }, step.pixels || []);
+        if (step.changed) assert.ok(lastImage && lastImage !== bitmap, app.file + ' unchanged image');
+        lastImage = bitmap;
       } else if (step.icons) {
         const icons = await screen.locator('button').evaluateAll(async buttons => {
           const sources = buttons.map(b => b.style.backgroundImage).filter(Boolean);

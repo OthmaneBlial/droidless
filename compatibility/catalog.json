@@ -1600,7 +1600,7 @@
       "artifact_url": "https://f-droid.org/archive/de.delusions.measure_17.apk",
       "file": "DroidWeight.apk",
       "status": "interactive-subset",
-      "notes": "Adjust a value, open Statistics, enter 200 and 80 in the calculator and return to Tracking. The History chart needs Canvas support.",
+      "notes": "Adjust a value, open Statistics, enter 200 and 80 in the calculator, redraw the History grid for two weeks and all dates, then return to Tracking.",
       "actions": [
         {
           "expect": "Weight"
@@ -1655,6 +1655,42 @@
         },
         {
           "expect": "Weight"
+        },
+        {
+          "click": "History"
+        },
+        {
+          "expect": "2 weeks"
+        },
+        {
+          "images": 1,
+          "pixels": [
+            [
+              80,
+              50,
+              true
+            ]
+          ]
+        },
+        {
+          "click": "2 weeks"
+        },
+        {
+          "images": 1,
+          "changed": true
+        },
+        {
+          "click": "All"
+        },
+        {
+          "images": 1,
+          "changed": true
+        },
+        {
+          "click": "Tracking"
+        },
+        {
+          "expect": "Weight"
         }
       ],
       "callbacks": [
@@ -1662,7 +1698,11 @@
         "Lde/delusions/measure/activities/bmi/BmiTableActivity;->onResume()V",
         "Lde/delusions/measure/activities/bmi/BmiTableActivity$1;->onClick(Landroid/view/View;)V",
         "Lde/delusions/measure/activities/bmi/BmiCalcActivity$1;->onClick(Landroid/view/View;)V",
-        "Lde/delusions/measure/activities/bmi/BmiCalcActivity;->tryCalculateBmi()V"
+        "Lde/delusions/measure/activities/bmi/BmiCalcActivity;->tryCalculateBmi()V",
+        "Lde/delusions/measure/activities/chart/WeightChartActivity$2;->onClick(Landroid/view/View;)V",
+        "Lde/delusions/measure/activities/chart/WeightChartActivity$3;->onClick(Landroid/view/View;)V",
+        "Lde/delusions/measure/activities/chart/WeightChartImage;->drawGridLine(Landroid/graphics/Canvas;Landroid/graphics/Paint;IZ)V",
+        "Lde/delusions/measure/activities/chart/WeightChartImage;->drawGridLabel(Landroid/graphics/Canvas;Landroid/graphics/Paint;IZLjava/lang/String;)V"
       ]
     },
     {
@@ -2494,13 +2534,105 @@
       "origin": "third-party",
       "artifact_url": "https://f-droid.org/archive/com.gmail.altakey.effy_9.apk",
       "file": "Scribbler.apk",
-      "status": "blocked",
-      "trigger": [
-        "Start",
-        "Notification · Scribbler · Tap to start scribbling"
+      "status": "interactive-subset",
+      "notes": "Start the foreground service, open its notification, draw two crossing strokes and return to the notification. Drawing stays in the guest window.",
+      "actions": [
+        {
+          "expect": "Start"
+        },
+        {
+          "click": "Start"
+        },
+        {
+          "expect": "Notification · Scribbler · Tap to start scribbling"
+        },
+        {
+          "click": "Notification · Scribbler · Tap to start scribbling"
+        },
+        {
+          "images": 1,
+          "pixels": [
+            [
+              80,
+              155,
+              false
+            ],
+            [
+              145,
+              100,
+              false
+            ]
+          ]
+        },
+        {
+          "swipe": [
+            40,
+            155,
+            340,
+            155
+          ]
+        },
+        {
+          "images": 1,
+          "changed": true,
+          "pixels": [
+            [
+              80,
+              155,
+              true
+            ],
+            [
+              145,
+              100,
+              false
+            ]
+          ]
+        },
+        {
+          "swipe": [
+            145,
+            35,
+            145,
+            405
+          ]
+        },
+        {
+          "images": 1,
+          "changed": true,
+          "pixels": [
+            [
+              80,
+              155,
+              true
+            ],
+            [
+              145,
+              100,
+              true
+            ],
+            [
+              53,
+              57,
+              false
+            ]
+          ]
+        },
+        {
+          "back": true
+        },
+        {
+          "expect": "Notification · Scribbler · Tap to start scribbling"
+        }
       ],
-      "blocker": "unsupported API Landroid/graphics/Paint;->setAntiAlias(Z)V",
-      "location": "Lcom/gmail/altakey/effy/DrawActivity;->initialSetup()V (DEX 1, pc 0x0008)"
+      "callbacks": [
+        "Lcom/gmail/altakey/effy/MainActivity$1;->onClick(Landroid/view/View;)V",
+        "Lcom/gmail/altakey/effy/MainService;->onStartCommand(Landroid/content/Intent;II)I",
+        "Lcom/gmail/altakey/effy/ScribbleView;->onSizeChanged(IIII)V",
+        "Lcom/gmail/altakey/effy/ScribbleView;->onTouchEvent(Landroid/view/MotionEvent;)Z",
+        "Lcom/gmail/altakey/effy/ScribbleView;->touch_move(FF)V",
+        "Lcom/gmail/altakey/effy/ScribbleView;->touch_up()V",
+        "Lcom/gmail/altakey/effy/ScribbleView;->onDraw(Landroid/graphics/Canvas;)V"
+      ]
     },
     {
       "package": "com.hlidskialf.android.pomodoro",

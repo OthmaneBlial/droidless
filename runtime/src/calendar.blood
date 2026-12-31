@@ -70,8 +70,10 @@ fn calendar_api(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<
             vm.set_text(a,fmt)?
             return .Some(ResultWord {})
         }
-        if sig == "getDateInstance(I)Ljava/text/DateFormat;" || sig == "getDateInstance()Ljava/text/DateFormat;" {
-            let formatter = vm.alloc(ty)?
+        if sig == "getDateInstance(I)Ljava/text/DateFormat;" || sig == "getDateInstance()Ljava/text/DateFormat;" ||
+            sig == "getDateTimeInstance()Ljava/text/DateFormat;" {
+            let formatter = vm.alloc(SIMPLE_DATE)?
+            if sig.starts_with("getDateTime") { vm.set(formatter,"withTime",1)? }
             vm.set(formatter,"style",if args.is_empty() { 2u64 } else { a })?
             return .Some(single(formatter))
         }
@@ -83,6 +85,7 @@ fn calendar_api(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<
             if vm.field(a,"clock")? != 0 { return vm_reply(mut vm,clock_text(t,false,true))? }
             let fmt = vm.get(a)?.text
             let text = if fmt.is_empty() { display_date(t,vm.field(a,"style")?)? } else { std.time.format_civil(t,fmt) }
+            if vm.field(a,"withTime")? != 0 { text.push(", ${clock_text(t,true,true)}") }
             return vm_reply(mut vm,move text)?
         }
         return .None
@@ -103,6 +106,25 @@ fn calendar_api(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<
             if !apk.is_a(vm.get(b)?.ty,CALENDAR) { fail thrown("ClassCastException","expected Calendar") }
             let other = vm.field(b,"time")?.to_i64()
             return .Some(integer(if old < other { -1 } else if old > other { 1 } else { 0 }))
+        }
+        "before(Ljava/lang/Object;)Z" | "after(Ljava/lang/Object;)Z" => {
+            if b == 0 || !apk.is_a(vm.get(b)?.ty,CALENDAR) { return .Some(truth(false)) }
+            let other = vm.field(b,"time")?.to_i64()
+            return .Some(truth(if sig.starts_with("before") { old < other } else { old > other }))
+        }
+        "clone()Ljava/lang/Object;" => {
+            if vm.get(a)?.ty != GREGORIAN { return .None }
+            let copy = vm.alloc(GREGORIAN)?
+            vm.set(copy,"time",old.to_u64())?
+            return .Some(single(copy))
+        }
+        "roll(II)V" => {
+            if b != 5 { fail problem("unsupported Calendar.roll field $b") }
+            let date = civil(old)?.date
+            let days = std.time.days_in_month(date.year,date.month).to_i64()
+            let index = date.day.to_i64()-1
+            let next = ((index+reg(args,2)?.to_i32().to_i64())%days+days)%days
+            old+(next-index)*86400000
         }
         "get(I)I" => return .Some(integer(calendar_field(civil(old)?,b)?))
         "getTime()Ljava/util/Date;" => {
@@ -161,6 +183,16 @@ test "Calendar overwrites clock fields without drifting to another date" {
         let _ = call(apk,mut vm,"","set(II)V",[time,12,24])?
         let _ = call(apk,mut vm,"","set(II)V",[time,11,2])?
         assert vm.field(time,"time")?.to_i64() == civil_ms(2028,1,29)? + 8640000
+        let copy = call(apk,mut vm,"","clone()Ljava/lang/Object;",[time])?.bits
+        let _ = call(apk,mut vm,"","roll(II)V",[copy,5,1])?
+        assert vm.field(copy,"time")?.to_i64() == civil_ms(2028,1,1)? + 8640000
+        assert call(apk,mut vm,"","before(Ljava/lang/Object;)Z",[copy,time])?.bits == 1
+        let _ = call(apk,mut vm,"","roll(II)V",[copy,5,integer(-30).bits])?
+        assert vm.field(copy,"time")? == vm.field(time,"time")?
+        let formatter = calendar_api(apk,mut vm,SIMPLE_DATE,"getDateTimeInstance()Ljava/text/DateFormat;",[])? ?? fail problem("date instance")
+        let date = call(apk,mut vm,"","getTime()Ljava/util/Date;",[time])?.bits
+        let text = call(apk,mut vm,"","format(Ljava/util/Date;)Ljava/lang/String;",[formatter.bits,date])?.bits
+        assert vm.text(text)? == "Feb 29, 2028, 2:24:00 AM"
     }
 }
 

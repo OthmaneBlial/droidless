@@ -165,10 +165,26 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
         }
         verify(count == [action[@"icons"] intValue], @"Expected %@ button icons, found %d", action, count);
     } else if (action[@"images"]) {
+        static NSData *previous;
         int count = 0;
         for (NSView *v in surface.subviews) {
             if (v.hidden || ![v isKindOfClass:NSImageView.class]) continue;
             NSImage *image = ((NSImageView *)v).image;
+            if (action[@"pixels"] || action[@"changed"]) {
+                verify(image.valid && image.size.width > 0 && image.size.height > 0, @"Invalid image %@", action);
+                NSData *data = image.TIFFRepresentation;
+                if (action[@"changed"]) verify(previous && ![previous isEqualToData:data], @"Unchanged pixels %@", action);
+                previous = data;
+                NSBitmapImageRep *bitmap = [NSBitmapImageRep imageRepWithData:data];
+                for (NSArray *sample in action[@"pixels"]) {
+                    NSInteger x = [sample[0] integerValue] * bitmap.pixelsWide / image.size.width;
+                    NSInteger y = [sample[1] integerValue] * bitmap.pixelsHigh / image.size.height;
+                    verify(x >= 0 && x < bitmap.pixelsWide && y >= 0 && y < bitmap.pixelsHigh, @"Bad pixel %@", sample);
+                    NSColor *c = [[bitmap colorAtX:x y:y] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+                    BOOL white = c.alphaComponent > .95 && c.redComponent > .95 && c.greenComponent > .95 && c.blueComponent > .95;
+                    verify(c && ([sample[2] boolValue] ? white : c.alphaComponent < .05), @"Pixel %@ was %@", sample, c);
+                }
+            }
             if (action[@"picture"]) {
                 NSImage *expected = [[NSImage alloc] initWithContentsOfFile:action[@"picture"]];
                 verify(expected.valid && [image.TIFFRepresentation isEqualToData:expected.TIFFRepresentation],

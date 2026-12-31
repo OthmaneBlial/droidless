@@ -51,7 +51,10 @@ fn desired(vm: Vm, h: u64, depth: u64, wrap: u64 = 0, parent_width: f64 = 0.0) -
         height = match v.kind {
             "NumberPicker" | "Spinner" | "SeekBar" | "Button" | "EditText" | "AutoCompleteTextView" | "CheckBox" | "RadioButton" | "Switch" | "ToggleButton" => std.num.max(40.0, font + 20.0)
             "ImageButton" => if v.height == -1.0 { 40.0 } else { 80.0 }
-            "ImageView" => 80.0
+            "ImageView" => if v.image != 0 && vm.field(v.image,"mutable")? != 0 {
+                w = vm.field(v.image,"width")?.to_f64()
+                vm.field(v.image,"height")?.to_f64()
+            } else { 80.0 }
             "TextView" | "CheckedTextView" => wrapped_height(vm,h,v,font,parent_width)?
             _ => 0.0
         }
@@ -120,7 +123,7 @@ fn placement(vm: Vm, h: u64, rect: Rect) -> Vec<Rect> fails { Error } {
     let available = if vertical { height } else { w }
     let used = 0.0f64
     let weights = 0.0f64
-    let wrap_width = if v.kind == "ScrollView" { w } else { 0.0 }
+    let wrap_width = if v.kind == "ScrollView" || (linear && vertical) { w } else { 0.0 }
     for child in children {
         let item = vm.view(child)?
         let size = desired(vm, child, 0,wrap,wrap_width)?
@@ -334,11 +337,12 @@ fn node_json(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64) fails { Error
 
 // A platform button has a light bezel unless the guest supplies its own surface.
 // Respect explicit foreground colors even for apps designed for a dark theme.
-fn view_json(v: View, control: i32, caps: bool = false, window: u64 = 0) -> str {
+fn view_json(v: View, control: i32, caps: bool = false, window: u64 = 0, picture: u64 = 0) -> str {
     let dark = control == 1 && !v.has_background && v.background == 0 && ink(v.text_color,0) == 0xff20212a
     let center = control == 2 && v.width == -2.0 && v.layout_gravity & 7 == 1 && v.gravity & 7 == 0
-    if !dark && !caps && !center && window == 0 { return std.json.encode(v) }
+    if !dark && !caps && !center && window == 0 && picture == 0 { return std.json.encode(v) }
     let display = v.clone()
+    if picture != 0 { display.image = picture }
     if center { display.gravity |= 1 }
     if dark || window != 0 {
         display.has_background = true
@@ -359,6 +363,7 @@ fn render_node(vm: Vm, h: u64, bounds: Rect, mut out: str, depth: u64, mut ancho
         "CheckedTextView" => if v.check_role.is_empty() { 2 } else { 1 }
         "TextView" => 2
         "EditText" | "AutoCompleteTextView" => 3
+        "View" => if v.image != 0 { 4 } else { 0 }
         "ImageView" => 4
         "SeekBar" => 5
         "NumberPicker" | "Spinner" => 6
@@ -397,8 +402,9 @@ fn render_node(vm: Vm, h: u64, bounds: Rect, mut out: str, depth: u64, mut ancho
     }
     if scroll_axis(v.kind) != 0 && vm.field(h,"scrollLimit")? != 0 { options.push("\"scroll\":${scroll_axis(v.kind)},") }
     if !encloses(clips.paint,rect) || !encloses(clips.input,rect) { options.push("\"clips\":${std.json.encode(clips)},") }
+    let picture = if vm.has_surfaces && v.image != 0 { vm.field(v.image,"picture")? } else { 0u64 }
     let caps = !v.text.is_empty() && vm.field(h,"allCaps")? != 0
-    out.push("{${options}\"foreground\":$foreground,\"handle\":$h,\"live\":$live,\"control\":$control,\"target\":$target,\"view\":${view_json(v,control,caps,window)},\"rect\":${std.json.encode(rect)},\"children\":[")
+    out.push("{${options}\"foreground\":$foreground,\"handle\":$h,\"live\":$live,\"control\":$control,\"target\":$target,\"view\":${view_json(v,control,caps,window,picture)},\"rect\":${std.json.encode(rect)},\"children\":[")
     let rects = displayed(vm, h, rect)?
     let children = vm.get(h)?.items
     let padded = clips.padded(vm,h,rect)?

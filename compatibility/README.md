@@ -35,19 +35,20 @@ These results are for the Blood runtime. Each pass requires the interaction and 
 | [Mathdroid 2.9.3](https://archive.softwareheritage.org/browse/origin/http://enh.googlecode.com/svn//directory/) | Switch keypads, run 7 + 5 × 3, 9 ÷ 3, 2^10 and 1.5 + 2.25, check history | Pass | Pass | Pass | Bounded number precision, plotting untested |
 | [Simple Deadlines 2.3.2](https://github.com/chibibi/simpleDeadlines) | Create a leap-day task, complete it, switch filters, cancel a long press, reopen and delete it | Pass | Pass | Pass | Three date fields, French labels |
 | [Budget 3.0](https://github.com/notriddle/budget-envelopes) | Create Travel, return to the envelope grid, open it and check it again after restarting | Pass | Pass | Pass | Transfers and charting outside this test |
-| [DroidWeight 1.5.4](https://github.com/yashima/droidweight) | Adjust the counter, open Statistics, enter 200 and 80 in the calculator, verify `bmi = 20.00` and go back to Tracking | Pass | Pass | Pass | The History chart needs Canvas text drawing |
+| [DroidWeight 1.5.4](https://github.com/yashima/droidweight) | Check 200 and 80 → `bmi = 20.00`, open History, redraw the grid for 2 weeks and All, return to Tracking | Pass | Pass | Pass | Empty chart, estimated glyph advances |
+| [Scribbler 0.1.8](https://github.com/taky/effy) | Start → open its notification → draw a horizontal stroke, then a vertical one → Back to the notification | Pass | Pass | Pass | Guest surface only. Color selector unsupported |
 
 The [Counter sample](../examples/counter/) and [other fixtures](../fixtures/generated/) are maintained here and counted separately. A pass refers to the path in that row. This is a compatibility experiment. Only use trusted APKs and isolated test data.
 
 ## Other public APKs
 
-Across 43 third-party binaries, 32 have a verified multi-action path. [SmallestAPK](https://github.com/krossovochkin/SmallestAPK/tree/c6e1063d8b6c3b3ad852db534a8ccd63b877e92e) displays **OK** headless, in AppKit and Chrome. [Quizz’n World Capitals 1.0](https://github.com/xenotropic/quizzn) displays the license agreement with both buttons on all three targets. Choosing **Refuse** closes the activity. No terms are accepted. Neither screen counts as an interactive path. The 9 cases below check the first failure on all three targets. A rejection during native startup happens before AppKit draws a window.
+Across 43 third-party binaries, 33 have a verified multi-action path. [SmallestAPK](https://github.com/krossovochkin/SmallestAPK/tree/c6e1063d8b6c3b3ad852db534a8ccd63b877e92e) displays **OK** headless, in AppKit and Chrome. [Quizz’n World Capitals 1.0](https://github.com/xenotropic/quizzn) displays the license agreement with both buttons on all three targets. Choosing **Refuse** closes the activity. No terms are accepted. Neither screen counts as an interactive path. The 8 cases below check the first failure on all three targets. A rejection during native startup happens before AppKit draws a window.
 
 The file stem in the second column is accepted by both commands. The [catalog](catalog.json) records the source, artifact URL, digest, full signature and first guest program counter when execution reached a DEX call.
 
 ```sh
-python3 tools/catalog.py Scribbler
-python3 tools/check-contract.py --binary target/blood/droidless --corpus Scribbler
+python3 tools/catalog.py MicroTimer
+python3 tools/check-contract.py --binary target/blood/droidless --corpus MicroTimer
 ```
 
 | APK | File stem | Trigger | Headless | Native | Chrome | First blocker |
@@ -60,7 +61,6 @@ python3 tools/check-contract.py --binary target/blood/droidless --corpus Scribbl
 | Micro Timer 1.9 | `MicroTimer` | Open | Blocked | Blocked | Blocked | `unsupported implicit intent android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` |
 | Pizza Cost 1.05-12 | `PizzaCost` | Open | Blocked | Blocked | Blocked | `classes.dex: format: DEX SHA-1 mismatch` |
 | RPN 2.0.4 | `Rpn` | Refuse | Blocked | Blocked | Blocked | `ObjectOutputStream.<init>` |
-| Scribbler 0.1.8 | `Scribbler` | Start → Notification · Scribbler · Tap to start scribbling | Blocked | Blocked | Blocked | `Paint.setAntiAlias` |
 
 ## Check the evidence
 
@@ -76,6 +76,8 @@ python3 tools/check-native.py --binary target/blood/droidless --corpus
 ```
 
 Run `python3 tools/catalog.py` to fetch every public input, or pass one or more file stems, e.g. `python3 tools/catalog.py SimpleCalculator notepad-v1.0.0`. The existing `sh tools/fetch-*.sh` helpers select individual files. The extra corpus uses the same [catalog](catalog.json) for all three targets. The download script checks file hashes against the pinned [F-Droid repository and archive](https://f-droid.org/en/docs/All_our_APIs/) releases. The repository includes the [licensed SmallestAPK sample](../fixtures/third-party/). The other public APKs are fetched locally. Use `python3 tools/catalog.py --offline` to recheck cached files.
+
+For Scribbler and DroidWeight, headless checks follow image handles and DEX entries. The AppKit and Chrome drivers also decode the rendered images. They sample clear and painted pixels, verify that both strokes survive in the same frame and check that changing a chart interval changes its pixels.
 
 The AppKit driver uses background windows. In a locked session it sends button actions and edits through the native field editor. The swipe test posts mouse events to the window queue. The native gallery check supplies the folder through the CLI and compares each visible image with a separate AppKit decode of the expected file after every swipe. These are automated interactions. The Chrome tests use the browser's file chooser, pointer and keyboard. All three hosts check DEX method entry traces for the extra corpus and the complete instruction hashes for Simple Calculator.
 

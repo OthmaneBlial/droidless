@@ -51,7 +51,7 @@ function runtime(instance) {
     try {
       if (copy(handle, BigInt(id), ptr, length) !== length) throw Error('Cannot copy guest media.');
       const bytes = new Uint8Array(api.memory.buffer, ptr, length);
-      // Only icons serialized by Blood start with '<'. Raw images are limited to PNG, JPEG and WebP.
+      // Only SVG images serialized by Blood start with '<'. Raw images are limited to PNG, JPEG and WebP.
       return new Blob([bytes], {type: type || (bytes[0] === 60 ? 'image/svg+xml' : '')});
     } finally {
       api.blood_free(ptr, length);
