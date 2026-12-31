@@ -278,8 +278,8 @@ fn styled_attr(apk: Apk, e: Element, key: str, id: u64) -> Value fails { Error }
 fn apply_xml(apk: Apk, mut v: View, e: Element) fails { Error } {
     let style = e.attr("style")
     if style.kind == 1 && style.data != 0 {
-        let ids = [0x010100f4u64,0x010100f5u64,0x01010181u64,0x010100b3u64,0x01010095u64,0x01010097u64,0x01010098u64,0x010100d4u64]
-        let names = ["layout_width","layout_height","layout_weight","layout_gravity","textSize","textStyle","textColor","background"]
+        let ids = [0x010100f4u64,0x010100f5u64,0x01010181u64,0x010100b3u64,0x01010095u64,0x01010097u64,0x01010098u64,0x010100d4u64,0x010100c4u64,0x010100afu64]
+        let names = ["layout_width","layout_height","layout_weight","layout_gravity","textSize","textStyle","textColor","background","orientation","gravity"]
         for i in 0..names.len() {
             if e.attr(names[i]).kind != 0 { continue }
             let item = apk.resources.attribute([style.data],ids[i])?
@@ -305,6 +305,7 @@ test "an XML attribute overrides parent styles while siblings inherit layout wei
         let base = Resource { name:"style/base" }
         base.bag.insert(0x010100f4,Value { kind:16,data:NONE })
         base.bag.insert(0x01010181,Value { kind:4,data:0x3f800000 })
+        base.bag.insert(0x010100c4,Value { kind:16,data:1 })
         base.bag.insert(0x01010095,Value { kind:5,data:0x1802 })
         apk.resources.entries.insert(1,move base)
         apk.resources.entries.insert(2,Resource { name:"style/button",parent:1 })
@@ -314,6 +315,7 @@ test "an XML attribute overrides parent styles while siblings inherit layout wei
         ] }
         let v = View {kind:"Button"}
         apply_xml(apk,mut v,el)?
+        assert v.orientation == 1
         assert v.width == -1.0 && v.weight == 1.0 && v.text_size == 16.0
     }
 }

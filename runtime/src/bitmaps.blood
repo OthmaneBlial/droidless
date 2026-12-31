@@ -215,6 +215,16 @@ fn bitmap_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option
     .Some(single(vm.bitmap(move data, options)?))
 }
 
+fn state_image(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Error } {
+    let source = vm.field(h,"drawable")?
+    if source == 0 || !apk.is_a(vm.get(source)?.ty,SELECTOR) { return }
+    let states = call(apk,mut vm,"","getDrawableState()[I",[h])?.bits
+    let _ = call(apk,mut vm,"","setState([I)Z",[source,states])?
+    let item = vm.field(source,"current")?
+    let i = vm.view_id(h)?
+    vm.views[i].image = if item == 0 { 0u64 } else { vm.field(item,"bitmap")? }
+}
+
 fn set_image(apk: Apk, mut vm: Vm, h: u64, source: u64, kind: str) needs { Platform } fails { Error } {
     let image = source
     if kind == "resource" && source != 0 {
@@ -231,6 +241,7 @@ fn set_image(apk: Apk, mut vm: Vm, h: u64, source: u64, kind: str) needs { Platf
     vm.views[i].image = if image == 0 { 0u64 } else { vm.field(image, "bitmap")? }
     if image != 0 {
         let _ = call(apk, mut vm, "", "setCallback(Landroid/graphics/drawable/Drawable$$Callback;)V", [image, h])?
+        state_image(apk,mut vm,h)?
         if apk.is_a(vm.get(image)?.ty, COLOR_DRAWABLE) { vm.views[i].background = vm.get(image)?.bits }
     }
 }

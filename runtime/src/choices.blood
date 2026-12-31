@@ -3,14 +3,19 @@ namespace droidless
 const NUMBER_PICKER: str = "Landroid/widget/NumberPicker;"
 const SEEK_BAR: str = "Landroid/widget/SeekBar;"
 
-fn string_array(apk: Apk, mut vm: Vm, id: u64) -> u64 fails { Error } {
+fn resource_array(apk: Apk, mut vm: Vm, id: u64, numbers: bool = false) -> u64 fails { Error } {
     let .Some(entry) = apk.resources.entries.get_view(id) else { fail resource_fault(id) }
     if !entry.name.starts_with("array/") || entry.bag.len() > 16384 { fail resource_fault(id) }
-    let h = vm.array("[Ljava/lang/String;",entry.bag.len().to_i32())?
+    let h = vm.array(if numbers { "[I" } else { "[Ljava/lang/String;" },entry.bag.len().to_i32())?
     let idx = vm.id(h)?
     for i in 0..entry.bag.len() {
         let .Some(v) = entry.bag.get_view(0x02000000+i) else { fail format_error("unordered resource array") }
         let value = apk.resources.resolved([],v,true)?.value
+        if numbers {
+            if value.kind < 16 || value.kind > 31 { fail problem("non-integer resource array entry $i") }
+            vm.heap[idx].items[i] = value.data
+            continue
+        }
         if value.kind != 3 { fail problem("unsupported string-array entry $i") }
         let text = vm.intern(value.text)?
         vm.heap[idx].items[i] = text

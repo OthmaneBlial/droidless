@@ -35,12 +35,13 @@ These results are for the Blood runtime. Each pass requires the interaction and 
 | [Mathdroid 2.9.3](https://archive.softwareheritage.org/browse/origin/http://enh.googlecode.com/svn//directory/) | Switch keypads, run 7 + 5 × 3, 9 ÷ 3, 2^10 and 1.5 + 2.25, check history | Pass | Pass | Pass | Bounded number precision, plotting untested |
 | [Simple Deadlines 2.3.2](https://github.com/chibibi/simpleDeadlines) | Create a leap-day task, complete it, switch filters, cancel a long press, reopen and delete it | Pass | Pass | Pass | Three date fields, French labels |
 | [Budget 3.0](https://github.com/notriddle/budget-envelopes) | Create Travel, return to the envelope grid, open it and check it again after restarting | Pass | Pass | Pass | Transfers and charting outside this test |
+| [DroidWeight 1.5.4](https://github.com/yashima/droidweight) | Adjust the counter, open Statistics, enter 200 and 80 in the calculator, verify `bmi = 20.00` and go back to Tracking | Pass | Pass | Pass | The History chart needs Canvas text drawing |
 
 The [Counter sample](../examples/counter/) and [other fixtures](../fixtures/generated/) are maintained here and counted separately. A pass refers to the path in that row. This is a compatibility experiment. Only use trusted APKs and isolated test data.
 
 ## Other public APKs
 
-Across 43 third-party binaries, 31 have a verified multi-action path. [SmallestAPK](https://github.com/krossovochkin/SmallestAPK/tree/c6e1063d8b6c3b3ad852db534a8ccd63b877e92e) displays **OK** headless, in AppKit and Chrome. [Quizz’n World Capitals 1.0](https://github.com/xenotropic/quizzn) displays the license agreement with both buttons on all three targets. Choosing **Refuse** closes the activity. No terms are accepted. Neither screen counts as an interactive path. The 10 cases below check the first failure on all three targets. A rejection during native startup happens before AppKit draws a window.
+Across 43 third-party binaries, 32 have a verified multi-action path. [SmallestAPK](https://github.com/krossovochkin/SmallestAPK/tree/c6e1063d8b6c3b3ad852db534a8ccd63b877e92e) displays **OK** headless, in AppKit and Chrome. [Quizz’n World Capitals 1.0](https://github.com/xenotropic/quizzn) displays the license agreement with both buttons on all three targets. Choosing **Refuse** closes the activity. No terms are accepted. Neither screen counts as an interactive path. The 9 cases below check the first failure on all three targets. A rejection during native startup happens before AppKit draws a window.
 
 The file stem in the second column is accepted by both commands. The [catalog](catalog.json) records the source, artifact URL, digest, full signature and first guest program counter when execution reached a DEX call.
 
@@ -53,7 +54,6 @@ python3 tools/check-contract.py --binary target/blood/droidless --corpus Scribbl
 |:--|:--|:--|:--:|:--:|:--:|:--|
 | Color Picker 2.2 | `ColorPicker` | Open | Blocked | Blocked | Blocked | `AbsoluteLayout` |
 | Dew Point 1.06-21 | `DewPoint` | Open | Blocked | Blocked | Blocked | `classes.dex: format: DEX SHA-1 mismatch` |
-| DroidWeight 1.5.4 | `DroidWeight` | Open | Blocked | Blocked | Blocked | `TabActivity (ListActivity)` |
 | GameMaster Dice 1.1 | `GMDice` | Open | Blocked | Blocked | Blocked | `classes.dex: format: DEX SHA-1 mismatch` |
 | Giant Stopwatch 1.31 | `Stopwatch` | Open | Blocked | Blocked | Blocked | `classes.dex: format: DEX SHA-1 mismatch` |
 | HandyNotes 1.6 | `HandyNotes` | Open | Blocked | Blocked | Blocked | `manifest has no enabled MAIN/LAUNCHER Activity` |

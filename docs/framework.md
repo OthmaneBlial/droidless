@@ -95,4 +95,6 @@ In OpenTimer, the picker images come from bitmap state selectors in the APK. A r
 
 The **Options** menu lists [guest notifications](../runtime/src/notifications.blood) and dispatches their content intents. Everything stops when the session closes. No OS notifications, host wake locks or vibration are requested. There is no system ringtone provider. A missing ringtone reaches the app as a catchable file error. An inactive browser tab may delay timers until it becomes active again.
 
+A [TabActivity](../runtime/src/tabs.blood) can host explicit activity intents in a [TabHost.TabSpec](https://developer.android.com/reference/android/widget/TabHost.TabSpec). It follows the single-resume behavior of [LocalActivityManager](https://developer.android.com/reference/android/app/LocalActivityManager). Switching tabs pauses the old child and retains its views. Back from a separate activity resumes the selected tab. The [fixture](../examples/results/Tabs.java) checks the order through destruction and the delivery of shared preference changes. Nested tab activities and returning results to embedded children are outside this subset.
+
 The [fixture and public checks](verification.md) are the compatibility contract. See also [collections](collections.md), [reflection](reflection.md) and [current blockers](../compatibility/README.md).

@@ -72,8 +72,8 @@ fn parse_settings(apk: Apk, mut vm: Vm, host: u64, id: u64) -> u64 needs { Platf
         keys.insert(key.clone(),pref)
         let current = vm.field(store,key)?
         if ty == PREF_LIST {
-            let labels = string_array(apk,mut vm,el.attr("entries").data)?
-            let values = string_array(apk,mut vm,el.attr("entryValues").data)?
+            let labels = resource_array(apk,mut vm,el.attr("entries").data)?
+            let values = resource_array(apk,mut vm,el.attr("entryValues").data)?
             let count = vm.get(labels)?.items.len()
             if count == 0 || count > 4096 || count != vm.get(values)?.items.len() { fail format_error("invalid list preference options") }
             vm.set(pref,"labels",labels)?
@@ -91,7 +91,7 @@ fn parse_settings(apk: Apk, mut vm: Vm, host: u64, id: u64) -> u64 needs { Platf
         }
         if current != 0 && vm.get(current)?.ty != kind { fail thrown("ClassCastException","wrong preference type for $key") }
     }
-    if vm.get(editor)?.fields.len() != 0 && !commit_prefs(mut vm,editor)? { fail problem("cannot persist preference defaults") }
+    if vm.get(editor)?.fields.len() != 0 && !commit_prefs(apk,mut vm,editor)? { fail problem("cannot persist preference defaults") }
     screen
 }
 
@@ -156,7 +156,7 @@ fn change_setting(apk: Apk, mut vm: Vm, pref: u64, selection: u64) -> bool needs
     if listener != 0 && call(apk,mut vm,"","onPreferenceChange(Landroid/preference/Preference;Ljava/lang/Object;)Z",[listener,pref,value])?.bits == 0 { return false }
     let editor = new_editor(mut vm,store)?
     vm.set(editor,key,value)?
-    if !commit_prefs(mut vm,editor)? { fail problem("cannot persist preference") }
+    if !commit_prefs(apk,mut vm,editor)? { fail problem("cannot persist preference") }
     true
 }
 
@@ -175,7 +175,7 @@ fn settings_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
             let edit = new_editor(mut vm,marker)?
             let set = boxed(mut vm,wrapper_class("Z"),1)?
             vm.set(edit,key,set)?
-            if !commit_prefs(mut vm,edit)? { fail problem("preference default marker write failed") }
+            if !commit_prefs(apk,mut vm,edit)? { fail problem("preference default marker write failed") }
         }
         return .Some(ResultWord {})
     }

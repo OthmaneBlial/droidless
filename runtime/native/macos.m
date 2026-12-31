@@ -156,6 +156,21 @@ static void wheelInput(NSView *surface, NSEvent *event) {
 }
 
 static NSColor *color(uint32_t argb);
+@interface DroidlessLabelCell : NSTextFieldCell
+@property unsigned verticalGravity;
+@end
+@implementation DroidlessLabelCell
+- (void)drawInteriorWithFrame:(NSRect)frame inView:(NSView *)view {
+    if (!self.editable && (self.verticalGravity == 16 || self.verticalGravity == 80)) {
+        CGFloat height = ceil([self cellSizeForBounds:frame].height);
+        if (height < frame.size.height) {
+            frame.origin.y += floor((frame.size.height - height) * (self.verticalGravity == 16 ? .5 : 1));
+            frame.size.height = height;
+        }
+    }
+    [super drawInteriorWithFrame:frame inView:view];
+}
+@end
 @interface DroidlessTextField : NSTextField
 @property BOOL decorated;
 @property BOOL selectOnFocus;
@@ -406,6 +421,7 @@ void dl_view(void *opaque, const NativeView *node) {
             view = button;
         } else if (node->kind == 2 || node->kind == 3) {
             NSTextField *text = [DroidlessTextField new];
+            text.cell = [DroidlessLabelCell new];
             text.delegate = host;
             text.bezeled = NO;
             text.drawsBackground = YES;
@@ -504,6 +520,7 @@ void dl_view(void *opaque, const NativeView *node) {
         DroidlessTextField *field = (DroidlessTextField *)view;
         field.tag = (NSInteger)node->handle;
         field.enabled = node->enabled != 0;
+        ((DroidlessLabelCell *)field.cell).verticalGravity = node->gravity & 112;
         field.editable = node->editable != 0;
         if (field.editable) {
             field.selectOnFocus = [node->input[@"select"] boolValue];

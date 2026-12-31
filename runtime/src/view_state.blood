@@ -66,6 +66,7 @@ fn state_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> 
         "onCreateDrawableState(I)[I" => return .Some(single(drawable_states(apk, mut vm, h, b)?))
         "refreshDrawableState()V" => refresh_state(apk, mut vm, h)?
         "drawableStateChanged()V" => {
+            state_image(apk,mut vm,h)?
             let children = vm.get(h)?.items.clone()
             for child in children {
                 if vm.field(child, "duplicate")? == 0 { continue }

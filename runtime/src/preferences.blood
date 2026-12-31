@@ -71,14 +71,48 @@ fn preferences(mut vm: Vm, name: str, mode: u64) -> u64 needs { Platform } fails
     h
 }
 
-fn commit_prefs(mut vm: Vm, editor: u64) -> bool needs { Platform } fails { Error } {
+fn preference_listeners(mut vm: Vm, prefs: u64, change: u64 = 0, register: bool = false) -> Vec<u64> fails { Error } {
+    let ids = vm.get(prefs)?.items.clone()
+    let keep: Vec<u64> = []
+    let live: Vec<u64> = []
+    for weak in ids {
+        let target = vm.get(weak)?.bits
+        if target == change || (try vm.id(target)).is_err() { continue }
+        keep.push(weak)
+        live.push(target)
+    }
+    if register {
+        if keep.len() >= 256 { fail problem("preference listener limit") }
+        let weak = vm.alloc("Ljava/lang/ref/WeakReference;")?
+        let _ = weak_api(mut vm,"<init>(Ljava/lang/Object;)V",[weak,change])?
+        keep.push(weak)
+    }
+    let i = vm.id(prefs)?
+    vm.heap[i].items = move keep
+    live
+}
+
+fn pref_callback(apk: Apk, mut vm: Vm, listener: u64, prefs: u64, key: u64) needs { Platform } fails { Error } {
+    let _ = call(apk,mut vm,"","onSharedPreferenceChanged(Landroid/content/SharedPreferences;Ljava/lang/String;)V",[listener,prefs,key])?
+}
+
+fn commit_prefs(apk: Apk, mut vm: Vm, editor: u64) -> bool needs { Platform } fails { Error } {
     let i = vm.id(editor)?
     let owner = vm.heap[i].items.get(0) ?? fail problem("invalid preference editor")
     let dest = vm.id(owner)?
     let updated = if vm.heap[i].bits != 0 { Map.new<str, u64>() } else { vm.heap[dest].fields.clone() }
+    let listeners = preference_listeners(mut vm,owner)?
+    let keys: Vec<str> = []
     let changes = vm.heap[i].fields
     for key in changes.keys_view() {
         let v = changes.get(key) ?? 0
+        if !listeners.is_empty() {
+            let prev = updated.get(key) ?? 0
+            if prev != v && (prev == 0 || v == 0 || vm.get(prev)?.ty != vm.get(v)?.ty ||
+                vm.get(prev)?.bits != vm.get(v)?.bits || vm.get(prev)?.text != vm.get(v)?.text) {
+                keys.push(key.clone())
+            }
+        }
         if v == 0 { let _ = updated.remove(key) }
         else { updated.insert(key.clone(), v) }
     }
@@ -86,15 +120,35 @@ fn commit_prefs(mut vm: Vm, editor: u64) -> bool needs { Platform } fails { Erro
     vm.heap[dest].fields = move updated
     vm.heap[i].fields = Map.new<str, u64>()
     vm.heap[i].bits = 0
-    save_prefs(vm, owner)?
+    let result = save_prefs(vm,owner)?
+    for name in keys {
+        let key = vm.string(name.clone())?
+        for listener in listeners {
+            if vm.thread == vm.main_thread { pref_callback(apk,mut vm,listener,owner,key)? }
+            else {
+                let task = vm.alloc("Ldroidless/runtime/PreferenceChange;")?
+                vm.set(task,"listener",listener)?
+                vm.set(task,"owner",owner)?
+                vm.set(task,"key",key)?
+                enqueue(mut vm,Job {thread:vm.main_thread,task,delivery:"preference",due:vm.now})?
+            }
+        }
+    }
+    result
 }
 
-fn pref_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+fn pref_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     let h = reg(args, 0)?
     let i = vm.id(h)?
     let b = reg(args, 1) ?? 0
     if vm.heap[i].ty != owner { fail problem("invalid preference receiver") }
     if owner == PREFS {
+        if sig == "registerOnSharedPreferenceChangeListener(Landroid/content/SharedPreferences$$OnSharedPreferenceChangeListener;)V" ||
+           sig == "unregisterOnSharedPreferenceChangeListener(Landroid/content/SharedPreferences$$OnSharedPreferenceChangeListener;)V" {
+            if b == 0 { fail null_error() }
+            let _ = preference_listeners(mut vm,h,b,sig.starts_with("register"))?
+            return .Some(ResultWord {})
+        }
         if sig == "edit()Landroid/content/SharedPreferences$$Editor;" {
             return .Some(single(new_editor(mut vm,h)?))
         }
@@ -113,9 +167,9 @@ fn pref_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord>
             vm.heap[i].bits = 1
             return .Some(single(h))
         }
-        "commit()Z" => return .Some(truth(commit_prefs(mut vm, h)?))
+        "commit()Z" => return .Some(truth(commit_prefs(apk,mut vm, h)?))
         "apply()V" => {
-            if !commit_prefs(mut vm, h)? { fail problem("preference write failed") }
+            if !commit_prefs(apk,mut vm, h)? { fail problem("preference write failed") }
             return .Some(ResultWord {})
         }
         "remove(Ljava/lang/String;)Landroid/content/SharedPreferences$$Editor;" => 0u64

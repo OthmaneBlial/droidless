@@ -1,0 +1,182 @@
+namespace droidless
+
+const TAB_ACTIVITY: str = "Landroid/app/TabActivity;"
+const TAB_HOST: str = "Landroid/widget/TabHost;"
+const TAB_SPEC: str = "Landroid/widget/TabHost$$TabSpec;"
+const TAB_CLICK: str = "Ldroidless/runtime/TabClick;"
+
+fn screen_tabs(mut vm: Vm, host: u64) -> u64 fails { Error } {
+    let old = vm.field(host,"tabs")?
+    if old != 0 { return old }
+    let root = vm.field(host,"content")?
+    let tabs = vm.find(root,0x01020012)?
+    let strip = vm.find(tabs,0x01020013)?
+    let frame = vm.find(tabs,0x01020011)?
+    if tabs == 0 || vm.view(tabs)?.kind != "TabHost" || strip == 0 || vm.view(strip)?.kind != "TabWidget" ||
+        frame == 0 || vm.view(frame)?.kind != "FrameLayout" {
+        fail problem("TabActivity requires tabhost, tabs and tabcontent in the layout")
+    }
+    vm.set(host,"tabs",tabs)?
+    vm.set(tabs,"host",host)?
+    vm.set(tabs,"strip",strip)?
+    vm.set(tabs,"container",frame)?
+    vm.set(tabs,"current",NONE)?
+    let _ = vm.child(tabs,"specs","Ljava/util/ArrayList;")?
+    tabs
+}
+
+// Intent content lives below the TabHost, outside the top-level Back stack.
+fn tab_screen(apk: Apk, mut vm: Vm, host: u64, spec: u64) -> u64 needs { Platform } fails { Error } {
+    let intent = vm.field(spec,"intent")?
+    let comp = vm.field(intent,"component")?
+    if comp == 0 { fail problem("TabHost requires explicit Activity intents") }
+    let name = vm.text(comp)?
+    if vm.text(vm.field(comp,"package")?)? != apk.manifest.package || !apk.manifest.activities.contains(name) {
+        fail Error {exception:"Landroid/content/ActivityNotFoundException;",message:"undeclared Activity $name"}
+    }
+    let ty = descriptor(name)
+    if !apk.classes.contains(ty) || !apk.is_a(ty,"Landroid/app/Activity;") || apk.is_a(ty,TAB_ACTIVITY) {
+        fail problem("unsupported child Activity $ty")
+    }
+    init_class(apk,mut vm,ty)?
+    let child = vm.alloc(ty)?
+    vm.set(spec,"screen",child)?
+    vm.set(child,"tabParent",host)?
+    create_screen(apk,mut vm,ty,child,intent)?
+    child
+}
+
+fn tab_phase(apk: Apk, mut vm: Vm, tabs: u64, stage: str) needs { Platform } fails { Error } {
+    let list = vm.field(tabs,"specs")?
+    let entries = vm.get(list)?.items.clone()
+    let active = vm.field(tabs,"current")?
+    for i in 0..entries.len() {
+        let child = vm.field(entries[i],"screen")?
+        if child == 0 { continue }
+        if stage == "Start" && vm.field(child,"stage")? == 2 {
+            phase(apk,mut vm,child,"Restart")?
+            phase(apk,mut vm,child,"Start")?
+        }
+        if stage == "Stop" || stage == "Destroy" || ((stage == "Pause" || stage == "Resume") && active == i) {
+            phase(apk,mut vm,child,stage)?
+        }
+    }
+}
+
+fn choose_tab(apk: Apk, mut vm: Vm, tabs: u64, index: u64) needs { Platform } fails { Error } {
+    let list = vm.field(tabs,"specs")?
+    let before = vm.field(tabs,"current")?
+    if before == index || index >= vm.get(list)?.items.len() { return }
+    let frame = vm.field(tabs,"container")?
+    let host = vm.field(tabs,"host")?
+    let resumed = vm.field(host,"stage")? == 4
+    if before != NONE {
+        let old = vm.get(list)?.items[before]
+        let previous = vm.field(old,"screen")?
+        change_focus(apk,mut vm,0)?
+        if resumed { phase(apk,mut vm,previous,"Pause")? }
+        let view = vm.field(previous,"content")?
+        vm.detach(apk,frame,view)?
+        let button = vm.field(old,"button")?
+        let _ = call(apk,mut vm,"","setSelected(Z)V",[button,0])?
+    }
+    let spec = vm.get(list)?.items[index]
+    vm.set(tabs,"current",index)?
+    let child = vm.field(spec,"screen")?
+    if child == 0 { child = tab_screen(apk,mut vm,host,spec)? }
+    let view = vm.field(child,"content")?
+    if view == 0 { fail problem("child Activity has no view") }
+    vm.attach(apk,frame,view,-1)?
+    let button = vm.field(spec,"button")?
+    let _ = call(apk,mut vm,"","setSelected(Z)V",[button,1])?
+    if resumed { phase(apk,mut vm,child,"Resume")? }
+    let cb = vm.field(tabs,"changed")?
+    if cb != 0 {
+        let tag = vm.field(spec,"tag")?
+        let _ = call(apk,mut vm,"","onTabChanged(Ljava/lang/String;)V",[cb,tag])?
+    }
+}
+
+fn add_tab(apk: Apk, mut vm: Vm, tabs: u64, spec: u64) needs { Platform } fails { Error } {
+    let list = vm.field(tabs,"specs")?
+    let strip = vm.field(tabs,"strip")?
+    let n = vm.get(list)?.items.len()
+    if n >= 32 { fail problem("tab count limit") }
+    if vm.field(spec,"tabs")? != tabs || vm.field(spec,"button")? != 0 ||
+        vm.field(spec,"intent")? == 0 || vm.field(spec,"label")? == 0 {
+        fail thrown("IllegalArgumentException","missing or reused tab definition")
+    }
+    let button = panel_widget(apk,mut vm,tabs,strip,"Button")?
+    let i = vm.view_id(button)?
+    let cb = vm.child(spec,"listener",TAB_CLICK)?
+    vm.set(cb,"tabs",tabs)?
+    vm.set(cb,"index",n)?
+    vm.views[i].width = 0.0
+    vm.views[i].weight = 1.0
+    vm.views[i].text = vm.text(vm.field(spec,"label")?)?
+    vm.views[i].listener = cb
+    vm.set(button,"clickable",1)?
+    vm.set(spec,"button",button)?
+    let id = vm.id(list)?
+    vm.heap[id].items.push(spec)
+    if n == 0 { choose_tab(apk,mut vm,tabs,0)? }
+}
+
+fn tabs_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    if owner == TAB_SPEC {
+        match sig {
+            "setIndicator(Ljava/lang/CharSequence;)Landroid/widget/TabHost$$TabSpec;" |
+            "setIndicator(Ljava/lang/CharSequence;Landroid/graphics/drawable/Drawable;)Landroid/widget/TabHost$$TabSpec;" => {
+                vm.set(h,"label",b)?
+                vm.set(h,"icon",reg(args,2) ?? 0)?
+            }
+            "setContent(Landroid/content/Intent;)Landroid/widget/TabHost$$TabSpec;" => vm.set(h,"intent",b)?
+            "getTag()Ljava/lang/String;" => return .Some(single(vm.field(h,"tag")?))
+            _ => return .None
+        }
+        return .Some(single(h))
+    }
+    match sig {
+        "getTabHost()Landroid/widget/TabHost;" => return .Some(single(screen_tabs(mut vm,h)?))
+        "getTabWidget()Landroid/widget/TabWidget;" => {
+            let tabs = if owner == TAB_ACTIVITY { screen_tabs(mut vm,h)? } else { h }
+            return .Some(single(vm.field(tabs,"strip")?))
+        }
+        "newTabSpec(Ljava/lang/String;)Landroid/widget/TabHost$$TabSpec;" => {
+            let spec = vm.alloc(TAB_SPEC)?
+            vm.set(spec,"tag",b)?
+            vm.set(spec,"tabs",h)?
+            return .Some(single(spec))
+        }
+        "addTab(Landroid/widget/TabHost$$TabSpec;)V" => add_tab(apk,mut vm,h,b)?
+        "setCurrentTab(I)V" => choose_tab(apk,mut vm,h,b)?
+        "getCurrentTab()I" => return .Some(single(vm.field(h,"current")?))
+        "setOnTabChangedListener(Landroid/widget/TabHost$$OnTabChangeListener;)V" => vm.set(h,"changed",b)?
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+
+test "TabActivity resumes one guest child at a time and retains both across selection" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/results.apk")?)?
+        apk.manifest.main_activity = "org.droidless.results.Tabs"
+        let vm = Vm {}
+        try {
+            launch(apk,mut vm)?
+            assert snapshot(vm)?.contains("One 1")
+            event(apk,mut vm,"--click",0,"Two")?
+            assert snapshot(vm)?.contains("Two 1")
+            vm.collect()
+            event(apk,mut vm,"--click",0,"One")?
+            assert snapshot(vm)?.contains("One 2") && vm.activities.len() == 1
+            shutdown(apk,mut vm)?
+            let log = call(apk,mut vm,"Lorg/droidless/results/Tabs;","report()Ljava/lang/String;",[])?.bits
+            let events = vm.text(log)?
+            if events != "COneROnePOneCTwoRTwoPTwoROnePOneDOneDTwo" { fail problem("unexpected tab callbacks $events") }
+        } catch { failure => { std.sys.Stdio.eprintln(describe(failure)); fail failure } }
+    }
+}

@@ -11,6 +11,11 @@ fn enter(apk: Apk, mut vm: Vm, ty: str, intent: u64) needs { Platform } fails { 
     let h = vm.alloc(ty)?
     vm.activities.push(h)
     vm.focus = 0
+    create_screen(apk,mut vm,ty,h,intent)?
+    phase(apk, mut vm, h, "Resume")?
+}
+
+fn create_screen(apk: Apk, mut vm: Vm, ty: str, h: u64, intent: u64) needs { Platform } fails { Error } {
     vm.set(h, "intent", intent)?
     let request = vm.field(intent, "request")?
     if request.to_i32() >= 0 {
@@ -27,7 +32,6 @@ fn enter(apk: Apk, mut vm: Vm, ty: str, intent: u64) needs { Platform } fails { 
     phase(apk, mut vm, h, "Start")?
     let post = "onPostCreate(Landroid/os/Bundle;)V"
     if apk.resolve(ty,post).is_some() { let _ = lifecycle(apk,mut vm,post,[h,0])? }
-    phase(apk, mut vm, h, "Resume")?
 }
 
 fn launch(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
@@ -97,6 +101,8 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
         // The guest can lock its orientation. The host viewport stays at the requested size.
         "setRequestedOrientation(I)V" => vm.set(h,"orientation",b)?
         "getRequestedOrientation()I" => return .Some(single(vm.get(h)?.fields.get("orientation") ?? 0xffffffff))
+        "getParent()Landroid/app/Activity;" => return .Some(single(vm.field(h,"tabParent")?))
+        "isChild()Z" => return .Some(truth(vm.field(h,"tabParent")? != 0))
         "getActionBar()Landroid/app/ActionBar;" => {
             let win = vm.window(h)?
             if vm.field(win,"features")? & 2 != 0 { return .Some(single(0)) }
@@ -279,7 +285,7 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     if owner == MANAGER || owner == TRANSACTION || owner == FRAGMENT {
         return fragment_api(apk, mut vm, owner, sig, args)?
     }
-    if owner == PREFS || owner == EDITOR { return pref_api(mut vm, owner, sig, args)? }
+    if owner == PREFS || owner == EDITOR { return pref_api(apk,mut vm, owner, sig, args)? }
     if owner == PARCEL || owner == BUNDLE || owner == URI {
         if parcel_api(apk, mut vm, owner, sig, args)? is .Some(v) { return .Some(v) }
     }
@@ -296,7 +302,8 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
         if service_api(apk,mut vm,owner,sig,args)? is .Some(v) { return .Some(v) }
     }
     if (owner == LIST_ACTIVITY || owner == EXPAND_ACTIVITY) && list_activity(apk,mut vm,sig,args)? is .Some(v) { return .Some(v) }
-    if owner == "Landroid/app/Activity;" || owner == LIST_ACTIVITY || owner == EXPAND_ACTIVITY || owner == PREF_ACTIVITY {
+    if (owner == TAB_ACTIVITY || owner == TAB_HOST || owner == TAB_SPEC) && tabs_api(apk,mut vm,owner,sig,args)? is .Some(v) { return .Some(v) }
+    if owner == "Landroid/app/Activity;" || owner == LIST_ACTIVITY || owner == EXPAND_ACTIVITY || owner == PREF_ACTIVITY || owner == TAB_ACTIVITY {
         if activity_call(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }
     }
     if owner == WINDOW_PARAMS && sig == "getTitle()Ljava/lang/CharSequence;" {
@@ -310,6 +317,9 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
         return .Some(single(vm.alloc("Landroid/view/Display;")?))
     }
     if owner == "Landroid/util/DisplayMetrics;" && sig == "<init>()V" { return .Some(ResultWord {}) }
+    if owner == "Landroid/view/Display;" && (sig == "getOrientation()I" || sig == "getRotation()I") {
+        return .Some(single(if vm.width > vm.height { 1u64 } else { 0u64 }))
+    }
     if owner == "Landroid/view/Display;" && sig == "getWidth()I" { return .Some(single(vm.width)) }
     if owner == "Landroid/view/Display;" && sig == "getHeight()I" { return .Some(single(vm.height)) }
     if owner == "Landroid/view/Display;" && sig == "getMetrics(Landroid/util/DisplayMetrics;)V" {

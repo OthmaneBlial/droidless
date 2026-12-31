@@ -187,7 +187,10 @@ fn platform_parent(ty: str) -> str {
         "Landroid/preference/PreferenceActivity;" => "Landroid/app/ListActivity;"
         "Landroid/preference/ListPreference;" | "Landroid/preference/CheckBoxPreference;" |
         "Landroid/preference/PreferenceScreen;" | "Landroid/preference/PreferenceCategory;" => "Landroid/preference/Preference;"
-        "Landroid/app/ListActivity;" | "Landroid/app/ExpandableListActivity;" => "Landroid/app/Activity;"
+        "Landroid/widget/TabHost;" => "Landroid/widget/FrameLayout;"
+        "Landroid/widget/TabWidget;" => "Landroid/widget/LinearLayout;"
+        "Landroid/app/TabActivity;" => "Landroid/app/ActivityGroup;"
+        "Landroid/app/ActivityGroup;" | "Landroid/app/ListActivity;" | "Landroid/app/ExpandableListActivity;" => "Landroid/app/Activity;"
         "Landroid/app/IntentService;" => "Landroid/app/Service;"
         "Landroid/app/Activity;"
         | "Landroid/app/Service;"

@@ -97,6 +97,11 @@ fn run_job(apk: Apk, mut vm: Vm, mut job: Job) needs { Platform } fails { Error 
     } else if job.delivery == "load" {
         let value = call(apk,mut vm,"","loadInBackground()Ljava/lang/Object;",[job.task])?
         load_complete(mut vm,job.task,thread,value.bits)?
+    } else if job.delivery == "preference" {
+        let listener = vm.field(job.task,"listener")?
+        let owner = vm.field(job.task,"owner")?
+        let key = vm.field(job.task,"key")?
+        pref_callback(apk,mut vm,listener,owner,key)?
     } else if job.delivery == "contentChanged" {
         let _ = call(apk,mut vm,"","onChange(Z)V",[job.task,0])?
     } else if job.delivery == "loadResult" {

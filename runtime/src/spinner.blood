@@ -9,7 +9,7 @@ fn array_adapter(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
     let b = reg(args,1) ?? 0
     if sig == "createFromResource(Landroid/content/Context;II)Landroid/widget/ArrayAdapter;" {
         let adapter = vm.alloc(ARRAY_ADAPTER)?
-        let entries = string_array(apk,mut vm,b)?
+        let entries = resource_array(apk,mut vm,b)?
         let _ = array_adapter(apk,mut vm,"<init>(Landroid/content/Context;I[Ljava/lang/Object;)V",[adapter,a,reg(args,2)?,entries])?
         return .Some(single(adapter))
     }

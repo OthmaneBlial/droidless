@@ -69,9 +69,15 @@ fn Vm.persist_db(mut vm: Vm, h: u64) needs { Platform } fails { Error } {
     vm.set(h,"fileVersion",version+1)?
 }
 
+fn own_transaction(vm: Vm, h: u64) fails { Error } {
+    let tx = vm.field(h,"transaction")?
+    if tx != 0 && vm.field(tx,"owner")? != vm.thread { fail sql_fault("connection has an active transaction on another guest thread") }
+}
+
 fn run_sql(mut vm: Vm, h: u64, sql: str, params: [bsqlite.OwnedVal], query: bool) -> SqlResult needs { Platform } fails { Error } {
     let i = vm.id(h)?
     if vm.heap[i].ty != DB || vm.field(h, "closed")? != 0 { fail sql_fault("closed or invalid database") }
+    own_transaction(vm,h)?
     vm.refresh_db(h)?
     if vm.trace_framework { vm.trace.push("sql: $sql\n") }
     let clock = vm.epoch + vm.now
@@ -90,6 +96,7 @@ fn db_version(mut vm: Vm, h: u64) -> u64 needs { Platform } fails { Error } {
 
 fn transaction_begin(mut vm: Vm, db: u64) needs { Platform } fails { Error } {
     if vm.field(db,"closed")? != 0 { fail sql_fault("closed database") }
+    own_transaction(vm,db)?
     vm.refresh_db(db)?
     let current = vm.field(db, "transaction")?
     if current != 0 {
@@ -102,11 +109,13 @@ fn transaction_begin(mut vm: Vm, db: u64) needs { Platform } fails { Error } {
     let tx = vm.alloc(DB)?
     let i = vm.id(tx)?
     vm.heap[i].bytes = vm.get(db)?.bytes.clone()
+    vm.set(tx,"owner",vm.thread)?
     vm.set(db, "transaction", tx)?
     vm.set(db, "success", 0)?
 }
 
 fn transaction_end(mut vm: Vm, db: u64) needs { Platform } fails { Error } {
+    own_transaction(vm,db)?
     let tx = vm.field(db, "transaction")?
     if tx == 0 { fail thrown("IllegalStateException", "not in a transaction") }
     let depth = vm.field(tx, "depth")?
@@ -206,6 +215,12 @@ test "package files share committed SQLite data without losing writes to stale t
         vm.set_text(b,path.clone())?
         let _ = run_sql(mut vm,a,"CREATE TABLE list(id INTEGER PRIMARY KEY)",[],false)?
         transaction_begin(mut vm,b)?
+        assert database_api(mut vm,"isDbLockedByCurrentThread()Z",[b])? is .Some(held) && held.bits == 1
+        vm.thread = vm.alloc(THREAD)?
+        assert database_api(mut vm,"isDbLockedByOtherThreads()Z",[b])? is .Some(other) && other.bits == 1
+        assert (try transaction_end(mut vm,b)).is_err()
+        assert (try run_sql(mut vm,b,"DELETE FROM list",[],false)).is_err()
+        vm.thread = 0
         let _ = run_sql(mut vm,b,"INSERT INTO list VALUES(2)",[],false)?
         assert run_sql(mut vm,a,"SELECT * FROM list",[],true)?.rows.is_empty()
         let _ = run_sql(mut vm,a,"INSERT INTO list VALUES(9)",[],false)?

@@ -78,8 +78,17 @@ fn number_format(mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<ResultWor
         return .Some(ResultWord {})
     }
     match sig {
+        "getInstance(Ljava/util/Locale;)Ljava/text/NumberFormat;" |
+        "getNumberInstance(Ljava/util/Locale;)Ljava/text/NumberFormat;" |
         "getCurrencyInstance()Ljava/text/NumberFormat;" |
         "getNumberInstance()Ljava/text/NumberFormat;" | "getInstance()Ljava/text/NumberFormat;" => {
+            if sig.contains("Locale;") {
+                if a == 0 { fail null_error() }
+                let locale = vm.text(a)?
+                if !locale.is_empty() && locale != "en" && locale != "en_US" && locale != "en_GB" {
+                    fail problem("unsupported NumberFormat locale $locale")
+                }
+            }
             let formatter = vm.alloc(DECIMAL_FORMAT)?
             if sig.starts_with("getCurrency") {
                 vm.set(formatter,"money",1)?

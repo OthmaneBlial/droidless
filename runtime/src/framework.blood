@@ -221,6 +221,12 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     if owner == JSON_ARRAY || owner == JSON_OBJECT || owner == JSON_NULL {
         if json_api(mut vm,owner,sig,args)? is .Some(v) { return v }
     }
+    if owner == TAB_CLICK && sig == "onClick(Landroid/view/View;)V" {
+        let tabs = vm.field(a,"tabs")?
+        let index = vm.field(a,"index")?
+        choose_tab(apk,mut vm,tabs,index)?
+        return ResultWord {}
+    }
     if owner == ALERT_CLICK && sig == "onClick(Landroid/view/View;)V" {
         alert_press(mut vm,a)?
         return ResultWord {}

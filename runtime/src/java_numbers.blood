@@ -138,6 +138,7 @@ fn number_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWor
             let shift = if sig.starts_with("toHex") { 4u64 } else if sig.starts_with("toOctal") { 3u64 } else { 1u64 }
             return .Some(single(vm.string(base_digits(bits,shift))?))
         }
+        "parseBoolean(Ljava/lang/String;)Z" => return .Some(truth(a != 0 && std.text.ascii_lower_str(vm.text(a)?) == "true"))
         "parseInt(Ljava/lang/String;)I" => return .Some(integer(int_parse(vm, a, true)?.to_i32()))
         "parseLong(Ljava/lang/String;)J" => return .Some(wide(int_parse(vm, a, false)?.to_u64()))
         "parseDouble(Ljava/lang/String;)D" => return .Some(float64(float_parse(vm, a)?))

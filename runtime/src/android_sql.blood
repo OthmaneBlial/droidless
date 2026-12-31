@@ -279,6 +279,13 @@ fn database_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs {
         "query(Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;" |
         "query(ZLjava/lang/String;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;" =>
             return .Some(single(db_query(mut vm,args,sig.starts_with("query(Z"))?))
+        // Connections here use a mutable, private in-memory SQLite image.
+        "isReadOnly()Z" => return .Some(truth(false))
+        "isDbLockedByCurrentThread()Z" | "isDbLockedByOtherThreads()Z" => {
+            let tx = vm.field(h,"transaction")?
+            let current = sig == "isDbLockedByCurrentThread()Z"
+            return .Some(truth(tx != 0 && (vm.field(tx,"owner")? == vm.thread) == current))
+        }
         "isOpen()Z" => return .Some(truth(vm.field(h, "closed")? == 0))
         "close()V" => vm.set(h, "closed", 1)?
         "getVersion()I" => return .Some(single(db_version(mut vm, h)?))
@@ -286,6 +293,7 @@ fn database_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs {
         "endTransaction()V" => transaction_end(mut vm, h)?
         "inTransaction()Z" => return .Some(truth(vm.field(h, "transaction")? != 0))
         "setTransactionSuccessful()V" => {
+            own_transaction(vm,h)?
             if vm.field(h, "transaction")? == 0 || vm.field(h, "success")? != 0 { fail thrown("IllegalStateException", "invalid transaction state") }
             vm.set(h, "success", 1)?
         }

@@ -100,9 +100,10 @@ fn cursor_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { P
         "getPosition()I" => return .Some(single(pos))
         "getColumnCount()I" => return .Some(single(width))
         "getColumnName(I)Ljava/lang/String;" => return .Some(single(vm.field(h, "col:$b")?))
-        "moveToFirst()Z" | "moveToNext()Z" | "moveToLast()Z" | "moveToPosition(I)Z" => {
+        "moveToFirst()Z" | "moveToNext()Z" | "moveToPrevious()Z" | "moveToLast()Z" | "moveToPosition(I)Z" => {
             let target = match sig {
                 "moveToFirst()Z" => 0u64
+                "moveToPrevious()Z" => if pos == 0 || pos == NONE { NONE } else { pos-1 }
                 "moveToNext()Z" => if pos == NONE { 0u64 } else { pos+1 }
                 "moveToLast()Z" => if count == 0 { NONE } else { count-1 }
                 _ => if b.to_i32() < 0 { NONE } else { b }

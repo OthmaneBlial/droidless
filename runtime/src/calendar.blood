@@ -62,6 +62,9 @@ fn calendar_api(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<
                 "yyyy-MM-dd" => "%Y-%m-%d"
                 "yyyy-MM-dd HH:mm:ss" => "%Y-%m-%d %H:%M:%S"
                 "HH:mm" => "%H:%M"
+                "HH:mm, dd/MM/yyyy" => "%H:%M, %d/%m/%Y"
+                "dd/MM/yyyy" => "%d/%m/%Y"
+                "dd/MM" => "%d/%m"
                 _ => fail problem("unsupported SimpleDateFormat pattern $pattern")
             }
             vm.set_text(a,fmt)?

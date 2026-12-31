@@ -1384,8 +1384,71 @@
       "origin": "third-party",
       "artifact_url": "https://f-droid.org/archive/de.delusions.measure_17.apk",
       "file": "DroidWeight.apk",
-      "status": "blocked",
-      "blocker": "unsupported Activity Lde/delusions/measure/MeasureTabs; extends Landroid/app/TabActivity;"
+      "status": "interactive-subset",
+      "notes": "Adjust a value, open Statistics, enter 200 and 80 in the calculator and return to Tracking. The History chart needs Canvas support.",
+      "actions": [
+        {
+          "expect": "Weight"
+        },
+        {
+          "expect": "0"
+        },
+        {
+          "tap": [
+            321,
+            85
+          ]
+        },
+        {
+          "expect": "1"
+        },
+        {
+          "click": "Statistics"
+        },
+        {
+          "expect": "Starting Weight"
+        },
+        {
+          "click": "BMI Calculator"
+        },
+        {
+          "focus": 0
+        },
+        {
+          "type": "200"
+        },
+        {
+          "focus": 1
+        },
+        {
+          "type": "80"
+        },
+        {
+          "click": "Go"
+        },
+        {
+          "expect": "bmi = 20.00"
+        },
+        {
+          "back": true
+        },
+        {
+          "expect": "Starting Weight"
+        },
+        {
+          "click": "Tracking"
+        },
+        {
+          "expect": "Weight"
+        }
+      ],
+      "callbacks": [
+        "Lde/delusions/measure/components/InputRecorder$3;->onClick(Landroid/view/View;)V",
+        "Lde/delusions/measure/activities/bmi/BmiTableActivity;->onResume()V",
+        "Lde/delusions/measure/activities/bmi/BmiTableActivity$1;->onClick(Landroid/view/View;)V",
+        "Lde/delusions/measure/activities/bmi/BmiCalcActivity$1;->onClick(Landroid/view/View;)V",
+        "Lde/delusions/measure/activities/bmi/BmiCalcActivity;->tryCalculateBmi()V"
+      ]
     },
     {
       "package": "com.notriddle.budget",

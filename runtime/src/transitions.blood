@@ -38,6 +38,7 @@ fn observers(apk: Apk, mut vm: Vm, sig: str, h: u64, state: u64) needs { Platfor
 }
 
 fn start_activity(apk: Apk, mut vm: Vm, h: u64, intent: u64, request: u64) needs { Platform } fails { Error } {
+    if request != NONE && vm.field(h,"tabParent")? != 0 { fail problem("unsupported Activity result to embedded tab") }
     let comp = vm.field(intent, "component")?
     if comp == 0 {
         let action = vm.text(vm.field(intent, "action")?)?
@@ -62,6 +63,7 @@ fn start_activity(apk: Apk, mut vm: Vm, h: u64, intent: u64, request: u64) needs
 }
 
 fn finish_activity(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Error } {
+    if vm.field(h,"tabParent")? != 0 { fail problem("unsupported finish of embedded Activity") }
     if vm.field(h, "finishing")? != 0 { return }
     let caller = vm.field(h, "caller")?
     if caller != 0 && vm.activities.contains(caller) && vm.field(caller, "finishing")? == 0 {
@@ -104,6 +106,8 @@ fn phase(apk: Apk, mut vm: Vm, h: u64, stage: str) needs { Platform } fails { Er
     if stage == "Destroy" { vm.set(h,"destroyed",1)? }
     let _ = lifecycle(apk, mut vm, "on$stage()V", [h])?
     loader_phase(apk,mut vm,h,stage)?
+    let tabs = vm.field(h,"tabs")?
+    if tabs != 0 { tab_phase(apk,mut vm,tabs,stage)? }
     match stage {
         "Start" => fragment_phase(apk, mut vm, h, 3)?
         "Resume" => fragment_phase(apk, mut vm, h, 4)?
