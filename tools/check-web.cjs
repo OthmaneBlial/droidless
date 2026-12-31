@@ -356,6 +356,8 @@ async function corpus(browser) {
           await el.focus();
           const delta = value - Number(await el.inputValue());
           for (let i = 0; i < Math.abs(delta); ++i) await el.press(delta > 0 ? 'ArrowRight' : 'ArrowLeft');
+          await page.locator('#stage[aria-busy=false]').waitFor();
+          assert.equal(await el.inputValue(), String(value), app.file + ' range after queued keys');
         } else await el.selectOption(String(value));
       } else if ('focus' in step) {
         await screen.locator('input:not([type=range]), textarea').nth(step.focus).click();

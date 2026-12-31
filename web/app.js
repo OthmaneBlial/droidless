@@ -177,7 +177,8 @@ function draw(node, active, parent = main, inherited = 0, alpha = 1, next = pare
       el.options[i].textContent !== label || el.options[i].value !== String(min + i))) {
       el.replaceChildren(...labels.map((label, i) => new Option(label, String(min + i))));
     }
-    if (!el.matches(':active')) el.value = current;
+    // An earlier SeekBar reply must not undo newer arrow keys still queued in the worker.
+    if (!el.matches(':active') && (!pending || document.activeElement !== el)) el.value = current;
   } else if (tag === 'input') {
     el.placeholder = v.hint;
     el.inputMode = node.input?.mode || 'text';
