@@ -57,6 +57,22 @@ fn values_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { E
     let i = vm.id(h)?
     match sig {
         "<init>()V" | "<init>(I)V" => {}
+        "<init>(Landroid/content/ContentValues;)V" => {
+            let src = vm.get(reg(args,1)?)?
+            if src.ty != CONTENT_VALUES { fail problem("expected ContentValues") }
+            vm.heap[i].fields = src.fields.clone()
+        }
+        "containsKey(Ljava/lang/String;)Z" => return .Some(truth(vm.heap[i].fields.contains(vm.get(reg(args,1)?)?.text)))
+        "getAsString(Ljava/lang/String;)Ljava/lang/String;" | "get(Ljava/lang/String;)Ljava/lang/Object;" => {
+            let item = vm.field(h,vm.get(reg(args,1)?)?.text)?
+            if item == 0 || !sig.starts_with("getAs") || vm.get(item)?.ty == "Ljava/lang/String;" { return .Some(single(item)) }
+            let text = vm.text(item)?
+            return vm_reply(mut vm,move text)?
+        }
+        "remove(Ljava/lang/String;)V" => {
+            let key = vm.get(reg(args,1)?)?.text.clone()
+            let _ = vm.heap[i].fields.remove(key)
+        }
         "size()I" => return .Some(single(vm.heap[i].fields.len()))
         "clear()V" => vm.heap[i].fields = Map.new<str, u64>()
         "put(Ljava/lang/String;Ljava/lang/String;)V" | "put(Ljava/lang/String;Ljava/lang/Integer;)V" |

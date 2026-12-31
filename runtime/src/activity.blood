@@ -33,6 +33,7 @@ fn launch(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
     let object = vm.alloc(app)?
     vm.application = object
     let _ = call(apk, mut vm, app, "<init>()V", [object])?
+    attach_providers(apk,mut vm)?
     let _ = lifecycle(apk, mut vm, "onCreate()V", [object])?
     let intent = vm.alloc(INTENT)?
     let action = vm.intern("android.intent.action.MAIN")?
@@ -96,6 +97,12 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
         "registerForContextMenu(Landroid/view/View;)V" | "unregisterForContextMenu(Landroid/view/View;)V" => {
             let _ = vm.view_id(b)?
             vm.set(b,"contextMenu",if sig.starts_with("register") { h } else { 0u64 })?
+        }
+        "managedQuery(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;" => {
+            let resolver = shared_object(mut vm,RESOLVER)?
+            let result = call(apk,mut vm,"",CONTENT_QUERY,[resolver,b,reg(args,2)?,reg(args,3)?,reg(args,4)?,reg(args,5)?])?
+            if result.bits != 0 { let _ = call(apk,mut vm,"","startManagingCursor(Landroid/database/Cursor;)V",[h,result.bits])? }
+            return .Some(result)
         }
         "startManagingCursor(Landroid/database/Cursor;)V" | "stopManagingCursor(Landroid/database/Cursor;)V" => {
             let list = vm.child(h,"managedCursors","Ljava/util/ArrayList;")?
@@ -234,7 +241,10 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     if owner == PARCEL || owner == BUNDLE || owner == URI {
         if parcel_api(apk, mut vm, owner, sig, args)? is .Some(v) { return .Some(v) }
     }
-    if owner == RESOLVER { return resolver_api(mut vm, sig, args)? }
+    if owner == PROVIDER { return provider_api(apk,mut vm,sig,args)? }
+    if owner == MATCH_URI || owner == CONTENT_URIS { return match_uri_api(mut vm,owner,sig,args)? }
+    if owner == QUERY_BUILDER { return query_builder(apk,mut vm,sig,args)? }
+    if owner == RESOLVER { return content_call(apk,mut vm,sig,args)? }
     if owner == URI || owner == DOCUMENTS { return uri_api(apk, mut vm, owner, sig, args)? }
     if owner == INTENT || owner == BUNDLE || owner == "Landroid/os/BaseBundle;" || owner == COMPONENT {
         return intent_api(apk, mut vm, owner, sig, args)?

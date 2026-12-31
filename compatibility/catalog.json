@@ -1103,9 +1103,61 @@
       "origin": "third-party",
       "artifact_url": "https://f-droid.org/archive/bander.notepad_12.apk",
       "file": "Note.apk",
-      "status": "blocked",
-      "blocker": "unsupported API Landroid/app/ListActivity;->managedQuery(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;",
-      "location": "Lbander/notepad/NoteList;->onResume()V (DEX 1, pc 0x004c)"
+      "status": "interactive-subset",
+      "notes": "Create Paper lantern, discard a second note and reopen the saved text through the APK's own provider.",
+      "actions": [
+        {
+          "menu": "Add Note"
+        },
+        {
+          "focus": 0
+        },
+        {
+          "type": "Paper lantern. Bring tea"
+        },
+        {
+          "click": "Confirm"
+        },
+        {
+          "expect": "Paper lantern"
+        },
+        {
+          "menu": "Add Note"
+        },
+        {
+          "focus": 0
+        },
+        {
+          "type": "Throwaway"
+        },
+        {
+          "click": "Cancel"
+        },
+        {
+          "expect": "Throwaway",
+          "count": 0
+        },
+        {
+          "expect": "Paper lantern"
+        },
+        {
+          "click": "Paper lantern"
+        },
+        {
+          "expect": "Paper lantern. Bring tea"
+        }
+      ],
+      "callbacks": [
+        "Lbander/notepad/NoteEdit$1;->onClick(Landroid/view/View;)V",
+        "Lbander/notepad/NoteEdit$2;->onClick(Landroid/view/View;)V",
+        "Lbander/notepad/NoteList;->onListItemClick(Landroid/widget/ListView;Landroid/view/View;IJ)V",
+        "Lbander/provider/NoteProvider;->onCreate()Z",
+        "Lbander/provider/NoteProvider;->getType(Landroid/net/Uri;)Ljava/lang/String;",
+        "Lbander/provider/NoteProvider;->insert(Landroid/net/Uri;Landroid/content/ContentValues;)Landroid/net/Uri;",
+        "Lbander/provider/NoteProvider;->query(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;",
+        "Lbander/provider/NoteProvider;->update(Landroid/net/Uri;Landroid/content/ContentValues;Ljava/lang/String;[Ljava/lang/String;)I",
+        "Lbander/provider/NoteProvider;->delete(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I"
+      ]
     },
     {
       "package": "org.jessies.mathdroid",
@@ -1132,8 +1184,8 @@
       "artifact_url": "https://f-droid.org/repo/org.tengel.timescale_14.apk",
       "file": "TimeScale.apk",
       "status": "blocked",
-      "blocker": "unsupported API Landroid/content/ContentResolver;->delete(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I",
-      "location": "Lorg/tengel/timescale/TimeScaleMain;->onCreate(Landroid/os/Bundle;)V (DEX 1, pc 0x0049)"
+      "blocker": "unsupported API Ljavax/xml/parsers/DocumentBuilderFactory;->newInstance()Ljavax/xml/parsers/DocumentBuilderFactory;",
+      "location": "Lorg/tengel/timescale/TreeReader;-><init>(Ljava/io/InputStream;)V (DEX 1, pc 0x0014)"
     },
     {
       "package": "com.tastycactus.timesheet",
@@ -1334,9 +1386,88 @@
       "origin": "third-party",
       "artifact_url": "https://f-droid.org/archive/caldwell.ben.trolly_6.apk",
       "file": "Trolly.apk",
-      "status": "blocked",
-      "blocker": "unsupported API Landroid/widget/ListView;->setOnCreateContextMenuListener(Landroid/view/View$OnCreateContextMenuListener;)V",
-      "location": "Lcaldwell/ben/trolly/Trolly;->onCreate(Landroid/os/Bundle;)V (DEX 1, pc 0x001c)"
+      "status": "interactive-subset",
+      "notes": "Add Milk and Apples, strike through Milk and check out only that item. Type Mi to find Milk again through the APK's cursor adapter.",
+      "actions": [
+        {
+          "focus": 0
+        },
+        {
+          "type": "Milk"
+        },
+        {
+          "click": "Add"
+        },
+        {
+          "expect": "Milk",
+          "strike": false
+        },
+        {
+          "focus": 0
+        },
+        {
+          "type": "Apples"
+        },
+        {
+          "click": "Add"
+        },
+        {
+          "click": "Milk"
+        },
+        {
+          "expect": "Milk",
+          "strike": true
+        },
+        {
+          "expect": "Apples",
+          "strike": false
+        },
+        {
+          "menu": "Checkout"
+        },
+        {
+          "expect": "Milk",
+          "count": 0
+        },
+        {
+          "expect": "Apples",
+          "strike": false
+        },
+        {
+          "focus": 0
+        },
+        {
+          "type": "Mi"
+        },
+        {
+          "expect": "Milk"
+        },
+        {
+          "click": "Milk"
+        },
+        {
+          "click": "Add"
+        },
+        {
+          "expect": "Milk",
+          "strike": false
+        },
+        {
+          "expect": "Apples",
+          "strike": false
+        }
+      ],
+      "callbacks": [
+        "Lcaldwell/ben/trolly/Trolly$2;->onClick(Landroid/view/View;)V",
+        "Lcaldwell/ben/trolly/Trolly$AutoFillAdapter;->convertToString(Landroid/database/Cursor;)Ljava/lang/CharSequence;",
+        "Lcaldwell/ben/trolly/Trolly$AutoFillAdapter;->runQueryOnBackgroundThread(Ljava/lang/CharSequence;)Landroid/database/Cursor;",
+        "Lcaldwell/ben/trolly/Trolly;->onListItemClick(Landroid/widget/ListView;Landroid/view/View;IJ)V",
+        "Lcaldwell/ben/trolly/Trolly;->onOptionsItemSelected(Landroid/view/MenuItem;)Z",
+        "Lcaldwell/ben/trolly/TrollyProvider;->insert(Landroid/net/Uri;Landroid/content/ContentValues;)Landroid/net/Uri;",
+        "Lcaldwell/ben/trolly/TrollyProvider;->delete(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I",
+        "Lcaldwell/ben/trolly/TrollyProvider;->query(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;",
+        "Lcaldwell/ben/trolly/TrollyProvider;->update(Landroid/net/Uri;Landroid/content/ContentValues;Ljava/lang/String;[Ljava/lang/String;)I"
+      ]
     },
     {
       "package": "net.xenotropic.quizznworldcap",

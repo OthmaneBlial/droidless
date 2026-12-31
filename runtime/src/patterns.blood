@@ -156,3 +156,42 @@ test "bounded regex lookup, empty match progress and suffix lookahead" {
     let invalid = try compile_expression("[")
     assert invalid is .Err(_)
 }
+
+fn split_text(mut vm: Vm, text: str, source: str, limit: i32) -> u64 fails { Error } {
+    let pattern = compile_expression(source)?
+    let result = vm.alloc("[Ljava/lang/String;")?
+    let i = vm.id(result)?
+    let start = 0u64
+    let at = 0u64
+    while limit <= 0 || vm.heap[i].items.len()+1 < limit.to_u64() {
+        let .Some(m) = next_match(pattern,text,at)? else { break }
+        at = if m.lo == m.hi { next_char(text,m.hi) } else { m.hi }
+        if m.lo == 0 && m.hi == 0 { continue }
+        if vm.heap[i].items.len() >= 65535 { fail problem("String.split result limit") }
+        let piece = vm.string(text[start..m.lo].clone())?
+        vm.heap[i].items.push(piece)
+        start = m.hi
+    }
+    let rest = vm.string(text[start..text.len()].clone())?
+    vm.heap[i].items.push(rest)
+    if limit == 0 && start != 0 {
+        while !vm.heap[i].items.is_empty() {
+            let n = vm.heap[i].items.len()
+            if !vm.get(vm.heap[i].items[n-1])?.text.is_empty() { break }
+            vm.heap[i].items.truncate(n-1)
+        }
+    }
+    result
+}
+
+test "String.split keeps internal empty pieces and obeys the Java limit" {
+    let vm = Vm {}
+    let plain = split_text(mut vm,"A..B.","[.] ",0)?
+    assert vm.get(plain)?.items.len() == 1
+    let trim = split_text(mut vm,"A..B.","[.]",0)?
+    assert vm.get(trim)?.items.len() == 3 && vm.text(vm.get(trim)?.items[1])?.is_empty()
+    let keep = split_text(mut vm,"Ω.β.","[.]",-1)?
+    assert vm.get(keep)?.items.len() == 3 && vm.text(vm.get(keep)?.items[0])? == "Ω"
+    let limited = split_text(mut vm,"A..B.","[.]",2)?
+    assert vm.text(vm.get(limited)?.items[1])? == ".B."
+}

@@ -109,3 +109,33 @@ fn intent_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option
     }
     .Some(if sig.starts_with("<init>") { ResultWord {} } else { single(h) })
 }
+
+fn resolve_activity(apk: Apk, mut vm: Vm, intent: u64) -> u64 needs { Platform } fails { Error } {
+    let action = vm.text(vm.field(intent,"action")?)?
+    let pkg = vm.text(vm.field(intent,"package")?)?
+    if !pkg.is_empty() && pkg != apk.manifest.package { fail problem("unsupported external activity $pkg") }
+    let uri = vm.field(intent,"data")?
+    let mime = vm.text(vm.field(intent,"type")?)?
+    if uri != 0 {
+        let p = uri_parts(vm.get(uri)?.text)?
+        if p.scheme != "content" || !apk.manifest.authorities.contains(p.authority) {
+            fail problem("unsupported implicit intent $action")
+        }
+        if mime.is_empty() {
+            let provider = provider_for(apk,vm,uri)?
+            let result = call(apk,mut vm,"","getType(Landroid/net/Uri;)Ljava/lang/String;",[provider,uri])?.bits
+            mime = vm.text(result)?
+        }
+    }
+    let target = ""
+    for rule in apk.manifest.routes {
+        if !rule.actions.contains(action) { continue }
+        if rule.types.is_empty() {
+            if uri != 0 || !mime.is_empty() { continue }
+        } else if mime.is_empty() || !rule.types.contains(mime) { continue }
+        if !target.is_empty() && target != rule.target { fail problem("ambiguous implicit intent $action ($mime)") }
+        target = rule.target.clone()
+    }
+    if target.is_empty() { fail problem("unsupported implicit intent $action") }
+    vm.component_name(apk.manifest.package,target)?
+}

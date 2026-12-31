@@ -16,7 +16,7 @@ typedef struct {
     __unsafe_unretained NSString *checkRole;
     BOOL checked;
     float radius;
-    uint32_t font_family, font_style;
+    uint32_t font_family, font_style, paint_flags;
     float x, y, width, height, text_size, alpha, padding[4];
     uint32_t has_clips;
     float paint_clip[4], input_clip[4];
@@ -140,6 +140,7 @@ static BOOL acceptsInput(DroidlessHost *host) {
 }
 
 @interface DroidlessTextField : NSTextField
+@property BOOL decorated;
 @end
 @implementation DroidlessTextField
 - (NSView *)hitTest:(NSPoint)point {
@@ -474,7 +475,7 @@ void dl_view(void *opaque, const NativeView *node) {
         button.attributedTitle = [[NSAttributedString alloc] initWithString:text attributes:@{NSForegroundColorAttributeName:color(node->foreground),NSFontAttributeName:button.font}];
         button.accessibilityLabel = description ?: text;
     } else if ([view isKindOfClass:[NSTextField class]]) {
-        NSTextField *field = (NSTextField *)view;
+        DroidlessTextField *field = (DroidlessTextField *)view;
         field.tag = (NSInteger)node->handle;
         field.enabled = node->enabled != 0;
         field.editable = node->editable != 0;
@@ -486,6 +487,16 @@ void dl_view(void *opaque, const NativeView *node) {
         field.alignment = (node->gravity&7)==5 ? NSTextAlignmentRight : ((node->gravity&7)==1 ? NSTextAlignmentCenter : NSTextAlignmentLeft);
         if (![field.stringValue isEqualToString:text]) field.stringValue = text;
         field.accessibilityLabel = description ?: text;
+        if (!field.editable && (node->paint_flags & 24 || field.decorated)) {
+            field.decorated = (node->paint_flags & 24) != 0;
+            NSMutableAttributedString *value = [field.attributedStringValue mutableCopy];
+            NSRange range = NSMakeRange(0, value.length);
+            [value removeAttribute:NSStrikethroughStyleAttributeName range:range];
+            [value removeAttribute:NSUnderlineStyleAttributeName range:range];
+            if (node->paint_flags & 16) [value addAttribute:NSStrikethroughStyleAttributeName value:@1 range:range];
+            if (node->paint_flags & 8) [value addAttribute:NSUnderlineStyleAttributeName value:@1 range:range];
+            if (![value isEqualToAttributedString:field.attributedStringValue]) field.attributedStringValue = value;
+        }
     } else if ([view isKindOfClass:[NSImageView class]]) {
         ((NSImageView *)view).image = image;
         DroidlessImage *nativeImage = (DroidlessImage *)view;

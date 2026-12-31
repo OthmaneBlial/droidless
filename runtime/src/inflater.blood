@@ -14,6 +14,10 @@ fn inflate(apk: Apk, mut vm: Vm, context: u64, layout: u64, depth: u64) -> u64 n
 fn inflate_layout(apk: Apk, mut vm: Vm, inflater: u64, parent: u64, layout: u64, attach: bool, depth: u64) -> u64 needs { Platform } fails { Error } {
     if depth > 64 { fail problem("inflater depth or include cycle") }
     if vm.thread != vm.main_thread { fail problem("unsupported layout inflation from worker") }
+    if layout >> 16 == 0x0109 {
+        let context = vm.field(inflater,"context")?
+        return resource_row(apk,mut vm,context,layout)?
+    }
     let path = apk.resources.string(layout)?
     let .Some(data) = apk.files.get_view(path) else { fail problem("layout missing: $path") }
     let tree = binary_xml(data.view_of())?
@@ -233,4 +237,7 @@ fn set_input(apk: Apk, mut vm: Vm, h: u64, text: str) needs { Platform } fails {
         vm.views[i].error_text = ""
     }
     change_text(apk, mut vm, h, text)?
+    let cursor = units(vm.views[i].text)
+    vm.set(h,"selection",cursor)?
+    vm.set(h,"selectionEnd",cursor)?
 }

@@ -97,6 +97,10 @@ fn text_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<R
             text.clone()
         }
         "equals(Ljava/lang/Object;)Z" => return .Some(truth(b != 0 && vm.get(b)?.ty == owner && vm.get(b)?.text == text))
+        "split(Ljava/lang/String;)[Ljava/lang/String;" | "split(Ljava/lang/String;I)[Ljava/lang/String;" => {
+            let source = vm.get(b)?.text.clone()
+            return .Some(single(split_text(mut vm,text,source,c.to_i32())?))
+        }
         "equalsIgnoreCase(Ljava/lang/String;)Z" => return .Some(truth(b != 0 && std.text.ascii_lower_str(text) == std.text.ascii_lower_str(vm.text(b)?)))
         "hashCode()I" => return .Some(integer(string_hash(text)))
         "length()I" => return .Some(single(units(text)))

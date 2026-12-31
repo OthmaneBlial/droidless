@@ -152,6 +152,11 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
             if ([v isKindOfClass:NSTextField.class] &&
                 (!allowed || !((NSTextField *)v).editable) &&
                 (!action[@"font"] || ((NSTextField *)v).font.pointSize == [action[@"font"] doubleValue])) {
+                if (action[@"strike"]) {
+                    NSAttributedString *s = ((NSTextField *)v).attributedStringValue;
+                    BOOL strike = s.length && [[s attribute:NSStrikethroughStyleAttributeName atIndex:0 effectiveRange:NULL] boolValue];
+                    if (strike != [action[@"strike"] boolValue]) continue;
+                }
                 [labels addObject:((NSTextField *)v).stringValue];
             }
         }

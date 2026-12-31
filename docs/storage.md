@@ -19,6 +19,18 @@ Both outputs must contain `Café` and `Body`. The app's Back handler saves the n
 
 In [Chrome](https://othmaneblial.github.io/droidless/play/), check **Keep app data on this device** before opening the same APK. Save with Back. Reload, enable storage again and reopen the same APK. The browser does not automatically reopen files or grants.
 
+## In-package providers
+
+[ContentProvider](../runtime/src/providers.blood) instances come from the APK manifest and start before `Application.onCreate`. The resolver sends CRUD and MIME queries to guest DEX methods using that package's authority table. A URI matcher supports literal segments, numeric `#` and single-segment `*`. The query builder applies the projection map and combines the provider's restriction with the caller's selection. Updates can requery matching adapter cursors.
+
+Bander Notepad and Trolly are separate examples. The replay verifies entry into their own provider and activity callbacks.
+
+```sh
+python3 tools/check-contract.py --corpus Note Trolly
+```
+
+Droidless does not import the Mac's providers or issue system-wide notifications. The internal `droidless.documents` authority is reserved for explicit read-only grants. General content observers and cross-package queries are unsupported.
+
 ## Where the data lives
 
 | Host | Storage behavior |

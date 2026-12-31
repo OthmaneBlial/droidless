@@ -13,7 +13,7 @@ fn resource_row(apk: Apk, mut vm: Vm, context: u64, row: u64) -> u64 needs { Pla
         let i = add_view(apk,mut vm,view,context)?
         vm.views[i].id = 0x01020014
         if choice { vm.views[i].check_role = if row == 0x0109000f { "radio" } else { "checkbox" } }
-        if choice || row == 0x01090003 {
+        if choice || row == 0x01090003 || row == 0x0109000a {
             vm.views[i].height = 48.0
             vm.views[i].width = -1.0
             vm.views[i].gravity = 0x13
@@ -36,6 +36,7 @@ fn resource_row(apk: Apk, mut vm: Vm, context: u64, row: u64) -> u64 needs { Pla
         }
         return root
     }
+    if row >> 16 == 0x0109 { fail problem("unsupported system row @$row") }
     inflate(apk,mut vm,context,row,0)?
 }
 
@@ -90,6 +91,8 @@ fn cursor_adapter(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Op
         "<init>(Landroid/content/Context;ILandroid/database/Cursor;[Ljava/lang/String;[I)V" |
         "<init>(Landroid/content/Context;ILandroid/database/Cursor;[Ljava/lang/String;[II)V" => {
             vm.set(a,"context",b)?
+            let flags = if sig.ends_with(";I)V") || sig.ends_with("[II)V") || sig.ends_with(";Z)V") { reg(args,args.len()-1)? } else { 1u64 }
+            vm.set(a,"autoRequery",flags & 1)?
             let layout = sig.starts_with("<init>(Landroid/content/Context;I")
             if layout { vm.set(a,"row",reg(args,2)?)? }
             if sig.contains("[Ljava/lang/String;") {

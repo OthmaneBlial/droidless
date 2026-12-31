@@ -1,0 +1,327 @@
+namespace droidless
+
+const PROVIDER: str = "Landroid/content/ContentProvider;"
+const MATCH_URI: str = "Landroid/content/UriMatcher;"
+const CONTENT_URIS: str = "Landroid/content/ContentUris;"
+const QUERY_BUILDER: str = "Landroid/database/sqlite/SQLiteQueryBuilder;"
+const CONTENT_QUERY: str = "query(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;"
+const CONTENT_INSERT: str = "insert(Landroid/net/Uri;Landroid/content/ContentValues;)Landroid/net/Uri;"
+
+fn attach_providers(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
+    let base = vm.application
+    for name in apk.manifest.providers {
+        let ty = descriptor(name)
+        if !apk.classes.contains(ty) || !apk.is_a(ty,PROVIDER) { fail problem("unsupported provider $ty") }
+        init_class(apk,mut vm,ty)?
+        let h = vm.alloc(ty)?
+        let _ = call(apk,mut vm,ty,"<init>()V",[h])?
+        vm.set(h,"context",base)?
+        vm.set(base,"provider:$name",h)?
+        let _ = lifecycle(apk,mut vm,"onCreate()Z",[h])?
+    }
+}
+
+fn provider_for(apk: Apk, vm: Vm, uri: u64) -> u64 fails { Error } {
+    let obj = vm.get(uri)?
+    if obj.ty != URI { fail thrown("IllegalArgumentException","expected Uri") }
+    let parts = uri_parts(obj.text)?
+    if parts.scheme != "content" || parts.authority.is_empty() { fail problem("unsupported provider URI scheme") }
+    let name = apk.manifest.authorities.get(parts.authority) ?? fail problem("unsupported content authority ${parts.authority}")
+    let h = vm.field(vm.application,"provider:$name")?
+    if h == 0 { fail problem("provider not initialized: $name") }
+    h
+}
+
+fn content_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let uri = reg(args,1) ?? 0
+    // User-selected documents remain read-only capabilities, separate from guest providers.
+    if uri != 0 && (sig == CONTENT_QUERY || sig.starts_with("openInputStream(")) && vm.get(uri)?.text.starts_with(TREE_PREFIX) {
+        return resolver_api(mut vm,sig,args)?
+    }
+    match sig {
+        "query(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;" |
+        "delete(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I" |
+        "update(Landroid/net/Uri;Landroid/content/ContentValues;Ljava/lang/String;[Ljava/lang/String;)I" |
+        "bulkInsert(Landroid/net/Uri;[Landroid/content/ContentValues;)I" |
+        "getType(Landroid/net/Uri;)Ljava/lang/String;" |
+        "insert(Landroid/net/Uri;Landroid/content/ContentValues;)Landroid/net/Uri;" => {
+            let provider = provider_for(apk,vm,uri)?
+            let words: Vec<u64> = [provider]
+            for i in 1..args.len() { words.push(args[i]) }
+            return .Some(call(apk,mut vm,"",sig,words.view_of())?)
+        }
+        "notifyChange(Landroid/net/Uri;Landroid/database/ContentObserver;)V" => {
+            let _ = provider_for(apk,vm,uri)?
+            if reg(args,2)? != 0 { fail problem("unsupported ContentObserver") }
+            refresh_cursors(apk,mut vm,uri)?
+            return .Some(ResultWord {})
+        }
+        _ => return resolver_api(mut vm,sig,args)?
+    }
+}
+
+fn refresh_cursors(apk: Apk, mut vm: Vm, uri: u64) needs { Platform } fails { Error } {
+    let changed = uri_parts(vm.get(uri)?.text)?
+    let pending: Vec<u64> = []
+    for obj in vm.heap {
+        if obj.ty != DB_CURSOR { continue }
+        let source = obj.fields.get("notificationUri") ?? 0
+        if source == 0 || vm.field(obj.handle,"closed")? != 0 { continue }
+        let parts = uri_parts(vm.get(source)?.text)?
+        if parts.authority != changed.authority { continue }
+        let matches = for i in 0..std.num.min(parts.path.len(),changed.path.len()) {
+            if parts.path[i] != changed.path[i] { break false }
+        } else { true }
+        if matches && vm.field(obj.handle,"adapters")? != 0 {
+            pending.push(obj.handle)
+            if pending.len() > 256 { fail problem("cursor notification limit") }
+        }
+    }
+    for cursor in pending {
+        let list = vm.field(cursor,"adapters")?
+        let adapters = vm.get(list)?.items.clone()
+        for adapter in adapters {
+            if vm.field(adapter,"autoRequery")? == 0 { continue }
+            let _ = call(apk,mut vm,"","requery()Z",[cursor])?
+            break
+        }
+    }
+}
+
+fn provider_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args,0)?
+    match sig {
+        "<init>()V" => .Some(ResultWord {})
+        "getContext()Landroid/content/Context;" => .Some(single(vm.field(h,"context")?))
+        "bulkInsert(Landroid/net/Uri;[Landroid/content/ContentValues;)I" => {
+            let uri = reg(args,1)?
+            let rows = vm.get(reg(args,2)?)?.items.clone()
+            if rows.len() > 4096 { fail problem("bulkInsert row limit") }
+            for row in rows { let _ = call(apk,mut vm,"",CONTENT_INSERT,[h,uri,row])? }
+            .Some(single(rows.len()))
+        }
+        _ => .None
+    }
+}
+
+fn match_uri_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let a = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    if owner == CONTENT_URIS {
+        if sig == "withAppendedId(Landroid/net/Uri;J)Landroid/net/Uri;" {
+            let text = vm.get(a)?.text.clone()
+            let end = text.len()
+            for n in 0..text.len() {
+                if text.byte(n) == 63 || text.byte(n) == 35 { end = n; break }
+            }
+            let slash = if end > 0 && text.byte(end-1) == 47 { "" } else { "/" }
+            return .Some(single(vm.uri("${text[0..end]}$slash${pair(args,1)?.to_i64()}${text[end..text.len()]}")?))
+        }
+        if sig == "parseId(Landroid/net/Uri;)J" {
+            let p = uri_parts(vm.get(a)?.text)?
+            if p.path.is_empty() { return .Some(wide(std.u64.MAX)) }
+            let id = radix_parse(p.path[p.path.len()-1],10,false)?
+            return .Some(wide(id.to_u64()))
+        }
+        return .None
+    }
+    let i = vm.id(a)?
+    match sig {
+        "<init>(I)V" => vm.heap[i].bits = b
+        "addURI(Ljava/lang/String;Ljava/lang/String;I)V" => {
+            let authority = vm.get(b)?.text.clone()
+            let path = vm.text(reg(args,2)?)?
+            let code = reg(args,3)?
+            if code.to_i32() < 0 { fail thrown("IllegalArgumentException","negative URI match code") }
+            if authority.len() > 256 || path.len() > 4096 || vm.heap[i].items.len() >= 512 { fail problem("URI matcher limit") }
+            let rule = vm.alloc(MATCH_URI)?
+            let j = vm.id(rule)?
+            vm.heap[j].bits = code
+            vm.heap[j].text = authority
+            for part in path.split("/") {
+                if part.is_empty() { continue }
+                if vm.heap[j].items.len() >= 256 { fail problem("URI rule depth") }
+                let s = vm.intern(part)?
+                vm.heap[j].items.push(s)
+            }
+            for existing in vm.heap[i].items {
+                let k = vm.id(existing)?
+                if vm.heap[k].text == vm.heap[j].text && vm.heap[k].items == vm.heap[j].items {
+                    vm.heap[k].bits = code
+                    return .Some(ResultWord {})
+                }
+            }
+            vm.heap[i].items.push(rule)
+        }
+        "match(Landroid/net/Uri;)I" => {
+            let p = uri_parts(vm.get(b)?.text)?
+            if p.authority.is_empty() && p.path.is_empty() { return .Some(single(vm.heap[i].bits)) }
+            for entry in vm.heap[i].items {
+                let rule = vm.get(entry)?
+                if rule.text != p.authority || rule.items.len() != p.path.len() { continue }
+                let valid = for n in 0..p.path.len() {
+                    let token = vm.get(rule.items[n])?.text
+                    if token == "*" { continue }
+                    if token == "#" {
+                        let numeric = for c in p.path[n].chars() { if c < 48 || c > 57 { break false } } else { true }
+                        if !numeric { break false }
+                    } else if token != p.path[n] { break false }
+                } else { true }
+                if valid { return .Some(single(rule.bits)) }
+            }
+            return .Some(integer(-1))
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+fn projection(apk: Apk, mut vm: Vm, mapping: u64, columns: u64) -> u64 needs { Platform } fails { Error } {
+    if mapping == 0 { return columns }
+    let requested = columns
+    let all = columns == 0 || vm.get(columns)?.items.is_empty()
+    if all {
+        let keys = call(apk,mut vm,"","keySet()Ljava/util/Set;",[mapping])?.bits
+        requested = call(apk,mut vm,"","toArray()[Ljava/lang/Object;",[keys])?.bits
+    }
+    if vm.get(requested)?.items.len() > 256 { fail sql_fault("projection limit") }
+    let result = vm.alloc("[Ljava/lang/String;")?
+    let i = vm.id(result)?
+    let keys = vm.get(requested)?.items.clone()
+    for key in keys {
+        if all && vm.text(key)? == "_count" { continue }
+        let value = call(apk,mut vm,"","get(Ljava/lang/Object;)Ljava/lang/Object;",[mapping,key])?.bits
+        if value == 0 || vm.get(value)?.ty != "Ljava/lang/String;" {
+            fail thrown("IllegalArgumentException","unknown projection column ${vm.text(key)?}")
+        }
+        vm.heap[i].items.push(value)
+    }
+    result
+}
+
+fn query_builder(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let a = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    match sig {
+        "<init>()V" => {}
+        "setTables(Ljava/lang/String;)V" => vm.set(a,"table",b)?
+        "setDistinct(Z)V" => vm.set(a,"distinct",b)?
+        "setProjectionMap(Ljava/util/Map;)V" => vm.set(a,"projection",b)?
+        "appendWhere(Ljava/lang/CharSequence;)V" | "appendWhereEscapeString(Ljava/lang/String;)V" => {
+            let raw = vm.text(b)?
+            let extra = if sig.starts_with("appendWhereEscape") { "'${raw.replace("'","''")}'" } else { raw.clone() }
+            let i = vm.id(a)?
+            if vm.heap[i].text.len()+extra.len() > 65536 { fail sql_fault("WHERE clause too long") }
+            vm.heap[i].text.push(extra)
+        }
+        "query(Landroid/database/sqlite/SQLiteDatabase;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;" |
+        "query(Landroid/database/sqlite/SQLiteDatabase;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;" => {
+            let table = vm.text(vm.field(a,"table")?)?
+            let mapping = vm.field(a,"projection")?
+            let columns = projection(apk,mut vm,mapping,reg(args,2)?)?
+            let where = vm.get(a)?.text
+            let clause = vm.text(reg(args,3)?)?
+            let selection = if where.is_empty() { clause.clone() } else if clause.is_empty() { where.clone() }
+                else { "($where) AND ($clause)" }
+            let query = Query { table, columns, selection, distinct:vm.field(a,"distinct")? != 0, bindings:reg(args,4)?,
+                group:vm.text(reg(args,5)?)?, having:vm.text(reg(args,6)?)?, order:vm.text(reg(args,7)?)?, limit:vm.text(reg(args,8) ?? 0)? }
+            return .Some(single(select_sql(mut vm,b,query)?))
+        }
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+test "provider URI rules match decoded segments and preserve suffixes on large IDs" {
+    let vm = Vm {}
+    let matcher = vm.alloc(MATCH_URI)?
+    let authority = vm.intern("private")?
+    let path = vm.intern("/notes/#")?
+    let add = "addURI(Ljava/lang/String;Ljava/lang/String;I)V"
+    let _ = match_uri_api(mut vm,MATCH_URI,add,[matcher,authority,path,4])?
+    let _ = match_uri_api(mut vm,MATCH_URI,add,[matcher,authority,path,6])?
+    let base = vm.uri("content://private/notes/?version=2#last")?
+    let .Some(child) = match_uri_api(mut vm,CONTENT_URIS,"withAppendedId(Landroid/net/Uri;J)Landroid/net/Uri;",[base,1,1])? else { fail problem("append id") }
+    assert vm.text(child.bits)? == "content://private/notes/4294967297?version=2#last"
+    let .Some(parsed) = match_uri_api(mut vm,CONTENT_URIS,"parseId(Landroid/net/Uri;)J",[child.bits])? else { fail problem("parse id") }
+    assert parsed.bits == 4294967297
+    let sig = "match(Landroid/net/Uri;)I"
+    for item in ["content://private/notes/%31","content://private/notes/4294967297?x=5","content://other/notes/1","content://private/notes/1A","content://private/notes/1/more"] {
+        let uri = vm.uri(item.clone())?
+        let .Some(hit) = match_uri_api(mut vm,MATCH_URI,sig,[matcher,uri])? else { fail problem("match") }
+        let expected = if item.ends_with("%31") || item.ends_with("x=5") { 6 } else { -1 }
+        assert hit.bits.to_i32() == expected
+    }
+    let glob = vm.intern("notes/*")?
+    let _ = match_uri_api(mut vm,MATCH_URI,add,[matcher,authority,glob,9])?
+    let uri = vm.uri("content://private/notes/x%2Fy")?
+    let .Some(hit) = match_uri_api(mut vm,MATCH_URI,sig,[matcher,uri])? else { fail problem("wildcard match") }
+    assert hit.bits == 9
+    assert (try match_uri_api(mut vm,MATCH_URI,add,[matcher,authority,path,0xffffffff])).is_err()
+}
+
+test "resolver isolates foreign authorities and MIME routes are unambiguous" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm {}
+        vm.application = vm.alloc("Landroid/app/Application;")?
+        let provider = vm.alloc(PROVIDER)?
+        vm.set(vm.application,"provider:Private",provider)?
+        apk.manifest.authorities.insert("private","Private")
+        let intent = vm.alloc(INTENT)?
+        let action = vm.intern("android.intent.action.EDIT")?
+        vm.set(intent,"action",action)?
+        let data = vm.uri("content://private/notes/4")?
+        vm.set(intent,"data",data)?
+        let mime = vm.intern("vnd.android.cursor.item/note")?
+        vm.set(intent,"type",mime)?
+        assert provider_for(apk,vm,data)? == provider
+        for other in ["content://other/notes","file://private/notes","content://droidless.documents/tree/0"] {
+            let uri = vm.uri(other.clone())?
+            assert (try provider_for(apk,vm,uri)).is_err()
+        }
+        let route = Route { target:"Edit", actions:["android.intent.action.EDIT"], types:["vnd.android.cursor.item/note"] }
+        apk.manifest.routes.push(route.clone())
+        let component = resolve_activity(apk,mut vm,intent)?
+        assert vm.text(component)? == qualify(apk.manifest.package,"Edit")
+        let foreign = vm.intern("other.pkg")?
+        vm.set(intent,"package",foreign)?
+        assert (try resolve_activity(apk,mut vm,intent)).is_err()
+        vm.set(intent,"package",0)?
+        route.target = "Different"
+        apk.manifest.routes.push(move route)
+        assert (try resolve_activity(apk,mut vm,intent)).is_err()
+    }
+}
+
+test "query builder scopes selections to the provider and checks requested columns" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm {}
+        let db = vm.alloc(DB)?
+        let _ = run_sql(mut vm,db,"CREATE TABLE notes(_id INTEGER, body TEXT)",[],false)?
+        let _ = run_sql(mut vm,db,"INSERT INTO notes VALUES(1,'O''Brien'),(2,'Second')",[],false)?
+        let q = vm.alloc(QUERY_BUILDER)?
+        let t = vm.intern("notes")?
+        let _ = query_builder(apk,mut vm,"setTables(Ljava/lang/String;)V",[q,t])?
+        let where = vm.intern("body=")?
+        let value = vm.intern("O'Brien")?
+        let _ = query_builder(apk,mut vm,"appendWhere(Ljava/lang/CharSequence;)V",[q,where])?
+        let _ = query_builder(apk,mut vm,"appendWhereEscapeString(Ljava/lang/String;)V",[q,value])?
+        let selection = vm.intern("_id=1 OR _id=2")?
+        let map = vm.alloc("Ljava/util/HashMap;")?
+        let label = vm.intern("label")?
+        let expr = vm.intern("body AS label")?
+        let _ = call(apk,mut vm,"","put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",[map,label,expr])?
+        let _ = query_builder(apk,mut vm,"setProjectionMap(Ljava/util/Map;)V",[q,map])?
+        let cols = vm.array("[Ljava/lang/String;",1)?
+        let i = vm.id(cols)?
+        vm.heap[i].items[0] = label
+        let query = "query(Landroid/database/sqlite/SQLiteDatabase;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;"
+        let .Some(cursor) = query_builder(apk,mut vm,query,[q,db,cols,selection,0,0,0,0])? else { fail problem("query") }
+        assert vm.field(cursor.bits,"count")? == 1
+        assert vm.text(vm.get(cursor.bits)?.items[0])? == "O'Brien"
+        vm.heap[i].items[0] = t
+        assert (try projection(apk,mut vm,map,cols)).is_err()
+    }
+}

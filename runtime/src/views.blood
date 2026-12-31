@@ -26,6 +26,7 @@ struct View {
     text_color: u64 = 0
     font_family: u64 = 0
     font_style: u64 = 0
+    paint_flags: u64 = 1
     scroll_text: bool = false
     background: u64 = 0
     has_background: bool = false

@@ -51,6 +51,12 @@ fn cursor_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { P
     let b = reg(args, 1) ?? 0
     let i = vm.id(h)?
     let closed = vm.field(h, "closed")? != 0
+    if sig == "setNotificationUri(Landroid/content/ContentResolver;Landroid/net/Uri;)V" {
+        if vm.get(b)?.ty != RESOLVER || vm.get(reg(args,2)?)?.ty != URI { fail problem("invalid cursor notification URI") }
+        vm.set(h,"notificationUri",reg(args,2)?)?
+        return .Some(ResultWord {})
+    }
+    if sig == "getNotificationUri()Landroid/net/Uri;" { return .Some(single(vm.field(h,"notificationUri")?)) }
     if sig == "isClosed()Z" { return .Some(truth(closed)) }
     if sig == "close()V" {
         vm.set(h, "closed", 1)?

@@ -21,6 +21,7 @@ static void drawNode(Surface *s, NSDictionary *node, size_t parentTarget, double
         .kind = [node[@"control"] unsignedIntValue],
         .checkRole = v[@"check_role"], .checked = [v[@"checked"] boolValue],
         .enabled = [v[@"enabled"] boolValue], .editable = [v[@"editable"] boolValue],
+        .paint_flags = [v[@"paint_flags"] unsignedIntValue],
         .foreground = [node[@"foreground"] unsignedIntValue],
         .background = [v[@"background"] unsignedIntValue],
         .has_background = [v[@"has_background"] boolValue] || [v[@"background"] unsignedIntValue] != 0,

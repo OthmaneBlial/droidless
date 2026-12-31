@@ -1,6 +1,13 @@
 namespace droidless
 
 @derive(std.Json)
+struct Route {
+    target: str
+    actions: Vec<str> = []
+    types: Vec<str> = []
+}
+
+@derive(std.Json)
 struct Manifest {
     package: str
     version_name: str
@@ -10,10 +17,12 @@ struct Manifest {
     application: str = ""
     main_activity: str = ""
     activities: Vec<str> = []
+    routes: Vec<Route> = []
     permissions: Vec<str> = []
     services: Vec<str> = []
     receivers: Vec<str> = []
     providers: Vec<str> = []
+    authorities: Map<str,str> = Map.new<str,str>()
     label: str = ""
     label_id: u64 = 0
     theme: u64 = 0
@@ -70,21 +79,45 @@ fn manifest(data: [u8]) -> Manifest fails { Error } {
                             if enabled.kind == 18 && enabled.data == 0 { continue }
                             for f in child.children {
                                 if doc[f].name != "intent-filter" { continue }
-                                let main = false
+                                let target = child.text("targetActivity")
+                                let rule = Route { target:if target.is_empty() { name.clone() } else { qualify(pkg,target) } }
                                 let launcher = false
+                                let normal = false
+                                let typed = true
                                 for i in doc[f].children {
-                                    if doc[i].name == "action" && doc[i].text("name") == "android.intent.action.MAIN" { main = true }
-                                    if doc[i].name == "category" && doc[i].text("name") == "android.intent.category.LAUNCHER" { launcher = true }
+                                    if doc[i].name == "action" { rule.actions.push(doc[i].text("name")) }
+                                    if doc[i].name == "category" {
+                                        if doc[i].text("name") == "android.intent.category.LAUNCHER" { launcher = true }
+                                        if doc[i].text("name") == "android.intent.category.DEFAULT" { normal = true }
+                                    }
+                                    if doc[i].name == "data" {
+                                        let mime = doc[i].text("mimeType")
+                                        if doc[i].attrs.len() != 1 || mime.is_empty() { typed = false }
+                                        else { rule.types.push(move mime) }
+                                    }
                                 }
-                                if main && launcher && m.main_activity.is_empty() {
-                                    let target = child.text("targetActivity")
-                                    m.main_activity = if target.is_empty() { name.clone() } else { qualify(pkg, target) }
+                                if launcher && m.main_activity.is_empty() && rule.actions.contains("android.intent.action.MAIN") {
+                                    m.main_activity = rule.target.clone()
                                 }
+                                if normal && typed { m.routes.push(move rule) }
                             }
                         }
                         "service" => m.services.push(name.clone())
                         "receiver" => m.receivers.push(name.clone())
-                        "provider" => m.providers.push(name.clone())
+                        "provider" => {
+                            let enabled = child.attr("enabled")
+                            if enabled.kind == 18 && enabled.data == 0 { continue }
+                            if m.providers.len() >= 128 || m.providers.contains(name) { fail format_error("duplicate provider or provider limit") }
+                            let authorities = child.text("authorities")
+                            if authorities.is_empty() || authorities.len() > 4096 { fail format_error("invalid provider authority list") }
+                            for key in authorities.split(";") {
+                                if key.is_empty() || key == "droidless.documents" || key.len() > 256 || key.contains("/") || m.authorities.contains(key) {
+                                    fail format_error("duplicate or invalid provider authority")
+                                }
+                                m.authorities.insert(key.clone(),name.clone())
+                            }
+                            m.providers.push(name.clone())
+                        }
                         _ => {}
                     }
                 }

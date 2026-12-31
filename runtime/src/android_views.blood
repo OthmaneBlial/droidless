@@ -26,6 +26,7 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
     if measurement(apk, mut vm, sig, args)? is .Some(v) { return .Some(v) }
     let i = vm.view_id(a)?
     match sig {
+        "setOnCreateContextMenuListener(Landroid/view/View$$OnCreateContextMenuListener;)V" => vm.set(a,"contextMenu",b)?
         "setMovementMethod(Landroid/text/method/MovementMethod;)V" => {
             if b != 0 && vm.get(b)?.ty != "Landroid/text/method/ScrollingMovementMethod;" { fail problem("unsupported text movement method") }
             vm.set(a,"movement",b)?
@@ -70,9 +71,19 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
             let watches = vm.child(a,"watchers","Ljava/util/ArrayList;")?
             vm.listen(watches,b,sig.starts_with("add"))?
         }
-        "setText(Ljava/lang/CharSequence;)V" | "setText(I)V" | "append(Ljava/lang/CharSequence;)V" => {
+        "getPaintFlags()I" => return .Some(single(vm.views[i].paint_flags))
+        "setPaintFlags(I)V" => vm.views[i].paint_flags = b
+        "setTextKeepState(Ljava/lang/CharSequence;)V" | "setText(Ljava/lang/CharSequence;)V" | "setText(I)V" | "append(Ljava/lang/CharSequence;)V" => {
             let text = if sig == "setText(I)V" && b != 0 { apk.resources.string(b)? } else { vm.text(b)? }
+            let keep = sig.starts_with("setTextKeepState")
+            let start = if keep { vm.field(a,"selection")? } else { 0u64 }
+            let end = if keep { vm.default_field(a,"selectionEnd",start)? } else { 0u64 }
             change_text(apk, mut vm, a,text,sig.starts_with("append"))?
+            if vm.views[i].editable {
+                let n = units(vm.views[i].text)
+                vm.set(a,"selection",std.num.min(n,start))?
+                vm.set(a,"selectionEnd",std.num.min(n,end))?
+            }
         }
         "setError(Ljava/lang/CharSequence;)V" => {
             vm.set(a,"errorText",b)?
@@ -108,7 +119,17 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
             vm.views[i].editable = b != 0
             vm.set(a, "keyListener", b)?
         }
-        "setSelection(I)V" => vm.set(a, "selection", b)?
+        "setSelection(I)V" | "setSelection(II)V" => {
+            let end = if args.len() < 3 { b } else { c }
+            if std.num.max(b,end) > units(vm.views[i].text) { fail thrown("IndexOutOfBoundsException","selection outside text") }
+            vm.set(a, "selection", b)?
+            vm.set(a, "selectionEnd", end)?
+        }
+        "getSelectionStart()I" | "getSelectionEnd()I" => {
+            let key = if sig.starts_with("getSelectionStart") { "selection" } else { "selectionEnd" }
+            let fallback = if vm.views[i].editable { 0u64 } else { NONE }
+            return .Some(single(vm.default_field(a,key,fallback)?))
+        }
         "setTextSize(F)V" | "setTextSize(IF)V" => {
             let px = fp(args[args.len()-1]).to_f64()
             if !px.is_finite() || px < 0.0 || px > 65536.0 { fail problem("invalid text size") }
