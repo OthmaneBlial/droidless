@@ -251,12 +251,42 @@ fn ink(background: u64, inherited: u64) -> u64 {
     if y < 130000 { 0xffffffff } else { 0xff20212a }
 }
 
-fn node_json(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64) fails { Error } {
-    let anchor = Rect {}
-    render_node(vm,h,rect,mut out,depth,mut anchor)?
+@derive(Copy, std.Json)
+struct Clips {
+    paint: Rect
+    input: Rect
 }
 
-fn render_node(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64, mut anchor: Rect, inherited: u64 = 0xff20212a) fails { Error } {
+fn intersection(a: Rect, b: Rect) -> Rect {
+    let x = std.num.max(a.x,b.x)
+    let y = std.num.max(a.y,b.y)
+    Rect { x, y, width:positive(std.num.min(a.x+a.width,b.x+b.width)-x),
+        height:positive(std.num.min(a.y+a.height,b.y+b.height)-y) }
+}
+
+fn Clips.child(clips: Clips, rect: Rect, clip: bool) -> Clips {
+    // Removing a drawing constraint never widens the ancestor's input region.
+    Clips { paint:if clip { intersection(clips.paint,rect) } else { clips.paint },
+        input:intersection(clips.input,rect) }
+}
+
+fn Clips.padded(clips: Clips, vm: Vm, h: u64, r: Rect) -> Clips fails { Error } {
+    let p = vm.view(h)?.padding
+    if (p[0] == 0.0 && p[1] == 0.0 && p[2] == 0.0 && p[3] == 0.0) || vm.default_field(h,"clipToPadding",1)? == 0 { return clips }
+    let inside = Rect { x:r.x+p[0], y:r.y+p[1], width:positive(r.width-p[0]-p[2]), height:positive(r.height-p[1]-p[3]) }
+    Clips { paint:intersection(clips.paint,inside), input:clips.input }
+}
+
+fn encloses(outer: Rect, r: Rect) -> bool {
+    r.x >= outer.x && r.y >= outer.y && r.x+r.width <= outer.x+outer.width && r.y+r.height <= outer.y+outer.height
+}
+
+fn node_json(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64) fails { Error } {
+    let anchor = Rect {}
+    render_node(vm,h,rect,mut out,depth,mut anchor,Clips { paint:rect, input:rect })?
+}
+
+fn render_node(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64, mut anchor: Rect, clips: Clips, inherited: u64 = 0xff20212a) fails { Error } {
     if depth > 128 || out.len() > 32 * MIB { fail problem("view snapshot limit reached") }
     let v = vm.view(h)?
     if h == vm.focus && v.visible == 0 { anchor = rect }
@@ -278,12 +308,15 @@ fn render_node(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64, mut anchor:
     let default_color = ink(v.background,fallback)
     let foreground = if v.text_color == 0 { default_color } else { v.text_color }
     let options = if control >= 5 { "\"choice\":${std.json.encode(choice(vm,h)?)}, " } else { "" }
+    if !encloses(clips.paint,rect) || !encloses(clips.input,rect) { options.push("\"clips\":${std.json.encode(clips)},") }
     out.push("{${options}\"foreground\":$foreground,\"handle\":$h,\"live\":$live,\"control\":$control,\"target\":$target,\"view\":${std.json.encode(v)},\"rect\":${std.json.encode(rect)},\"children\":[")
     let rects = placement(vm, h, rect)?
     let children = vm.get(h)?.items
+    let padded = clips.padded(vm,h,rect)?
+    let constrain = vm.default_field(h,"clipChildren",1)? != 0
     for i in 0..children.len() {
         if i > 0 { out.push(",") }
-        render_node(vm, children[i], rects[i], mut out, depth + 1, mut anchor, default_color)?
+        render_node(vm, children[i], rects[i], mut out, depth + 1, mut anchor, padded.child(rects[i],constrain), default_color)?
     }
     let shown = !children.is_empty()
     if depth == 0 && vm.focus != 0 && anchor.width > 0.0 {
@@ -341,5 +374,36 @@ test "RelativeLayout reserves a trailing image, wraps rows and resolves independ
         assert rows[0].width == 342.0 && rows[1].x == 342.0 && rows[1].y == 32.0
         vm.set(label,"layout_above",1)?
         assert (try placement(vm,root,box)).is_err()
+    }
+}
+
+test "drawing flags and XML never widen inherited touch bounds" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/images.apk")?)?
+        let vm = Vm { width:120, height:90 }
+        launch(apk,mut vm)?
+        let activity = vm.foreground()?
+        let ty = "Lorg/droidless/images/ClipContract;"
+        let viewport = Rect { width:120.0, height:90.0 }
+        let bounds = Clips { paint:viewport, input:viewport }
+        let variants: [u64;7] = [0,1,2,3,4,8,15]
+        let expected: [Rect;7] = [viewport,Rect { y:10.0, width:70.0, height:60.0 },
+            Rect { x:10.0, y:10.0, width:100.0, height:70.0 },Rect { x:10.0, y:10.0, width:60.0, height:60.0 },
+            Rect { y:15.0, width:80.0, height:75.0 },Rect { y:15.0, width:65.0, height:50.0 },
+            Rect { x:10.0, y:15.0, width:55.0, height:50.0 }]
+        for i in 0..variants.len() {
+            let root = call(apk,mut vm,ty,"build(Landroid/app/Activity;I)Landroid/view/View;",[activity,variants[i]])?.bits
+            let mid = vm.get(root)?.items[0]
+            let box = placement(vm,root,viewport)?[0]
+            let leaf = placement(vm,mid,box)?[0]
+            assert box.x == -10.0 && box.y == 10.0 && leaf.x == -20.0 && leaf.y == 15.0
+            let first = bounds.padded(vm,root,viewport)?.child(box,vm.field(root,"clipChildren")? != 0)
+            let clips = first.padded(vm,mid,box)?.child(leaf,vm.field(mid,"clipChildren")? != 0)
+            assert std.json.encode(clips.paint) == std.json.encode(expected[i])
+            assert clips.input.x == 0.0 && clips.input.y == 15.0 && clips.input.width == 70.0 && clips.input.height == 55.0
+            assert snapshot(vm)?.contains(std.json.encode(clips))
+        }
+        let xml = call(apk,mut vm,ty,"xml(Landroid/app/Activity;)Landroid/view/View;",[activity])?.bits
+        assert vm.default_field(xml,"clipChildren",1)? == 0 && vm.default_field(xml,"clipToPadding",1)? == 0
     }
 }

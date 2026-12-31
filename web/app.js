@@ -88,6 +88,16 @@ function draw(node, active, parent = main, inherited = 0, alpha = 1) {
   el.style.top = rect.y + 'px';
   el.style.width = rect.width + 'px';
   el.style.height = rect.height + 'px';
+  // A mask crops pixels without changing the layout or the input area.
+  if (node.clips) {
+    const {paint, input} = node.clips;
+    el.style.mask = `linear-gradient(black,black) ${paint.x-rect.x}px ${paint.y-rect.y}px / ${paint.width}px ${paint.height}px no-repeat`;
+    el.style.clipPath = `inset(${input.y-rect.y}px ${rect.x+rect.width-input.x-input.width}px ${rect.y+rect.height-input.y-input.height}px ${input.x-rect.x}px)`;
+    el.inert = !input.width || !input.height;
+  } else {
+    el.style.mask = el.style.clipPath = '';
+    el.inert = false;
+  }
   el.style.opacity = alpha * v.alpha;
   el.style.color = color(node.foreground);
   el.style.borderRadius = v.radius ? v.radius + 'px' : '';

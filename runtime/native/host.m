@@ -38,6 +38,15 @@ static void drawNode(Surface *s, NSDictionary *node, size_t parentTarget, double
         .click_target = [node[@"target"] unsignedLongLongValue] ?: parentTarget,
     };
     for (int i = 0; i < 4; ++i) view.padding[i] = [v[@"padding"][i] floatValue];
+    NSDictionary *clips = node[@"clips"];
+    if (clips) {
+        view.has_clips = true;
+        NSArray *keys = @[@"x", @"y", @"width", @"height"];
+        for (int i = 0; i < 4; ++i) {
+            view.paint_clip[i] = [clips[@"paint"][keys[i]] floatValue];
+            view.input_clip[i] = [clips[@"input"][keys[i]] floatValue];
+        }
+    }
     uint64_t bitmap = [v[@"image"] unsignedLongLongValue];
     __attribute__((objc_precise_lifetime)) NSMutableData *image = nil;
     if (bitmap) {

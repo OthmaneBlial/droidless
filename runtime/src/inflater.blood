@@ -82,7 +82,7 @@ fn inflate_element(apk: Apk, mut vm: Vm, inflater: u64, parent: u64, tree: [Elem
         }
     }
     if e.attr("paddingStart").kind != 0 || e.attr("paddingEnd").kind != 0 { vm.set(h,"relativePadding",1)? }
-    for key in ["maxLines","minLines","singleLine","columnCount","rowCount","layout_row","layout_column","layout_rowSpan","layout_columnSpan"] {
+    for key in ["clipChildren","clipToPadding","maxLines","minLines","singleLine","columnCount","rowCount","layout_row","layout_column","layout_rowSpan","layout_columnSpan"] {
         let attr = e.attr(key)
         if attr.kind != 0 { vm.set(h,key,attr.data)? }
     }
