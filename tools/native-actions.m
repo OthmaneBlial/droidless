@@ -140,6 +140,13 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
                     isARepeat:NO keyCode:action[@"back"] ? 53 : 0] atStart:NO];
             }
         }
+    } else if (action[@"keyBackground"]) {
+        NSButton *key = nil;
+        for (NSView *v in surface.subviews) {
+            if ([v isKindOfClass:NSButton.class] && [[(NSButton *)v title] isEqualToString:action[@"keyBackground"]]) key = (NSButton *)v;
+        }
+        NSImage *background = [key valueForKey:@"backgroundBitmap"];
+        verify(key && key.imagePosition == NSNoImage && background.valid, @"Missing key background %@", action);
     } else if (action[@"icons"]) {
         int count = 0;
         for (NSView *v in surface.subviews) {

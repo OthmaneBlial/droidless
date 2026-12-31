@@ -502,6 +502,9 @@ async function check(browser) {
     const buttons = await actions(page).evaluateAll(list => Object.fromEntries(
       list.filter(b => !b.disabled).map(b => [b.textContent, Number(b.dataset.id)])));
     assert.deepEqual(buttons, ref.buttons);
+    const keyStyle = await page.locator('[data-key="7"]').evaluate(b => [b.style.backgroundImage, b.style.backgroundSize]);
+    assert.match(keyStyle[0], /^url\("blob:/);
+    assert.equal(keyStyle[1], '100% 100%');
     const scenario = ref.scenarios[n - 1];
     if (scenario) {
       let trace = await page.locator('#trace').textContent();

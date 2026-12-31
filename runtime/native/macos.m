@@ -12,6 +12,7 @@ typedef struct {
     size_t handle;
     uint32_t kind, enabled, editable, visible, foreground, background, has_background, gravity, key_listener;
     int32_t image_scale;
+    BOOL background_image;
     __unsafe_unretained NSDictionary *choice, *input;
     __unsafe_unretained NSString *hint;
     __unsafe_unretained NSString *checkRole;
@@ -156,6 +157,18 @@ static void wheelInput(NSView *surface, NSEvent *event) {
 }
 
 static NSColor *color(uint32_t argb);
+@interface DroidlessButton : NSButton
+@property (strong) NSImage *backgroundBitmap;
+@end
+@implementation DroidlessButton
+- (void)drawRect:(NSRect)dirty {
+    if (self.backgroundBitmap) {
+        [self.backgroundBitmap drawInRect:self.bounds fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
+            fraction:self.highlighted ? .65 : 1 respectFlipped:YES hints:nil];
+    }
+    [super drawRect:dirty];
+}
+@end
 @interface DroidlessLabelCell : NSTextFieldCell
 @property unsigned verticalGravity;
 @end
@@ -412,7 +425,7 @@ void dl_view(void *opaque, const NativeView *node) {
     NSView *view = host.views[key];
     if (!view) {
         if (node->kind == 1) {
-            NSButton *button = [NSButton buttonWithTitle:@"" target:host action:@selector(clicked:)];
+            NSButton *button = [DroidlessButton buttonWithTitle:@"" target:host action:@selector(clicked:)];
             button.bezelStyle = NSBezelStyleRegularSquare;
             button.buttonType = !node->checkRole.length ? NSButtonTypeMomentaryPushIn :
                 [node->checkRole isEqualToString:@"radio"] ? NSButtonTypeRadio : NSButtonTypeSwitch;
@@ -500,7 +513,7 @@ void dl_view(void *opaque, const NativeView *node) {
             [picker selectItemWithTag:value];
         }
     } else if ([view isKindOfClass:[NSButton class]]) {
-        NSButton *button = (NSButton *)view;
+        DroidlessButton *button = (DroidlessButton *)view;
         button.tag = (NSInteger)(node->click_target ?: node->handle);
         button.enabled = node->enabled != 0;
         button.font = viewFont(node);
@@ -509,9 +522,11 @@ void dl_view(void *opaque, const NativeView *node) {
             button.state = node->checked ? NSControlStateValueOn : NSControlStateValueOff;
             button.enabled = button.enabled && node->click_target;
         } else {
+            button.backgroundBitmap = node->background_image ? image : nil;
+            if (node->background_image) image = nil;
             button.image = image;
             button.imagePosition = image ? (text.length ? NSImageLeading : NSImageOnly) : NSNoImage;
-            button.bordered = !node->has_background;
+            button.bordered = !node->has_background && !button.backgroundBitmap;
         }
         button.layer.cornerRadius = node->radius ?: (node->has_background ? 5 : 0);
         button.attributedTitle = [[NSAttributedString alloc] initWithString:text attributes:@{NSForegroundColorAttributeName:color(node->foreground),NSFontAttributeName:button.font}];

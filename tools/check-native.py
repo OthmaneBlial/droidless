@@ -140,7 +140,7 @@ with tempfile.TemporaryDirectory() as tmp:
         reference = json.loads((root / "compatibility/simple-calculator.json").read_text())
         calc = apk("SimpleCalculator.apk", "uk.ac.nott.cs.itxpm")
         for case in reference["scenarios"]:
-            steps = []
+            steps = [{"keyBackground": "7"}]
             for key, display in zip(case["keys"], case["displays"], strict=True):
                 steps.extend([{"click": key}, {"expect": display}])
             replay(calc, steps, trace=case["trace_sha256"], size=reference["size"])

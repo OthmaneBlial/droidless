@@ -29,6 +29,7 @@ static void drawNode(Surface *s, NSDictionary *node, size_t parentTarget, double
         .gravity = [v[@"gravity"] unsignedIntValue],
         .key_listener = s->keyTarget == [node[@"handle"] unsignedLongLongValue],
         .image_scale = [v[@"image_scale"] intValue],
+        .background_image = [node[@"backgroundImage"] boolValue],
         .input = node[@"input"], .hint = v[@"hint"],
         .choice = node[@"choice"], .radius = [v[@"radius"] floatValue],
         .stroke = [v[@"stroke"] unsignedIntValue], .stroke_width = [v[@"stroke_width"] floatValue],

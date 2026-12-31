@@ -372,6 +372,9 @@ fn render_node(vm: Vm, h: u64, bounds: Rect, mut out: str, depth: u64, mut ancho
     let default_color = ink(v.background,fallback)
     let foreground = if v.text_color == 0 { default_color } else { v.text_color }
     let options = if control >= 5 { "\"choice\":${std.json.encode(choice(vm,h)?)}, " } else { "" }
+    if control == 1 && v.image != 0 && !v.text.is_empty() && vm.field(h,"drawable")? == 0 {
+        options.push("\"backgroundImage\":true,")
+    }
     if control == 3 && v.editable {
         let kind = vm.field(h,"inputType")?
         let mode = if kind & 15 == 2 { if kind & 8192 != 0 { "decimal" } else { "numeric" } } else { "text" }

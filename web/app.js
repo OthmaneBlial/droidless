@@ -193,9 +193,9 @@ function draw(node, active, parent = main, inherited = 0, alpha = 1) {
         el.setAttribute('role', v.check_role);
         el.setAttribute('aria-checked', String(v.checked));
       }
-      el.style.borderColor = v.has_background ? 'transparent' : '';
+      el.style.borderColor = v.has_background || node.backgroundImage ? 'transparent' : '';
       el.style.backgroundImage = images.has(v.image) ? 'url(' + images.get(v.image) + ')' : '';
-      el.style.backgroundSize = 'contain';
+      el.style.backgroundSize = node.backgroundImage ? '100% 100%' : 'contain';
       el.style.backgroundRepeat = 'no-repeat';
       el.style.backgroundPosition = 'center';
     } else if (target && v.enabled) {
