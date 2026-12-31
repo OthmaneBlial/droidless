@@ -41,6 +41,8 @@ The [decimal bridge](../runtime/src/decimal_math.blood) uses Blood's decimal pac
 
 [AlertDialog and its builder](../runtime/src/alerts.blood) support titles, messages, embedded views and up to three action buttons. A press queues the original listener before dismissal. The Activity dialog registry reuses the same instance and prepares it on every presentation. Trolly tests the negative and positive callbacks by cancelling and reopening **Clear List**. List-style alerts are outside this path.
 
+[DatePickerDialog](../runtime/src/date_picker.blood) uses three number pickers for years 1900–2100, months and days. The day range follows the selected month, including leap years. OK delivers the Android zero-based month to the original `onDateSet` listener. Diary updates its Activity title with the selected date, which both hosts display. Its [restart test](storage.md#open-a-dated-entry) exercises the result.
+
 The RPN check chooses **Refuse** in a disposable session. It reaches the missing `ObjectOutputStream` call during `onPause`. A license prompt or its dismissal never counts as a working app.
 
 ## Actions and callbacks

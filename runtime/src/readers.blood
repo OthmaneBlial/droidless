@@ -1,7 +1,65 @@
 namespace droidless
 
+const FILE_READER: str = "Ljava/io/FileReader;"
+const FILE_WRITER: str = "Ljava/io/FileWriter;"
 const INPUT_READER: str = "Ljava/io/InputStreamReader;"
 const BUFFERED_READER: str = "Ljava/io/BufferedReader;"
+
+fn file_text(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    let write = owner == FILE_WRITER
+    if sig == "<init>(Ljava/io/File;)V" || sig == "<init>(Ljava/lang/String;)V" ||
+        (write && (sig == "<init>(Ljava/io/File;Z)V" || sig == "<init>(Ljava/lang/String;Z)V")) {
+        let ty = if write { FILE_OUT } else { FILE_IN }
+        let stream = vm.alloc(ty)?
+        let path = vm.get(b)?.text.clone()
+        open_stream(apk,mut vm,stream,path,write,(reg(args,2) ?? 0) != 0)?
+        vm.set(h,"stream",stream)?
+        return .Some(ResultWord {})
+    }
+    let stream = vm.field(h,"stream")?
+    if sig == "close()V" {
+        close_stream(mut vm,stream)?
+        return .Some(ResultWord {})
+    }
+    if vm.field(stream,"closed")? != 0 { fail io_error("file text stream closed") }
+    if write && (sig == "write(Ljava/lang/String;)V" || sig == "write([CII)V") {
+        let text = if sig.starts_with("write([") { char_slice(vm,b,reg(args,2)?,reg(args,3)?)? } else { vm.get(b)?.text.clone() }
+        let i = vm.id(stream)?
+        let pos = vm.heap[i].bits
+        write_stream(mut vm,stream,pos,text)?
+        vm.heap[i].bits += text.len()
+        return .Some(ResultWord {})
+    }
+    if write || (sig != "read([C)I" && sig != "read([CII)I") { return .None }
+    let dst = vm.id(b)?
+    if vm.heap[dst].ty != "[C" { fail problem("Reader requires char[]") }
+    let size = vm.heap[dst].items.len()
+    let off = reg(args,2) ?? 0
+    let n = reg(args,3) ?? size
+    if off > size || n > size-off { fail thrown("IndexOutOfBoundsException","Reader buffer") }
+    if n == 0 { return .Some(integer(0)) }
+    let i = vm.id(h)?
+    if vm.field(h,"decoded")? == 0 {
+        let raw = vm.get(stream)?.bytes
+        if raw.len() > MIB { fail io_error("FileReader limit of 1 MiB") }
+        let text = utf8(raw.view_of()) ?? fail io_error("invalid UTF-8 file")
+        let chars = std.utf16.utf8_to_utf16(text)
+        vm.heap[i].items.reserve(chars.len())
+        for c in chars { vm.heap[i].items.push(c.to_u64()) }
+        vm.set(h,"decoded",1)?
+    }
+    let pos = vm.heap[i].bits
+    if pos >= vm.heap[i].items.len() { return .Some(integer(-1)) }
+    let read = std.num.min(n,vm.heap[i].items.len()-pos)
+    // A short read is allowed. Keep a surrogate pair together when the caller provides room.
+    let last = vm.heap[i].items[pos+read-1]
+    if read > 1 && last >= 0xd800 && last <= 0xdbff { read -= 1 }
+    for j in 0..read { vm.heap[dst].items[off+j] = vm.heap[i].items[pos+j] }
+    vm.heap[i].bits += read
+    .Some(single(read))
+}
 
 fn reader_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     let h = reg(args,0)?
@@ -16,7 +74,7 @@ fn reader_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWor
             let text = vm.text(b)?
             let data: [u8] = text
             vm.source_stream(data.to_vec())?
-        } else if vm.get(b)?.ty == INPUT_READER {
+        } else if vm.get(b)?.ty == INPUT_READER || vm.get(b)?.ty == FILE_READER {
             vm.field(b,"stream")?
         } else { fail problem("unsupported BufferedReader source ${vm.get(b)?.ty}") }
         vm.set(h,"stream",stream)?
@@ -64,5 +122,36 @@ test "BufferedReader consumes UTF-8, distinct line endings, empty lines and a fi
         let _ = reader_api(mut vm,BUFFERED_READER,"close()V",[reader])?
         assert (try reader_api(mut vm,BUFFERED_READER,"readLine()Ljava/lang/String;",[reader])) is .Err(_)
         assert vm.field(stream,"closed")? == 1
+    }
+}
+
+test "UTF-8 files, bounded UTF-16 reads, EOF and non-recursive removal in guest storage" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm {}
+        assert vm.mkdir("external/notes")
+        let path = vm.file("/storage/emulated/0/notes/entry.txt")?
+        let writer = vm.alloc(FILE_WRITER)?
+        let text = vm.intern("é☕🌱")?
+        let _ = file_text(apk,mut vm,FILE_WRITER,"<init>(Ljava/io/File;)V",[writer,path])?
+        let _ = file_text(apk,mut vm,FILE_WRITER,"write(Ljava/lang/String;)V",[writer,text])?
+        let _ = file_text(apk,mut vm,FILE_WRITER,"close()V",[writer])?
+        let reader = vm.alloc(FILE_READER)?
+        let _ = file_text(apk,mut vm,FILE_READER,"<init>(Ljava/io/File;)V",[reader,path])?
+        let chars = vm.array("[C",4)?
+        for part in ["é☕","🌱"] {
+            let .Some(count) = file_text(apk,mut vm,FILE_READER,"read([CII)I",[reader,chars,1,3])? else { fail problem("missing reader") }
+            assert count.bits == 2 && char_slice(vm,chars,1,count.bits)? == part
+        }
+        let .Some(eof) = file_text(apk,mut vm,FILE_READER,"read([C)I",[reader,chars])? else { fail problem("missing read") }
+        assert eof.bits.to_i32() == -1
+        assert (try char_slice(vm,chars,3,2)) is .Err(_)
+        let _ = file_text(apk,mut vm,FILE_READER,"close()V",[reader])?
+        assert (try file_text(apk,mut vm,FILE_READER,"read([C)I",[reader,chars])) is .Err(_)
+        assert !vm.delete_entry("external/notes")?
+        let .Some(deleted) = file_api(apk,mut vm,"delete()Z",[path])? else { fail problem("missing delete") }
+        assert deleted.bits == 1 && vm.file_kind("external/notes/entry.txt") == 0
+        assert vm.delete_entry("external/notes")? && !vm.delete_entry("external/notes")?
+        assert !vm.delete_entry("external")?
     }
 }

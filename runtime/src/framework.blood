@@ -1,6 +1,10 @@
 namespace droidless
 
 fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> ResultWord fails { Error } {
+    if owner == FILE && s.op == 0x62 {
+        if f.key == "separator:Ljava/lang/String;" { return single(vm.intern("/")?) }
+        if f.key == "pathSeparator:Ljava/lang/String;" { return single(vm.intern(":")?) }
+    }
     if owner == OBSERVABLE && f.key == "mObservers:Ljava/util/ArrayList;" && s.op == 0x54 {
         return single(vm.child(s.obj, "mObservers", "Ljava/util/ArrayList;")?)
     }
@@ -235,6 +239,9 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
     }
     if owner == FILE {
         if file_api(apk, mut vm, sig, args)? is .Some(v) { return v }
+    }
+    if owner == FILE_READER || owner == FILE_WRITER {
+        if file_text(apk,mut vm,owner,sig,args)? is .Some(v) { return v }
     }
     if owner == INPUT_READER || owner == BUFFERED_READER {
         if reader_api(mut vm,owner,sig,args)? is .Some(v) { return v }

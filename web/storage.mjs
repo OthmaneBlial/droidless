@@ -26,12 +26,24 @@ export async function storage(packageName) {
   return {
     io(op, path, input, out) {
       if (!path || path.startsWith('.') || path.split('/').some(s => !s || s === '..' || s === '.')) return -1;
+      if (op === 8) {
+        if (!path.includes('/')) return -1;
+        const prefix = path + '/';
+        for (const key of files.keys()) if (key !== prefix && key.startsWith(prefix)) return -1;
+        const key = files.has(path) ? path : prefix;
+        if (!files.delete(key)) return -1;
+        changed.add(key);
+        return 0;
+      }
       if (op === 3) {
-        if (files.has(path)) return -1;
-        const key = path + '/';
-        if (!files.has(key)) {
-          files.set(key, new Uint8Array());
-          changed.add(key);
+        let parent = '';
+        for (const piece of path.split('/')) {
+          if (files.has(parent + piece)) return -1;
+          parent += piece + '/';
+          if (!files.has(parent)) {
+            files.set(parent, new Uint8Array());
+            changed.add(parent);
+          }
         }
         return 0;
       }
@@ -69,7 +81,10 @@ export async function storage(packageName) {
       await new Promise((resolve, reject) => {
         const tx = db.transaction('files', 'readwrite');
         const store = tx.objectStore('files');
-        for (const name of changed) store.put(files.get(name), [packageName, name]);
+        for (const name of changed) {
+          if (files.has(name)) store.put(files.get(name), [packageName, name]);
+          else store.delete([packageName, name]);
+        }
         tx.oncomplete = resolve;
         tx.onabort = () => reject(Error('Could not save this app’s local data. Check site storage permissions and free space.'));
       });

@@ -219,6 +219,7 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
         }
         return result
     }
+    if owner == DATE_DIALOG { return date_dialog(apk,mut vm,sig,args)? }
     if owner == ALERT_BUILDER || owner == ALERT { return alert_api(apk,mut vm,owner,sig,args)? }
     if owner == DIALOG || owner == "Landroid/content/DialogInterface;" { return dialog_api(apk,mut vm,sig,args)? }
     if owner == "Landroid/media/RingtoneManager;" && sig == "getRingtone(Landroid/content/Context;Landroid/net/Uri;)Landroid/media/Ringtone;" {

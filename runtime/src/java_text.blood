@@ -47,6 +47,13 @@ fn text_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<R
         vm.set_text(a, move text)?
         return .Some(ResultWord {})
     }
+    if sig == "valueOf([CII)Ljava/lang/String;" || sig == "valueOf([C)Ljava/lang/String;" {
+        let start = if args.len() == 1 { 0u64 } else { b }
+        let length = if args.len() == 1 { vm.get(a)?.items.len() } else { c }
+        let chars = char_slice(vm,a,start,length)?
+        let s = vm.string(move chars)?
+        return .Some(single(s))
+    }
     if sig == "<init>([BII)V" || sig == "<init>([CII)V" || sig == "<init>([B)V" || sig == "<init>([C)V" {
         let bytes_input = sig.starts_with("<init>([B")
         let kind = if bytes_input { "[B" } else { "[C" }
@@ -61,9 +68,7 @@ fn text_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<R
             for j in c..end { bytes.push(src[j].to_u8()) }
             text = utf8(bytes)?
         } else {
-            let chars: Vec<u16> = []
-            for j in c..end { chars.push(src[j].to_u16()) }
-            text = utf16(chars)?
+            text = char_slice(vm,b,c,length)?
         }
         vm.set_text(a, move text)?
         return .Some(ResultWord {})
@@ -97,6 +102,7 @@ fn text_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<R
             text.clone()
         }
         "equals(Ljava/lang/Object;)Z" => return .Some(truth(b != 0 && vm.get(b)?.ty == owner && vm.get(b)?.text == text))
+        "matches(Ljava/lang/String;)Z" => return .Some(truth(full_match(vm.get(b)?.text,text)?.is_some()))
         "split(Ljava/lang/String;)[Ljava/lang/String;" | "split(Ljava/lang/String;I)[Ljava/lang/String;" => {
             let source = vm.get(b)?.text.clone()
             return .Some(single(split_text(mut vm,text,source,c.to_i32())?))
@@ -171,6 +177,15 @@ fn vm_reply(mut vm: Vm, move text: str) -> Option<ResultWord> fails { Error } {
 }
 
 // Prefix lengths keep partial matches linear even for repeated UTF-16 input.
+fn char_slice(vm: Vm, a: u64, start: u64, length: u64) -> str fails { Error } {
+    let source = vm.get(a)?
+    if source.ty != "[C" { fail problem("expected character array") }
+    if start > source.items.len() || length > source.items.len()-start { fail thrown("StringIndexOutOfBoundsException","character range") }
+    let chars = Vec.with_capacity<u16>(length)
+    for j in start..(start+length) { chars.push(source.items[j].to_u16()) }
+    utf16(chars)?
+}
+
 fn java_index(chars: [u16], needle: [u16], start: i32, reverse: bool) -> i32 {
     if reverse && start < 0 { return -1 }
     let from = std.num.clamp(start, 0i32, chars.len().to_i32()).to_u64()

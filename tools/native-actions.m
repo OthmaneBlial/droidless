@@ -152,6 +152,7 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
         }
         verify(count == [action[@"images"] intValue], @"Expected %@ decoded images, found %d", action, count);
     } else if (action[@"expect"]) {
+        if (action[@"title"]) verify([window.title hasPrefix:action[@"title"]], @"Wrong title %@", window.title);
         NSArray *allowed = [action[@"expect"] isKindOfClass:NSArray.class] ? action[@"expect"] : nil;
         NSMutableArray *labels = [NSMutableArray array];
         for (NSView *v in surface.subviews) {

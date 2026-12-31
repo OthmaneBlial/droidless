@@ -209,11 +209,12 @@ function show({op, frame, timing, error, images: added, activeImages}) {
     $('running').hidden = $('device').hidden = false;
     $('help').hidden = $('empty').hidden = true;
     $('package').textContent = frame.package;
-    $('name').textContent = frame.label || frame.package;
     $('status').textContent = apk.name + ' · Running locally';
     fit();
     screen.focus({preventScroll: true});
   }
+  const title = frame.label || frame.package;
+  if ($('name').textContent !== title) $('name').textContent = $('name').title = title;
   const active = new Set();
   scrollAreas.length = 0;
   const ids = new Set(activeImages);

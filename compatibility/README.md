@@ -24,12 +24,13 @@ These results are for the Blood runtime. Each pass requires the interaction and 
 | [Rule of Three 1.0.1](https://github.com/jufickel/rdt) | 2 kg for 6 USD → request 5 kg → 15.00 USD → Reset all | Pass | Pass | Pass | Bounded decimal precision |
 | [Bander Notepad 1.06](https://code.google.com/archive/p/banderlabs/source) | Write Paper lantern → discard Throwaway → reopen the first note | Pass | Pass | Pass | Context-menu actions untested |
 | [Trolly 1.4](https://archive.softwareheritage.org/browse/origin/http://trolly.googlecode.com/svn//directory/) | Add Milk and Apples → strike Milk → Checkout → restore Milk from suggestions → cancel then confirm Clear List | Pass | Pass | Pass | List sharing untested |
+| [Diary 1.0](https://git.savannah.gnu.org/cgit/diary.git) | Enter Café → choose Feb 29, 2024 → enter Leap day → Today, Previous, Next → reopen both entries | Pass | Pass | Pass | UTC calendar, private UTF-8 files |
 
 The [Counter sample](../examples/counter/) and [other fixtures](../fixtures/generated/) are maintained here and counted separately. A pass refers to the path in that row. This is a compatibility experiment. Only use trusted APKs and isolated test data.
 
 ## Other public APKs
 
-Across 43 third-party binaries, 20 have a verified multi-action path. [SmallestAPK](https://github.com/krossovochkin/SmallestAPK/tree/c6e1063d8b6c3b3ad852db534a8ccd63b877e92e) displays **OK** headless, in AppKit and Chrome. It has no interactive path. The 22 cases below check the first failure on all three targets. A rejection during native startup happens before AppKit draws a window.
+Across 43 third-party binaries, 21 have a verified multi-action path. [SmallestAPK](https://github.com/krossovochkin/SmallestAPK/tree/c6e1063d8b6c3b3ad852db534a8ccd63b877e92e) displays **OK** headless, in AppKit and Chrome. It has no interactive path. The 21 cases below check the first failure on all three targets. A rejection during native startup happens before AppKit draws a window.
 
 The file stem in the second column is accepted by both commands. The [catalog](catalog.json) records the source, artifact URL, digest, full signature and first guest program counter when execution reached a DEX call.
 
@@ -44,7 +45,6 @@ python3 tools/check-contract.py --binary target/blood/droidless --corpus Scribbl
 | Budget 3.0 | `Budget` | Open | Blocked | Blocked | Blocked | `Activity.getLoaderManager` |
 | Color Picker 2.2 | `ColorPicker` | Open | Blocked | Blocked | Blocked | `AbsoluteLayout` |
 | Dew Point 1.06-21 | `DewPoint` | Open | Blocked | Blocked | Blocked | `classes.dex: format: DEX SHA-1 mismatch` |
-| Diary 1.0 | `Diary` | Open | Blocked | Blocked | Blocked | `unsupported field Ljava/io/File;->separator:Ljava/lang/String;` |
 | DroidWeight 1.5.4 | `DroidWeight` | Open | Blocked | Blocked | Blocked | `Thread.getDefaultUncaughtExceptionHandler` |
 | GameMaster Dice 1.1 | `GMDice` | Open | Blocked | Blocked | Blocked | `classes.dex: format: DEX SHA-1 mismatch` |
 | Geological Time Scale 0.7.1 | `TimeScale` | Open | Blocked | Blocked | Blocked | `DocumentBuilderFactory.newInstance` |

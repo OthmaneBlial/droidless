@@ -94,7 +94,7 @@ def replay(name, data):
         print("PASS", name, step, expected, flush=True)
 
 
-def replay_public(name):
+def replay_public(name, data):
     app = corpus[name]
     path = obtain(app)
     cmd = [args.binary, "run", "--headless", "--ephemeral", "--size", "390x620", path]
@@ -107,8 +107,19 @@ def replay_public(name):
         print("BLOCKED", name, app["blocker"], flush=True)
         return
     cmd.append("--trace-bytecode")
+    final = replay_steps(name, cmd.copy(), app["actions"], data if app.get("reopen") else None)
+    for callback in app["callbacks"]:
+        if callback + " 0000:" not in final.stderr:
+            raise ValueError(f"no DEX entry for {callback}")
+    if app.get("reopen"):
+        pos = cmd.index("--ephemeral")
+        cmd[pos:pos + 1] = ["--data-dir", data]
+        replay_steps(name, cmd, app["reopen"])
+
+
+def replay_steps(name, cmd, actions, persist_after=None):
     focus = 0
-    for step, action in enumerate(app["actions"], 1):
+    for step, action in enumerate(actions, 1):
         if "choose" in action:
             cmd.extend(["--choose-at", *map(str, action["choose"])])
         elif "focus" in action:
@@ -133,6 +144,10 @@ def replay_public(name):
         elif "menu" in action:
             cmd.extend(["--menu-item", action["menu"]])
         elif "expect" in action or "background" in action or "icons" in action:
+            # Commit exactly one complete run. Prefix checks start from the same empty state.
+            if persist_after and step == len(actions):
+                pos = cmd.index("--ephemeral")
+                cmd[pos:pos + 1] = ["--data-dir", persist_after]
             p = subprocess.run(cmd, capture_output=True, timeout=30, text=True)
             if p.returncode:
                 raise ValueError(f"step {step} exited {p.returncode}: {p.stderr[-600:]}")
@@ -164,9 +179,7 @@ def replay_public(name):
             cmd.extend(["--advance-ms", str(action["wait_ms"])])
     if not ("expect" in action or "background" in action):
         raise ValueError(f"{name} needs a final checkpoint")
-    for callback in app["callbacks"]:
-        if callback + " 0000:" not in p.stderr:
-            raise ValueError(f"no DEX entry for {callback}")
+    return p
 
 
 if args.corpus and args.reference:
@@ -181,7 +194,7 @@ for name in args.names or targets:
     with tempfile.TemporaryDirectory(prefix="droidless-contract-") as data:
         try:
             if args.corpus:
-                replay_public(name)
+                replay_public(name, data)
             else:
                 replay(name, data)
         except (ValueError, OSError, subprocess.TimeoutExpired) as error:

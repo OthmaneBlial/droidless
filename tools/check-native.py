@@ -64,7 +64,11 @@ with tempfile.TemporaryDirectory() as tmp:
                 steps = [{"click": app["trigger"]}] if app.get("trigger") else []
                 replay(obtain(app), steps, blocked=app, size="390x620")
             else:
-                replay(obtain(app), app["actions"], callbacks=app["callbacks"], size="390x620")
+                path = obtain(app)
+                data = tmp if app.get("reopen") else None
+                replay(path, app["actions"], callbacks=app["callbacks"], data=data, size="390x620")
+                if data:
+                    replay(path, app["reopen"], data=data, size="390x620")
         raise SystemExit(0)
     replay(root / "fixtures/generated/counter.apk",
            [{"click": "Increment"}, {"expect": "1"}, {"focus": 0}, {"type": "test"},

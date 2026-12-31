@@ -95,8 +95,17 @@ fn replace_all(text: str, expr: str, replacement: str, first: bool = false) -> s
     fail problem("too many regex replacements")
 }
 
+// Anchoring the whole pattern lets alternatives backtrack (a|ab matches all of ab).
+fn full_match(expr: str, text: str) -> Option<regex.Span> fails { Error } {
+    let pattern = compile_expression("\\A(?:$expr)\\z")?
+    next_match(pattern,text,0)?
+}
+
 fn pattern_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
     let h = reg(args, 0)?
+    if owner == PATTERN && sig == "matches(Ljava/lang/String;Ljava/lang/CharSequence;)Z" {
+        return .Some(truth(full_match(vm.get(h)?.text, vm.get(reg(args,1)?)?.text)?.is_some()))
+    }
     if owner == PATTERN && sig == "compile(Ljava/lang/String;)Ljava/util/regex/Pattern;" {
         let source = vm.get(h)?.text.clone()
         let compiled = compile_expression(source)?
@@ -116,10 +125,10 @@ fn pattern_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWo
         let p = vm.field(h, "pattern")?
         let i = vm.id(h)?
         let pattern = vm.patterns.get_view(p) ?? fail problem("uninitialized Pattern")
-        let start = if sig == "find()Z" { vm.heap[i].bits } else { 0u64 }
-        let found = next_match(pattern, vm.heap[i].text, start)?
+        let found = if sig == "matches()Z" {
+            full_match(vm.get(p)?.text,vm.heap[i].text)?
+        } else { next_match(pattern, vm.heap[i].text, vm.heap[i].bits)? }
         if found is .Some(m) {
-            if sig == "matches()Z" && (m.lo != 0 || m.hi != vm.heap[i].text.len()) { return .Some(truth(false)) }
             let at = if m.lo == m.hi { next_char(vm.heap[i].text, m.hi) } else { m.hi }
             vm.heap[i].bits = at
             vm.set(h, "start", m.lo)?
@@ -141,6 +150,12 @@ fn pattern_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWo
         return vm_reply(mut vm, move part)?
     }
     .None
+}
+
+test "whole input matching retries alternatives and includes the end of the string" {
+    assert full_match("a|ab","ab")?.is_some()
+    assert full_match("[0-9]{2}","123")?.is_none()
+    assert full_match("x","x\n")?.is_none()
 }
 
 test "bounded regex lookup, empty match progress and suffix lookahead" {

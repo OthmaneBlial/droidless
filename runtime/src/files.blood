@@ -82,6 +82,26 @@ fn Vm.mkdir(mut vm: Vm, path: str) -> bool needs { Platform } {
     true
 }
 
+// The root here is private app storage. Document grants never enter this path.
+fn Vm.delete_entry(mut vm: Vm, path: str) -> bool needs { Platform } fails { Error } {
+    let lower = std.text.ascii_lower_str(path)
+    if !path.contains("/") || lower.ends_with(".jks") || lower.ends_with(".keystore") || lower.ends_with("/keystore.properties") { return false }
+    if vm.root != 0 {
+        let out: Vec<u8> = []
+        if Platform.io(vm.root,8,path,b"",mut out) != 0 { return false }
+    } else if vm.files.contains(path) {
+        let _ = vm.files.remove(path)
+    } else {
+        if !vm.directories.contains(path) || !vm.file_names(path)?.is_empty() { return false }
+        let _ = vm.directories.remove(path)
+    }
+    if path.starts_with("databases/") {
+        let version = vm.db_versions.get(path) ?? 0
+        vm.db_versions.insert(path.clone(),version+1)
+    }
+    true
+}
+
 fn Vm.file_names(vm: Vm, path: str) -> Vec<str> needs { Platform } fails { Error } {
     if vm.root != 0 {
         let data = read_data(vm.root, path, 4*MIB, 5)? ?? fail io_error("unavailable directory")
@@ -180,6 +200,10 @@ fn file_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> n
                 vm.heap[index].items.push(child)
             }
             return .Some(single(list))
+        }
+        "delete()Z" => {
+            let .Some(relative) = guest_path(pkg,path) else { return .Some(truth(false)) }
+            return .Some(truth(vm.delete_entry(relative)?))
         }
         "isAbsolute()Z" => return .Some(truth(path.starts_with("/")))
         "canWrite()Z" | "canRead()Z" | "exists()Z" | "isDirectory()Z" | "isFile()Z" | "mkdirs()Z" | "list()[Ljava/lang/String;" => {

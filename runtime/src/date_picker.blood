@@ -1,0 +1,129 @@
+namespace droidless
+
+const DATE_DIALOG: str = "Landroid/app/DatePickerDialog;"
+const DATE_PICKER: str = "Landroid/widget/DatePicker;"
+const ON_DATE: str = "onDateSet(Landroid/widget/DatePicker;III)V"
+
+fn date_part(vm: Vm, h: u64, key: str) -> u64 fails { Error } {
+    vm.field(vm.field(h,key)?,"value")?
+}
+
+fn date_changed(apk: Apk, mut vm: Vm, h: u64, notify: bool) needs { Platform } fails { Error } {
+    let year = date_part(vm,h,"Year")?
+    let month = date_part(vm,h,"Month")?.to_u8()
+    if month < 1 || month > 12 { fail problem("invalid picker month") }
+    let count = std.time.days_in_month(year.to_i32(),std.time.Month(month)).to_u64()
+    let day = vm.field(h,"Day")?
+    let value = std.num.clamp(vm.field(day,"value")?,1u64,count)
+    vm.set(day,"max",count)?
+    vm.set(day,"value",value)?
+    let listener = vm.field(h,"dateChanged")?
+    if notify && listener != 0 {
+        let _ = call(apk,mut vm,"","onDateChanged(Landroid/widget/DatePicker;III)V",
+            [listener,h,year,month.to_u64()-1,value])?
+    }
+}
+
+fn set_date(apk: Apk, mut vm: Vm, h: u64, year: u64, month: u64, day: u64, notify: bool) needs { Platform } fails { Error } {
+    if year < 1900 || year > 2100 || month > 11 || day < 1 || day > 31 {
+        fail thrown("IllegalArgumentException","DatePicker outside 1900–2100 or invalid date")
+    }
+    for key in ["Year","Month","Day"] {
+        let picker = vm.field(h,key)?
+        if picker == 0 {
+            picker = alert_widget(apk,mut vm,h,h,"NumberPicker")?
+            let i = vm.view_id(picker)?
+            vm.views[i].content_description = key.clone()
+            vm.views[i].height = 48.0
+            vm.views[i].width = 0.0
+            vm.views[i].weight = 1.0
+            vm.set(picker,"min",if key == "Year" { 1900u64 } else { 1u64 })?
+            vm.set(picker,"max",if key == "Year" { 2100u64 } else { 12u64 })?
+            vm.set(picker,"change",h)?
+            vm.set(h,key,picker)?
+        }
+        let value = if key == "Year" { year } else if key == "Month" { month+1 } else { day }
+        vm.set(picker,"value",value)?
+    }
+    date_changed(apk,mut vm,h,notify)?
+}
+
+fn picker_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args,0)?
+    match sig {
+        "init(IIILandroid/widget/DatePicker$$OnDateChangedListener;)V" | "updateDate(III)V" => {
+            if args.len() == 5 { vm.set(h,"dateChanged",reg(args,4)?)? }
+            set_date(apk,mut vm,h,reg(args,1)?,reg(args,2)?,reg(args,3)?,args.len() == 4)?
+        }
+        "getYear()I" => return .Some(single(date_part(vm,h,"Year")?))
+        "getMonth()I" => return .Some(single(date_part(vm,h,"Month")?-1))
+        "getDayOfMonth()I" => return .Some(single(date_part(vm,h,"Day")?))
+        "onValueChange(Landroid/widget/NumberPicker;II)V" => date_changed(apk,mut vm,h,true)?
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}
+
+fn date_dialog(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args,0)?
+    let picker = vm.field(h,"date")?
+    match sig {
+        "<init>(Landroid/content/Context;Landroid/app/DatePickerDialog$$OnDateSetListener;III)V" |
+        "<init>(Landroid/content/Context;ILandroid/app/DatePickerDialog$$OnDateSetListener;III)V" => {
+            let builder = vm.alloc(ALERT_BUILDER)?
+            let context = reg(args,1)?
+            let n = args.len()-4
+            if n == 3 { vm.set(builder,"style",reg(args,2)?)? }
+            vm.set(builder,"base",context)?
+            let title = vm.intern("Choose a date")?
+            let ok = vm.intern("OK")?
+            let cancel = vm.intern("Cancel")?
+            vm.set(builder,"title",title)?
+            vm.set(builder,"label:1",ok)?
+            vm.set(builder,"listener:1",h)?
+            vm.set(builder,"label:2",cancel)?
+            picker = vm.alloc(DATE_PICKER)?
+            let i = add_view(apk,mut vm,picker,context)?
+            vm.views[i].width = -1.0
+            vm.views[i].height = 52.0
+            set_date(apk,mut vm,picker,reg(args,n+1)?,reg(args,n+2)?,reg(args,n+3)?,false)?
+            vm.set(h,"onDate",reg(args,n)?)?
+            vm.set(h,"date",picker)?
+            vm.set(builder,"view",picker)?
+            let _ = build_alert(apk,mut vm,builder,h)?
+        }
+        "getDatePicker()Landroid/widget/DatePicker;" => return .Some(single(picker))
+        "updateDate(III)V" => set_date(apk,mut vm,picker,reg(args,1)?,reg(args,2)?,reg(args,3)?,true)?
+        "onClick(Landroid/content/DialogInterface;I)V" => {
+            let cb = vm.field(h,"onDate")?
+            if cb != 0 && reg(args,2)?.to_i32() == -1 {
+                let y = date_part(vm,picker,"Year")?
+                let m = date_part(vm,picker,"Month")?-1
+                let d = date_part(vm,picker,"Day")?
+                let _ = call(apk,mut vm,"",ON_DATE,[cb,picker,y,m,d])?
+            }
+        }
+        _ => return alert_api(apk,mut vm,ALERT,sig,args)?
+    }
+    .Some(ResultWord {})
+}
+
+
+test "DatePicker keeps a leap day in 2024 and clamps it in 2025" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm { width:390, height:620 }
+        launch(apk,mut vm)?
+        let activity = vm.foreground()?
+        let picker = vm.alloc(DATE_PICKER)?
+        let _ = add_view(apk,mut vm,picker,activity)?
+        set_date(apk,mut vm,picker,2024,1,29,false)?
+        let year = vm.field(picker,"Year")?
+        let day = vm.field(picker,"Day")?
+        assert date_part(vm,picker,"Month")? == 2 && vm.field(day,"max")? == 29
+        control_value(apk,mut vm,year,2025,true)?
+        assert date_part(vm,picker,"Day")? == 28 && vm.field(day,"max")? == 28
+        assert (try control_value(apk,mut vm,day,29,true)) is .Err(_)
+        assert (try set_date(apk,mut vm,picker,2025,12,1,true)) is .Err(_)
+    }
+}

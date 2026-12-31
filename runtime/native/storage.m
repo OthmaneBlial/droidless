@@ -177,6 +177,10 @@ int32_t droidless_io(uint32_t token, uint32_t op, const uint8_t *path, size_t n,
         }
         if (op == 4) result = kind(fd, name);
         if (op == 5) result = listDir(fd, name, out, capacity);
+        if (op == 8 && name != copy) {
+            int type = kind(fd, name);
+            if (type > 0) result = unlinkat(fd, name, type == 2 ? AT_REMOVEDIR : 0);
+        }
     }
     close(fd);
     return result;

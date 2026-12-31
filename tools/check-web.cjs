@@ -243,6 +243,7 @@ async function corpus(browser) {
       continue;
     }
     await page.check('#tracing');
+    if (app.reopen) await page.check('#persist');
     // Keep only the entry markers. A new frame replaces the on-screen trace.
     await page.evaluate(callbacks => {
       const trace = document.querySelector('#trace');
@@ -258,12 +259,21 @@ async function corpus(browser) {
     assert.equal(await page.locator('#package').textContent(), app.package);
     const box = await screen.boundingBox();
     const point = (x, y) => [box.x + x * box.width / 390, box.y + y * box.height / 620];
-    for (const step of app.actions) {
-      if (Array.isArray(step.expect)) {
+    const steps = app.reopen ? [...app.actions, {restart: true}, ...app.reopen] : app.actions;
+    for (const step of steps) {
+      if (step.restart) {
+        assert.deepEqual(await page.evaluate(() => Array.from(window.missing)), [], app.file + ' callbacks');
+        await page.reload();
+        await page.check('#persist');
+        await choose(page, file);
+        await page.locator('#time').filter({hasText: 'ms'}).waitFor();
+        assert.equal(await page.locator('#package').textContent(), app.package);
+      } else if (Array.isArray(step.expect)) {
         await page.waitForFunction(allowed =>
           Array.from(document.querySelectorAll('#screen output')).filter(el => allowed.includes(el.textContent)).length === 1,
           step.expect);
       } else if ('expect' in step) {
+        if (step.title) assert.equal(await page.locator('#name').textContent(), step.title);
         await page.waitForFunction(({expect, count = 1, font, contains, checked, strike, error}) =>
           Array.from(document.querySelectorAll('#screen output, #screen input:not([type=range]), #screen textarea, #screen button'))
             .filter(el => (contains ? (el.value || el.textContent).includes(expect) : (el.value || el.textContent) === expect) &&
@@ -323,8 +333,8 @@ async function corpus(browser) {
       await page.locator('#stage[aria-busy=false]').waitFor();
       assert.equal(await page.locator('#status.error').count(), 0, await page.locator('#status').textContent());
     }
-    assert.deepEqual(await page.evaluate(() => Array.from(window.missing)), [], app.file + ' callbacks');
-    console.log('PASS Chrome', app.file, app.actions.filter(s => 'expect' in s || s.background));
+    if (!app.reopen) assert.deepEqual(await page.evaluate(() => Array.from(window.missing)), [], app.file + ' callbacks');
+    console.log('PASS Chrome', app.file, steps.filter(s => 'expect' in s || s.background));
   }
   // Open a working APK again in the same page after the last rejection.
   await choose(page, resolve(__dirname, '../fixtures/generated/counter.apk'));

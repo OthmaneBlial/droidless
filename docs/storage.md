@@ -19,6 +19,17 @@ Both outputs must contain `Café` and `Body`. The app's Back handler saves the n
 
 In [Chrome](https://othmaneblial.github.io/droidless/play/), check **Keep app data on this device** before opening the same APK. Save with Back. Reload, enable storage again and reopen the same APK. The browser does not automatically reopen files or grants.
 
+## Open a dated entry
+
+```sh
+python3 tools/catalog.py Diary
+python3 tools/check-contract.py --corpus Diary
+```
+
+Diary writes the old entry when the date changes. Type **Café**, open **Go to date...**, choose February 29, 2024, press **OK** and type **Leap day**. Choose **Today** before closing or reloading. On a new launch **Previous** should open the leap day entry. The catalog's `reopen` actions run in a new process or after a page reload with local storage enabled. Reloading a tab cannot guarantee a final Android `onPause`, so use the APK's save action first.
+
+`FileReader` and `FileWriter` use UTF-8 with UTF-16 character buffers. Reads through FileReader are limited to 1 MiB. Diary's external directory maps to `external/` inside its own package. Clearing an entry and changing dates removes that entry. File deletion accepts individual private files and empty subdirectories. It never follows a link or removes a directory tree.
+
 ## In-package providers
 
 [ContentProvider](../runtime/src/providers.blood) instances come from the APK manifest and start before `Application.onCreate`. The resolver sends CRUD and MIME queries to guest DEX methods using that package's authority table. A URI matcher supports literal segments, numeric `#` and single-segment `*`. The query builder applies the projection map and combines the provider's restriction with the caller's selection. Updates can requery matching adapter cursors.

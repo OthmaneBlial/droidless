@@ -1390,9 +1390,88 @@
       "origin": "third-party",
       "artifact_url": "https://f-droid.org/archive/jpf.android.diary_1.apk",
       "file": "Diary.apk",
-      "status": "blocked",
-      "blocker": "unsupported field Ljava/io/File;->separator:Ljava/lang/String;",
-      "location": "Ljpf/android/diary/Diary;->getHome()Ljava/io/File; (DEX 1, pc 0x0013)"
+      "status": "interactive-subset",
+      "notes": "Write two entries, choose February 29, 2024, then navigate to Today, Previous and Next. Reopen the APK and retrieve both texts.",
+      "actions": [
+        {
+          "focus": 0
+        },
+        {
+          "type": "Café"
+        },
+        {
+          "menu": "Go to date..."
+        },
+        {
+          "expect": "Choose a date"
+        },
+        {
+          "choose": [
+            0,
+            2024
+          ]
+        },
+        {
+          "choose": [
+            1,
+            2
+          ]
+        },
+        {
+          "choose": [
+            2,
+            29
+          ]
+        },
+        {
+          "click": "OK"
+        },
+        {
+          "focus": 0
+        },
+        {
+          "type": "Leap day"
+        },
+        {
+          "menu": "Today"
+        },
+        {
+          "expect": "Café"
+        },
+        {
+          "menu": "Previous"
+        },
+        {
+          "expect": "Leap day",
+          "title": "Thursday, February 29, 2024"
+        },
+        {
+          "menu": "Next"
+        },
+        {
+          "expect": "Café"
+        }
+      ],
+      "reopen": [
+        {
+          "expect": "Café"
+        },
+        {
+          "menu": "Previous"
+        },
+        {
+          "expect": "Leap day",
+          "title": "Thursday, February 29, 2024"
+        }
+      ],
+      "callbacks": [
+        "Ljpf/android/diary/Diary$1;->onDateSet(Landroid/widget/DatePicker;III)V",
+        "Ljpf/android/diary/Diary;->changeDate(Ljava/util/Calendar;)V",
+        "Ljpf/android/diary/Diary;->save()V",
+        "Ljpf/android/diary/Diary;->read(Ljava/io/File;)Ljava/lang/String;",
+        "Ljpf/android/diary/Diary;->getPrevEntry(III)Ljava/util/Calendar;",
+        "Ljpf/android/diary/Diary;->getNextEntry(III)Ljava/util/Calendar;"
+      ]
     },
     {
       "package": "caldwell.ben.trolly",

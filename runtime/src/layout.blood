@@ -11,7 +11,7 @@ struct Rect {
 fn positive(v: f64) -> f64 { if v.is_finite() && v > 0.0 { std.num.min(v, 65536.0) } else { 0.0 } }
 
 fn linear(v: View) -> bool {
-    v.kind == "LinearLayout" || v.kind == "TableLayout" || v.kind == "TableRow" ||
+    v.kind == "LinearLayout" || v.kind == "TableLayout" || v.kind == "TableRow" || v.kind == "DatePicker" ||
         v.kind == "ListView" || v.kind == "ExpandableListView" || v.kind == "RadioGroup" || v.kind == "Toolbar"
 }
 

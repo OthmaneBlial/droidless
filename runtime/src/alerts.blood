@@ -53,8 +53,8 @@ fn alert_widget(apk: Apk, mut vm: Vm, dialog: u64, parent: u64, kind: str) -> u6
     h
 }
 
-fn build_alert(apk: Apk, mut vm: Vm, builder: u64) -> u64 needs { Platform } fails { Error } {
-    let dialog = vm.alloc(ALERT)?
+fn build_alert(apk: Apk, mut vm: Vm, builder: u64, existing: u64 = 0) -> u64 needs { Platform } fails { Error } {
+    let dialog = if existing == 0 { vm.alloc(ALERT)? } else { existing }
     let ctx = vm.field(builder,"base")?
     let theme = vm.field(builder,"style")?
     new_dialog(apk,mut vm,dialog,ctx,theme)?
