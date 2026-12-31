@@ -4,6 +4,27 @@ const main = $('main-window'), dialog = $('dialog'), shade = $('shade');
 const width = 390, height = 620;
 const controls = new Map();
 const images = new Map();
+const sounds = new Map();
+
+function playEffect(id, blob) {
+  if (sounds.has(id)) return;
+  if (sounds.size >= 8) {
+    $('status').textContent = 'Too many simultaneous sounds.';
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  const clip = new Audio(url);
+  const release = () => {
+    URL.revokeObjectURL(url);
+    if (sounds.get(id) === clip) sounds.delete(id);
+  };
+  sounds.set(id, clip);
+  clip.onended = release;
+  clip.play().catch(() => {
+    if (sounds.get(id) === clip) $('status').textContent = 'Could not play this sound. Check site audio permissions.';
+    release();
+  });
+}
 const scrollAreas = [];
 let drag = null;
 let engine, apk, started, watchdog, clock, nextFile;
@@ -28,6 +49,8 @@ function stop(message, error = false) {
   engine = nextFile = null;
   pending = seq = keyTarget = 0;
   held.clear();
+  for (const clip of sounds.values()) { clip.pause(); URL.revokeObjectURL(clip.src); }
+  sounds.clear();
   pointer = drag = null;
   scrollAreas.length = 0;
   screen.classList.remove('touch', 'pannable');
@@ -188,7 +211,7 @@ function draw(node, active, parent = main, inherited = 0, alpha = 1) {
   for (const child of node.children) draw(child, active, parent, target, alpha * v.alpha);
 }
 
-function show({op, frame, timing, error, images: added, activeImages}) {
+function show({op, frame, timing, error, images: added, activeImages, effects}) {
   clearTimeout(watchdog);
   if (error) return stop(apk.name + ' · ' + error, true);
   if (nextFile) {
@@ -213,6 +236,7 @@ function show({op, frame, timing, error, images: added, activeImages}) {
     fit();
     screen.focus({preventScroll: true});
   }
+  for (const [id, blob] of effects) playEffect(id, blob);
   const title = frame.label || frame.package;
   if ($('name').textContent !== title) $('name').textContent = $('name').title = title;
   const active = new Set();

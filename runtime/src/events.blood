@@ -1,6 +1,7 @@
 namespace droidless
 
 fn event(apk: Apk, mut vm: Vm, action: str, id: u64, text: str) needs { Platform } fails { Error } {
+    vm.effects.clear()
     if action == "--key" {
         if keycode(text) == 0 { fail problem("unsupported key $text") }
         let h = vm.key_target()?

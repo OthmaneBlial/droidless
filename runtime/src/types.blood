@@ -190,6 +190,7 @@ fn platform_parent(ty: str) -> str {
         | "Landroid/widget/Switch;"
         | "Landroid/widget/ToggleButton;" => "Landroid/widget/CompoundButton;"
         "Landroid/app/DatePickerDialog;" => "Landroid/app/AlertDialog;"
+        "Landroid/text/method/LinkMovementMethod;" => "Landroid/text/method/ScrollingMovementMethod;"
         "Landroid/widget/DatePicker;" => "Landroid/widget/FrameLayout;"
         "Landroid/app/AlertDialog;" => "Landroid/app/Dialog;"
         "Landroid/widget/NumberPicker;" => "Landroid/widget/LinearLayout;"

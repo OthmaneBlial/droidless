@@ -18,6 +18,7 @@ const start = () => {
 assert.throws(() => engine.open(counter.subarray(0, 100), 390, 844), /format:/);
 const screen = start();
 const button = all(screen.tree).find(n => n.view.text === 'Increment');
+assert.throws(() => engine.effect(button.handle), /Invalid media size/);
 const clicked = engine.event('click', button.handle);
 assert.equal(clicked.tree.children[0].view.text, '1');
 assert.match(clicked.trace, /->onClick\(Landroid\/view\/View;\)V/);

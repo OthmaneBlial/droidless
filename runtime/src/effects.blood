@@ -1,0 +1,81 @@
+namespace droidless
+
+const MEDIA_PLAYER: str = "Landroid/media/MediaPlayer;"
+
+// Short, untagged MPEG-1 Layer III effects. Check every frame before host decoding.
+fn check_effect(bytes: [u8]) fails { Error } {
+    if bytes.len() < 4 || bytes.len() > 128*1024 { fail problem("unsupported audio size") }
+    let rates: Vec<u64> = [44100,48000,32000]
+    let kbps: Vec<u64> = [0,32,40,48,56,64,80,96,112,128,160,192,224,256,320,0]
+    let rate = 0u64
+    let at = 0u64
+    let samples = 0u64
+    while at < bytes.len() {
+        if bytes.len()-at < 4 || bytes[at] != 255 || (bytes[at+1] & 254) != 250 {
+            fail problem("unsupported audio encoding (expected untagged MPEG-1 Layer III)")
+        }
+        let header = bytes[at+2].to_u64()
+        let k = kbps[header >> 4]
+        let n = (header >> 2) & 3
+        if n == 3 || k == 0 { fail format_error("invalid MP3 frame header") }
+        if rate == 0 { rate = rates[n] }
+        if rate != rates[n] { fail format_error("inconsistent MP3 sample rate") }
+        samples += 1152
+        if samples > 3*rate { fail problem("audio effects limited to three seconds") }
+        at += 144000*k/rate + ((header >> 1) & 1)
+    }
+    if at != bytes.len() { fail format_error("truncated MP3 frame") }
+}
+
+fn media_player(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let h = reg(args,0)?
+    if sig == "create(Landroid/content/Context;I)Landroid/media/MediaPlayer;" {
+        if !apk.is_a(vm.get(h)?.ty,"Landroid/content/Context;") { fail problem("expected media Context") }
+        let id = reg(args,1)?
+        let path = apk.resources.string(id)?
+        let .Some(data) = apk.files.get_view(path) else { fail resource_fault(id) }
+        if !path.starts_with("res/") || !path.ends_with(".mp3") { fail problem("unsupported audio resource $path") }
+        check_effect(data.view_of())?
+        let player = vm.alloc(MEDIA_PLAYER)?
+        vm.set_text(player,move path)?
+        return .Some(single(player))
+    }
+    if sig == "start()V" {
+        if vm.get(h)?.text.is_empty() { fail thrown("IllegalStateException","unprepared media player") }
+        if !vm.effects.contains(h) {
+            if vm.effects.len() >= 4 { fail problem("too many simultaneous effects") }
+            vm.effects.push(h)
+        }
+        return .Some(ResultWord {})
+    }
+    .None
+}
+
+// Only a player started by the current DEX event can request a copy of its packaged effect.
+@export("droidless_effect")
+pub fn read_effect(handle: u64, player: u64, mut out: [u8]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0 }
+    let n = 0u64
+    let i = s.vm.id(player) ?? NONE
+    if i < s.vm.heap.len() && s.vm.effects.contains(player) && s.vm.heap[i].ty == MEDIA_PLAYER && s.apk is .Some(app) {
+        if app.files.get_view(s.vm.heap[i].text) is .Some(data) {
+            n = data.len()
+            if out.len() >= n { for j in 0..n { out[j] = data[j] } }
+        }
+    }
+    if std.hot.try_box_put(handle,move s).is_some() { return 0 }
+    n.to_u32()
+}
+
+test "audio effects require consistent bounded MP3 frames" {
+    let bytes = Vec.filled<u8>(417,0)
+    bytes[0] = 255
+    bytes[1] = 251
+    bytes[2] = 144
+    check_effect(bytes.view_of())?
+    assert (try check_effect(bytes[0..416])) is .Err(_)
+    bytes[2] = 156
+    assert (try check_effect(bytes.view_of())) is .Err(_)
+    bytes[2] = 0
+    assert (try check_effect(bytes.view_of())) is .Err(_)
+}

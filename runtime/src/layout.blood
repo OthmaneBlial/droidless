@@ -290,6 +290,18 @@ fn node_json(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64) fails { Error
     render_node(vm,h,rect,mut out,depth,mut anchor,Clips { paint:rect, input:rect })?
 }
 
+// A platform button has a light bezel unless the guest supplies its own surface.
+// Respect explicit foreground colors even for apps designed for a dark theme.
+fn view_json(v: View, control: i32) -> str {
+    if control == 1 && !v.has_background && v.background == 0 && ink(v.text_color,0) == 0xff20212a {
+        let dark = v.clone()
+        dark.has_background = true
+        dark.background = 0xff303743
+        return std.json.encode(dark)
+    }
+    std.json.encode(v)
+}
+
 fn render_node(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64, mut anchor: Rect, clips: Clips, inherited: u64 = 0xff20212a) fails { Error } {
     if depth > 128 || out.len() > 32 * MIB { fail problem("view snapshot limit reached") }
     let v = vm.view(h)?
@@ -314,7 +326,7 @@ fn render_node(vm: Vm, h: u64, rect: Rect, mut out: str, depth: u64, mut anchor:
     let options = if control >= 5 { "\"choice\":${std.json.encode(choice(vm,h)?)}, " } else { "" }
     if scroll_axis(v.kind) != 0 && vm.field(h,"scrollLimit")? != 0 { options.push("\"scroll\":${scroll_axis(v.kind)},") }
     if !encloses(clips.paint,rect) || !encloses(clips.input,rect) { options.push("\"clips\":${std.json.encode(clips)},") }
-    out.push("{${options}\"foreground\":$foreground,\"handle\":$h,\"live\":$live,\"control\":$control,\"target\":$target,\"view\":${std.json.encode(v)},\"rect\":${std.json.encode(rect)},\"children\":[")
+    out.push("{${options}\"foreground\":$foreground,\"handle\":$h,\"live\":$live,\"control\":$control,\"target\":$target,\"view\":${view_json(v,control)},\"rect\":${std.json.encode(rect)},\"children\":[")
     let rects = displayed(vm, h, rect)?
     let children = vm.get(h)?.items
     let padded = clips.padded(vm,h,rect)?
@@ -411,4 +423,14 @@ test "drawing flags and XML never widen inherited touch bounds" {
         let xml = call(apk,mut vm,ty,"xml(Landroid/app/Activity;)Landroid/view/View;",[activity])?.bits
         assert vm.default_field(xml,"clipChildren",1)? == 0 && vm.default_field(xml,"clipToPadding",1)? == 0
     }
+}
+
+test "a light button label gets an adaptive surface only when the APK omitted its own" {
+    let v = new_view("Button")
+    v.text_color = 0xffffffff
+    let dark = std.json.decode<View>(view_json(v,1))?
+    assert dark.has_background && dark.background == 0xff303743 && dark.text_color == v.text_color
+    assert !v.has_background && view_json(v,2) == std.json.encode(v)
+    v.has_background = true
+    assert view_json(v,1) == std.json.encode(v)
 }

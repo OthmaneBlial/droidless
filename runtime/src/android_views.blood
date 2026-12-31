@@ -29,7 +29,7 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
     match sig {
         "setOnCreateContextMenuListener(Landroid/view/View$$OnCreateContextMenuListener;)V" => vm.set(a,"contextMenu",b)?
         "setMovementMethod(Landroid/text/method/MovementMethod;)V" => {
-            if b != 0 && vm.get(b)?.ty != "Landroid/text/method/ScrollingMovementMethod;" { fail problem("unsupported text movement method") }
+            if b != 0 && !apk.is_a(vm.get(b)?.ty,"Landroid/text/method/ScrollingMovementMethod;") { fail problem("unsupported text movement method") }
             vm.set(a,"movement",b)?
             vm.views[i].scroll_text = b != 0
         }

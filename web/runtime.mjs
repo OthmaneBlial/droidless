@@ -43,22 +43,25 @@ function runtime(instance) {
     handle = 0n;
   }
 
+  function transfer(copy, id, type, limit) {
+    const length = copy(handle, BigInt(id), 0, 0);
+    if (!length || length > limit) throw Error('Invalid media size.');
+    const ptr = api.blood_alloc(length, 16) >>> 0;
+    if (!ptr) throw Error('Cannot allocate media buffer.');
+    try {
+      if (copy(handle, BigInt(id), ptr, length) !== length) throw Error('Cannot copy guest media.');
+      const bytes = new Uint8Array(api.memory.buffer, ptr, length);
+      // Only icons serialized by Blood start with '<'. Raw images are limited to PNG, JPEG and WebP.
+      return new Blob([bytes], {type: type || (bytes[0] === 60 ? 'image/svg+xml' : '')});
+    } finally {
+      api.blood_free(ptr, length);
+    }
+  }
+
   return {
     close,
-    image(id) {
-      const length = api.droidless_image(handle, BigInt(id), 0, 0);
-      if (!length || length > 16 * 1024 * 1024) throw Error('Invalid image size.');
-      const ptr = api.blood_alloc(length, 16) >>> 0;
-      if (!ptr) throw Error('Cannot allocate image buffer.');
-      try {
-        if (api.droidless_image(handle, BigInt(id), ptr, length) !== length) throw Error('Cannot copy the bitmap.');
-        const bytes = new Uint8Array(api.memory.buffer, ptr, length);
-        // Only icons serialized by Blood start with '<'. Raw input is limited to PNG, JPEG and WebP.
-        return new Blob([bytes], {type: bytes[0] === 60 ? 'image/svg+xml' : ''});
-      } finally {
-        api.blood_free(ptr, length);
-      }
-    },
+    image(id) { return transfer(api.droidless_image, id, '', 16 * 1024 * 1024); },
+    effect(id) { return transfer(api.droidless_effect, id, 'audio/mpeg', 128 * 1024); },
     clock(elapsed, focused = false) {
       if (!api.droidless_time(handle, BigInt(Math.floor(elapsed)), focused)) throw Error('Clock update failed.');
     },

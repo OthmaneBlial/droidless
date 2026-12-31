@@ -166,6 +166,11 @@ static void step(NSWindow *window, NSArray *steps, NSUInteger i) {
                 continue;
             }
             if (action[@"error"] && ![(v.toolTip ?: @"") isEqualToString:action[@"error"]]) continue;
+            if (!allowed && !action[@"strike"] && [v isKindOfClass:NSButton.class] &&
+                ![v isKindOfClass:NSPopUpButton.class] &&
+                (!action[@"font"] || ((NSButton *)v).font.pointSize == [action[@"font"] doubleValue])) {
+                [labels addObject:((NSButton *)v).title];
+            }
             if ([v isKindOfClass:NSTextField.class] &&
                 (!allowed || !((NSTextField *)v).editable) &&
                 (!action[@"font"] || ((NSTextField *)v).font.pointSize == [action[@"font"] doubleValue])) {

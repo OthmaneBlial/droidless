@@ -244,6 +244,24 @@ async function corpus(browser) {
     }
     await page.check('#tracing');
     if (app.reopen) await page.check('#persist');
+    if (app.effects) await page.evaluate(() => {
+      const urls = new Map(), create = URL.createObjectURL, play = HTMLMediaElement.prototype.play;
+      window.effects = [];
+      URL.createObjectURL = blob => {
+        const url = create.call(URL, blob);
+        if (blob.type === 'audio/mpeg') urls.set(url, blob);
+        return url;
+      };
+      HTMLMediaElement.prototype.play = async function () {
+        const blob = urls.get(this.src);
+        this.muted = true;
+        await play.call(this);
+        if (blob && this.duration > 0) {
+          const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+          window.effects.push(new Uint8Array(digest).toHex());
+        }
+      };
+    });
     // Keep only the entry markers. A new frame replaces the on-screen trace.
     await page.evaluate(callbacks => {
       const trace = document.querySelector('#trace');
@@ -260,9 +278,16 @@ async function corpus(browser) {
     const box = await screen.boundingBox();
     const point = (x, y) => [box.x + x * box.width / 390, box.y + y * box.height / 620];
     const steps = app.reopen ? [...app.actions, {restart: true}, ...app.reopen] : app.actions;
+    async function checkCallbacks() {
+      assert.deepEqual(await page.evaluate(() => Array.from(window.missing)), [], app.file + ' callbacks');
+      if (app.effects) {
+        await page.waitForFunction(count => window.effects.length >= count, app.effects.length);
+        assert.deepEqual(await page.evaluate(() => window.effects), app.effects, app.file + ' packaged sound effects');
+      }
+    }
     for (const step of steps) {
       if (step.restart) {
-        assert.deepEqual(await page.evaluate(() => Array.from(window.missing)), [], app.file + ' callbacks');
+        await checkCallbacks();
         await page.reload();
         await page.check('#persist');
         await choose(page, file);
@@ -333,7 +358,7 @@ async function corpus(browser) {
       await page.locator('#stage[aria-busy=false]').waitFor();
       assert.equal(await page.locator('#status.error').count(), 0, await page.locator('#status').textContent());
     }
-    if (!app.reopen) assert.deepEqual(await page.evaluate(() => Array.from(window.missing)), [], app.file + ' callbacks');
+    if (!app.reopen) await checkCallbacks();
     console.log('PASS Chrome', app.file, steps.filter(s => 'expect' in s || s.background));
   }
   // Open a working APK again in the same page after the last rejection.

@@ -63,6 +63,12 @@ The RPN check chooses **Refuse** in a disposable session. It reaches the missing
 
 Indices start at zero. Use `--trace-framework` to inspect calls and `--trace-bytecode` to prove the app entered its own listener. The hosts connect real controls to this interface. The browser does not implement application arithmetic or note editing rules.
 
+## Packaged effects
+
+[`MediaPlayer.create(context, resourceId)`](../runtime/src/effects.blood) resolves an APK resource. It accepts short untagged MPEG-1 Layer III clips up to three seconds and 128 KiB. Blood checks the frame lengths and sample rate. Only a guest `start()` event exposes that clip to the host. There is no URL or ambient file input.
+
+Hayago's one-minute preset exercises its DEX countdown, turn switch and reset dialog. The Chrome test starts muted playback and checks the three clip hashes against the original APK. AppKit background tests decode with NSSound and suppress output. Headless checks do not play audio. Streaming, seeking, looping and external links are outside this subset.
+
 ## State and time
 
 [Files and SQLite](storage.md) support persistence in the Notepad scenario. Named database connections share committed package files, including in an ephemeral session. A transaction fails on commit if another connection changed its file. The [civil clock](../runtime/src/calendar.blood) uses UTC and a subset of Gregorian fields. Currency selection currently covers USD and GBP. [Scheduling](threading.md) drives callbacks and animations. The guest clipboard is local to the session. A guest `System.exit` stops that session and carries its status back to the host.

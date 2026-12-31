@@ -572,9 +572,86 @@
       "origin": "third-party",
       "artifact_url": "https://f-droid.org/repo/com.biotstoiq.hayago_21.apk",
       "file": "HayaGo.apk",
-      "status": "blocked",
-      "blocker": "unsupported API Landroid/media/MediaPlayer;->create(Landroid/content/Context;I)Landroid/media/MediaPlayer;",
-      "location": "Lcom/biotstoiq/hayago/MainActivity;->onCreate(Landroid/os/Bundle;)V (DEX 1, pc 0x007d)"
+      "status": "interactive-subset",
+      "notes": "Select Bullet (1 min), save, go Back, run and switch both clocks, pause, confirm Reset and reopen with the saved preset.",
+      "actions": [
+        {
+          "expect": "10:00",
+          "count": 2
+        },
+        {
+          "click": "⚙"
+        },
+        {
+          "expect": "General"
+        },
+        {
+          "choose": [
+            1,
+            1
+          ]
+        },
+        {
+          "click": "Save"
+        },
+        {
+          "back": true
+        },
+        {
+          "expect": "01:00",
+          "count": 2
+        },
+        {
+          "click": "⏯",
+          "wait_ms": 1160
+        },
+        {
+          "tap": [
+            195,
+            80
+          ],
+          "wait_ms": 1160
+        },
+        {
+          "click": "⏯"
+        },
+        {
+          "expect": "00:59",
+          "count": 2
+        },
+        {
+          "click": "⟳"
+        },
+        {
+          "expect": "Are you sure?"
+        },
+        {
+          "click": "Yes"
+        },
+        {
+          "expect": "01:00",
+          "count": 2
+        }
+      ],
+      "reopen": [
+        {
+          "expect": "01:00",
+          "count": 2
+        }
+      ],
+      "callbacks": [
+        "Lcom/biotstoiq/hayago/MainActivity;->lambda$onCreate$0$MainActivity(Landroid/view/View;)V",
+        "Lcom/biotstoiq/hayago/SettingsActivity;->lambda$onCreate$9$SettingsActivity(Landroid/content/SharedPreferences$Editor;Landroid/view/View;)V",
+        "Lcom/biotstoiq/hayago/MainActivity$1;->onTick()V",
+        "Lcom/biotstoiq/hayago/MainActivity;->ticky()V",
+        "Lcom/biotstoiq/hayago/MainActivity;->lambda$onCreate$8$MainActivity(Landroid/view/View;)V",
+        "Lcom/biotstoiq/hayago/MainActivity;->lambda$onCreate$2$MainActivity(Landroid/content/DialogInterface;I)V"
+      ],
+      "effects": [
+        "82565b83236954f57b935a90c0879310a49f6ccb21218bb57180a3cbb78ac0b7",
+        "79f4cc2a8048a7fba335ca059d077dd70520b2c053fac505af64dc1963ce02c1",
+        "82565b83236954f57b935a90c0879310a49f6ccb21218bb57180a3cbb78ac0b7"
+      ]
     },
     {
       "package": "com.ath0.rpn",

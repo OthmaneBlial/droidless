@@ -6,10 +6,11 @@ extern uint32_t droidless_directory(const uint8_t *, size_t);
 extern void droidless_release_root(uint32_t);
 extern bool droidless_time(uint64_t, uint64_t, bool);
 extern uint32_t droidless_event(uint64_t, const uint8_t *, size_t, uint64_t, const uint8_t *, size_t);
+extern uint32_t droidless_effect(uint64_t, uint64_t, uint8_t *, size_t);
 extern uint32_t droidless_image(uint64_t, uint64_t, uint8_t *, size_t);
 extern uint32_t droidless_read(uint64_t, uint8_t *, size_t);
 
-typedef struct { uint64_t session; void *window; int status; bool picker, consumed; uint64_t keyTarget; double origin, wake; } Surface;
+typedef struct { uint64_t session; void *window; int status; bool picker, consumed; uint64_t keyTarget; double origin, wake; NSMutableDictionary<NSNumber *, NSSound *> *sounds; } Surface;
 
 static void drawNode(Surface *s, NSDictionary *node, size_t parentTarget, double alpha) {
     NSDictionary *v = node[@"view"], *r = node[@"rect"];
@@ -63,6 +64,26 @@ static void drawNode(Surface *s, NSDictionary *node, size_t parentTarget, double
     for (NSDictionary *child in node[@"children"]) drawNode(s, child, view.click_target, view.alpha);
 }
 
+static bool playEffects(Surface *s, NSArray *handles) {
+    if (!handles.count) return true;
+    for (NSNumber *key in s->sounds.allKeys) {
+        if (!s->sounds[key].playing) [s->sounds removeObjectForKey:key];
+    }
+    for (NSNumber *key in handles) {
+        if (s->sounds[key]) continue;
+        size_t n = droidless_effect(s->session, key.unsignedLongLongValue, NULL, 0);
+        if (!n || n > 128 * 1024) return false;
+        NSMutableData *data = [NSMutableData dataWithLength:n];
+        if (droidless_effect(s->session, key.unsignedLongLongValue, data.mutableBytes, n) != n) return false;
+        NSSound *sound = [[NSSound alloc] initWithData:data];
+        if (!sound || sound.duration <= 0) return false;
+        if (getenv("DROIDLESS_BACKGROUND")) continue;
+        if (s->sounds.count >= 8 || ![sound play]) return false;
+        s->sounds[key] = sound;
+    }
+    return true;
+}
+
 static int refresh(Surface *s, bool options) {
     uint32_t size = droidless_read(s->session, NULL, 0);
     NSMutableData *data = [NSMutableData dataWithLength:size];
@@ -82,6 +103,11 @@ static int refresh(Surface *s, bool options) {
         s->status = 1;
     }
     if (frame[@"tree"] == NSNull.null && !s->picker) return 0;
+    if (!playEffects(s, frame[@"effects"])) {
+        fprintf(stderr, "DROIDLESS: could not play packaged audio effect\n");
+        s->status = 1;
+        return 0;
+    }
     if (!s->origin) s->origin = NSProcessInfo.processInfo.systemUptime - [frame[@"now"] doubleValue] / 1000;
     s->wake = [frame[@"wake"] longLongValue] < 0 ? 0 :
         s->origin + ([frame[@"now"] doubleValue] + [frame[@"wake"] doubleValue]) / 1000;
@@ -197,11 +223,12 @@ void droidless_alert(const uint8_t *message, size_t length) {
 
 int32_t droidless_window(uint64_t session, uint32_t width, uint32_t height) {
     @autoreleasepool {
-        Surface s = { .session = session };
+        Surface s = { .session = session, .sounds = [NSMutableDictionary dictionary] };
         s.window = dl_open("Droidless", width, height, &s, receive, 0);
         DroidlessHost *host = (__bridge DroidlessHost *)s.window;
         host.window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
         if (refresh(&s, false)) dl_run(s.window);
+        for (NSSound *sound in s.sounds.allValues) [sound stop];
         dl_destroy(s.window);
         return s.status;
     }

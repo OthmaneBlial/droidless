@@ -102,6 +102,12 @@ fn text_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<R
             text.clone()
         }
         "equals(Ljava/lang/Object;)Z" => return .Some(truth(b != 0 && vm.get(b)?.ty == owner && vm.get(b)?.text == text))
+        "concat(Ljava/lang/String;)Ljava/lang/String;" => {
+            let tail = vm.get(b)?.text
+            if tail.is_empty() { return .Some(single(a)) }
+            if text.len()+tail.len() > MIB { fail problem("String.concat size limit") }
+            "$text$tail"
+        }
         "matches(Ljava/lang/String;)Z" => return .Some(truth(full_match(vm.get(b)?.text,text)?.is_some()))
         "split(Ljava/lang/String;)[Ljava/lang/String;" | "split(Ljava/lang/String;I)[Ljava/lang/String;" => {
             let source = vm.get(b)?.text.clone()

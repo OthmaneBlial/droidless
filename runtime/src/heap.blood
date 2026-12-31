@@ -38,6 +38,7 @@ struct Vm {
     grant: u64 = 0
     documents: Vec<Document> = []
     image_bytes: u64 = 0
+    effects: Vec<u64> = []
     typed: Map<u64, Vec<Resolved>> = Map.new<u64, Vec<Resolved>>()
     parsers: Map<u64, Parser> = Map.new<u64, Parser>()
     patterns: Map<u64, regex.PcreMatcher> = Map.new<u64, regex.PcreMatcher>()
@@ -176,6 +177,7 @@ fn Vm.collect(mut vm: Vm) {
     vm.mark(mut marked, mut work, vm.application)
     if vm.now >= vm.toast_until { vm.toast = 0 }
     vm.mark(mut marked, mut work, vm.toast)
+    for h in vm.effects { vm.mark(mut marked, mut work, h) }
     for h in vm.dialogs { vm.mark(mut marked, mut work, h) }
     for h in vm.activities { vm.mark(mut marked, mut work, h) }
     for h in vm.starts { vm.mark(mut marked, mut work, h) }

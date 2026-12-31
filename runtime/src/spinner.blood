@@ -20,8 +20,10 @@ fn array_adapter(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
             let list = vm.alloc("Ljava/util/ArrayList;")?
             vm.set(a,"entries",list)?
         }
-        "<init>(Landroid/content/Context;I[Ljava/lang/Object;)V" => {
-            let entries = reg(args,3)?
+        "<init>(Landroid/content/Context;I[Ljava/lang/Object;)V" |
+        "<init>(Landroid/content/Context;II[Ljava/lang/Object;)V" => {
+            let entries = reg(args,args.len()-1)?
+            if args.len() == 5 { vm.set(a,"textView",reg(args,3)?)? }
             let ty = vm.get(entries)?.ty.clone()
             if !ty.starts_with("[L") { fail problem("unsupported ArrayAdapter data $ty") }
             vm.set(a,"context",b)?
@@ -50,11 +52,13 @@ fn array_adapter(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
             if sig.starts_with("getDrop") { row = vm.default_field(a,"dropRow",row)? }
             let view = reg(args,2)?
             if view == 0 { view = resource_row(apk,mut vm,context,row)? }
-            if !apk.is_a(vm.get(view)?.ty,"Landroid/widget/TextView;") { fail problem("ArrayAdapter row must be a TextView") }
+            let id = vm.field(a,"textView")?
+            let target = if id == 0 { view } else { vm.find(view,id)? }
+            if target == 0 || !apk.is_a(vm.get(target)?.ty,"Landroid/widget/TextView;") { fail problem("ArrayAdapter row needs a TextView") }
             let item = call(apk,mut vm,"","getItem(I)Ljava/lang/Object;",[a,b])?.bits
             let text = object_text(apk,mut vm,item)?
             let label = vm.string(text)?
-            let _ = call(apk,mut vm,"","setText(Ljava/lang/CharSequence;)V",[view,label])?
+            let _ = call(apk,mut vm,"","setText(Ljava/lang/CharSequence;)V",[target,label])?
             return .Some(single(view))
         }
         _ => return observer_api(apk,mut vm,ADAPTER,sig,args)?

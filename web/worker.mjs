@@ -80,6 +80,7 @@ async function receive(data) {
     const result = op === 'open' ? await open(data) : {frame: op === '--documents' ? select(text) : engine.event(op, id, text)};
     const current = new Set();
     result.images = [];
+    result.effects = (result.frame.effects || []).map(id => [id, engine.effect(id)]);
     collectImages(result.frame.underlay, current, result.images);
     collectImages(result.frame.tree, current, result.images);
     bitmaps = current;
