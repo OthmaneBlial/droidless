@@ -29,6 +29,7 @@ static void drawNode(Surface *s, NSDictionary *node, size_t parentTarget, double
         .gravity = [v[@"gravity"] unsignedIntValue],
         .key_listener = s->keyTarget == [node[@"handle"] unsignedLongLongValue],
         .image_scale = [v[@"image_scale"] intValue],
+        .input = node[@"input"], .hint = v[@"hint"],
         .choice = node[@"choice"], .radius = [v[@"radius"] floatValue],
         .x = [r[@"x"] floatValue], .y = [r[@"y"] floatValue],
         .width = [r[@"width"] floatValue], .height = [r[@"height"] floatValue],
@@ -124,7 +125,7 @@ static int refresh(Surface *s, bool options) {
     BOOL touch = [frame[@"touch"] boolValue], tracking = [frame[@"tracking"] boolValue];
     dl_dialog_begin_frame(s->window);
     dl_begin(s->window, title.UTF8String, !dialog && touch, !dialog && tracking);
-    NSDictionary *page = dialog ? frame[@"underlay"] : frame[@"tree"];
+    id page = dialog ? frame[@"underlay"] : frame[@"tree"];
     if (page != NSNull.null) drawNode(s, page, 0, 1);
     dl_end(s->window);
     if (dialog) {

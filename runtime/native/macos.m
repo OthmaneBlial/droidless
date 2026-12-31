@@ -12,7 +12,8 @@ typedef struct {
     size_t handle;
     uint32_t kind, enabled, editable, visible, foreground, background, has_background, gravity, key_listener;
     int32_t image_scale;
-    __unsafe_unretained NSDictionary *choice;
+    __unsafe_unretained NSDictionary *choice, *input;
+    __unsafe_unretained NSString *hint;
     __unsafe_unretained NSString *checkRole;
     BOOL checked;
     float radius;
@@ -153,8 +154,11 @@ static void wheelInput(NSView *surface, NSEvent *event) {
     if (!host.callback(host.context, 14, 0, data, NULL)) (host.owner ?: host).running = NO;
 }
 
+static NSColor *color(uint32_t argb);
 @interface DroidlessTextField : NSTextField
 @property BOOL decorated;
+@property BOOL selectOnFocus;
+@property unsigned highlight;
 @end
 @implementation DroidlessTextField
 - (NSView *)hitTest:(NSPoint)point {
@@ -170,6 +174,13 @@ static void wheelInput(NSView *surface, NSEvent *event) {
     int result = host.running ? host.callback(host.context, 10, (size_t)self.tag, NULL, NULL) : 0;
     if (!result) (host.owner ?: host).running = NO;
     if (result != 2) { [self abortEditing]; return NO; }
+    if (self.selectOnFocus) [self.currentEditor selectAll:nil];
+    NSTextView *editor = (NSTextView *)self.currentEditor;
+    if ([editor isKindOfClass:NSTextView.class]) {
+        NSMutableDictionary *selection = editor.selectedTextAttributes.mutableCopy;
+        selection[NSBackgroundColorAttributeName] = self.highlight ? color(self.highlight) : NSColor.selectedTextBackgroundColor;
+        editor.selectedTextAttributes = selection;
+    }
     return YES;
 }
 @end
@@ -493,6 +504,13 @@ void dl_view(void *opaque, const NativeView *node) {
         field.tag = (NSInteger)node->handle;
         field.enabled = node->enabled != 0;
         field.editable = node->editable != 0;
+        if (field.editable) {
+            field.selectOnFocus = [node->input[@"select"] boolValue];
+            field.highlight = [node->input[@"highlight"] unsignedIntValue];
+            unsigned hint = [node->input[@"hint"] unsignedIntValue];
+            field.placeholderAttributedString = [[NSAttributedString alloc] initWithString:node->hint ?: @""
+                attributes:@{NSForegroundColorAttributeName:hint ? color(hint) : NSColor.placeholderTextColor}];
+        }
         if (!field.editable) field.lineBreakMode = NSLineBreakByWordWrapping;
         field.selectable = node->editable != 0;
         field.font = viewFont(node);

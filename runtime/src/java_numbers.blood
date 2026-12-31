@@ -241,6 +241,7 @@ fn math_api(sig: str, args: [u64]) -> ResultWord fails { Error } {
         "log10(D)D" => x.log10()
         "exp(D)D" => x.exp()
         "floor(D)D" => x.floor()
+        "rint(D)D" => x.round_ties_even()
         "ceil(D)D" => x.ceil()
         "toRadians(D)D" => x * 0.017453292519943295
         "toDegrees(D)D" => x * 57.29577951308232

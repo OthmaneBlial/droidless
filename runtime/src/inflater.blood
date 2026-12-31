@@ -205,7 +205,8 @@ fn perform_click(apk: Apk, mut vm: Vm, h: u64) -> bool needs { Platform } fails 
 fn click_text(apk: Apk, mut vm: Vm, text: str) needs { Platform } fails { Error } {
     for h in vm.reachable()? {
         let i = vm.view_id(h)?
-        if vm.views[i].text == text || vm.views[i].content_description == text {
+        if vm.views[i].text == text || vm.views[i].content_description == text ||
+            (vm.field(h,"allCaps")? != 0 && std.text.ascii_upper_str(vm.views[i].text) == text) {
             let target = h
             while target != 0 {
                 if perform_click(apk, mut vm, target)? { return }
@@ -236,8 +237,5 @@ fn set_input(apk: Apk, mut vm: Vm, h: u64, text: str) needs { Platform } fails {
         vm.set(h,"errorText",0)?
         vm.views[i].error_text = ""
     }
-    change_text(apk, mut vm, h, text)?
-    let cursor = units(vm.views[i].text)
-    vm.set(h,"selection",cursor)?
-    vm.set(h,"selectionEnd",cursor)?
+    input_text(apk,mut vm,h,text)?
 }

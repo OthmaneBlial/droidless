@@ -1,6 +1,17 @@
 namespace droidless
 
 fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> ResultWord fails { Error } {
+    if owner == TYPEFACE && s.op == 0x62 && f.key.ends_with(":Landroid/graphics/Typeface;") {
+        let bits = match f.name {
+            "DEFAULT" | "SANS_SERIF" => 0u64
+            "DEFAULT_BOLD" => 1u64
+            "SERIF" => 4u64
+            "MONOSPACE" => 8u64
+            _ => fail problem("unsupported field $owner->${f.key}")
+        }
+        return single(face(mut vm,bits)?)
+    }
+    if owner == JSON_OBJECT && f.key == "NULL:Ljava/lang/Object;" && s.op == 0x62 { return single(shared_object(mut vm,JSON_NULL)?) }
     if owner == FILE && s.op == 0x62 {
         if f.key == "separator:Ljava/lang/String;" { return single(vm.intern("/")?) }
         if f.key == "pathSeparator:Ljava/lang/String;" { return single(vm.intern(":")?) }
@@ -161,6 +172,13 @@ fn platform_field(apk: Apk, mut vm: Vm, owner: str, f: Field, s: Step) -> Result
 
 fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultWord needs { Platform } fails { Error } {
     let a = if args.len() > 0 { args[0] } else { 0u64 }
+    if owner == "Landroid/provider/Settings$$Global;" && sig == "getFloat(Landroid/content/ContentResolver;Ljava/lang/String;F)F" {
+        let _ = vm.get(a)?
+        let key = vm.get(reg(args,1)?)?.text
+        // Private virtual settings. No host configuration is exposed to guests.
+        if key == "animator_duration_scale" { return float32(1.0) }
+        return single(reg(args,2)?)
+    }
     if owner == "Ljava/lang/Character;" {
         let space = a == 32 || a == 0x1680 || (a >= 0x2000 && a <= 0x200a && a != 0x2007) ||
             a == 0x2028 || a == 0x2029 || a == 0x205f || a == 0x3000
@@ -170,6 +188,14 @@ fn framework(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> ResultW
         if sig == "isSpaceChar(C)Z" || sig == "isSpaceChar(I)Z" {
             return truth(space || a == 0xa0 || a == 0x2007 || a == 0x202f)
         }
+    }
+    if owner == TYPEFACE {
+        if sig == "getStyle()I" { return single(vm.get(a)?.bits & 3) }
+        if sig == "isBold()Z" { return truth(vm.get(a)?.bits & 1 != 0) }
+        if sig == "isItalic()Z" { return truth(vm.get(a)?.bits & 2 != 0) }
+    }
+    if owner == JSON_ARRAY || owner == JSON_OBJECT || owner == JSON_NULL {
+        if json_api(mut vm,owner,sig,args)? is .Some(v) { return v }
     }
     if owner == ALERT_CLICK && sig == "onClick(Landroid/view/View;)V" {
         alert_press(mut vm,a)?

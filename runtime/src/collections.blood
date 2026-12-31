@@ -395,6 +395,15 @@ fn collections(apk: Apk, mut vm: Vm, ty: str, sig: str, args: [u64]) -> Option<R
     if ty.starts_with("Ldroidless/runtime/Unmodifiable") { return readonly(apk, mut vm, sig, args)? }
     if ty == "Ljava/util/Collections;" {
         match sig {
+            "singleton(Ljava/lang/Object;)Ljava/util/Set;" | "singletonList(Ljava/lang/Object;)Ljava/util/List;" => {
+                let set = sig.starts_with("singleton(")
+                let items = vm.alloc(if set { "Ljava/util/HashSet;" } else { "Ljava/util/ArrayList;" })?
+                let i = vm.id(items)?
+                vm.heap[i].items.push(h)
+                let view = vm.alloc(if set { "Ldroidless/runtime/UnmodifiableSet;" } else { "Ldroidless/runtime/UnmodifiableRandomAccessList;" })?
+                vm.set(view,"backing",items)?
+                return .Some(single(view))
+            }
             "reverse(Ljava/util/List;)V" => {
                 let n = call(apk, mut vm,"","size()I",[h])?.bits
                 if n > 1000000 { fail problem("list size limit") }

@@ -13,12 +13,93 @@ fn Vm.buffer(mut vm: Vm, h: u64) -> u64 fails { Error } {
     fresh
 }
 
-fn change_text(apk: Apk, mut vm: Vm, h: u64, text: str, append: bool = false) needs { Platform } fails { Error } {
+const INPUT_FILTER: str = "filter(Ljava/lang/CharSequence;IILandroid/text/Spanned;II)Ljava/lang/CharSequence;"
+
+// Hosts give us the complete field. Find the changed span on UTF-8 boundaries,
+// then convert only the indices passed to Android into UTF-16 code units.
+fn edit_range(before: str, text: str) -> (u64,u64,u64) {
+    let lo = 0u64
+    while lo < before.len() && lo < text.len() && before.byte(lo) == text.byte(lo) { lo += 1 }
+    lo = text.floor_char_boundary(lo)
+    let old = before.len()
+    let end = text.len()
+    while old > lo && end > lo && before.byte(old-1) == text.byte(end-1) {
+        old -= 1
+        end -= 1
+    }
+    while !text.is_char_boundary(end) {
+        end += 1
+        old += 1
+    }
+    (lo,old,end)
+}
+
+fn digits(input: str, alphabet: str, flags: u64 = 0, left: str = "", right: str = "") -> str {
+    let out = ""
+    let dot = left.contains(".") || right.contains(".")
+    let i = 0u64
+    while i < input.len() {
+        let end = next_char(input,i)
+        let ch = input[i..end]
+        if flags == 0 {
+            if alphabet.contains(ch) { out.push(ch) }
+        } else if ch == "." && flags & 8192 != 0 && !dot {
+            dot = true
+            out.push(ch)
+        } else if (ch == "-" || ch == "+") && flags & 4096 != 0 && left.is_empty() && out.is_empty() &&
+            !right.starts_with("+") && !right.starts_with("-") { out.push(ch) }
+        else if ch.len() == 1 && ch.byte(0) >= 48 && ch.byte(0) <= 57 { out.push(ch) }
+        i = end
+    }
+    out
+}
+
+fn input_text(apk: Apk, mut vm: Vm, h: u64, text: str) needs { Platform } fails { Error } {
+    let before = vm.view(h)?.text.clone()
+    let (lo,old,end) = edit_range(before,text)
+    let start = units(before[0..lo])
+    let count = units(before[lo..old])
+    let insertion = text[lo..end].clone()
+    let filters = vm.field(h,"filters")?
+    if filters != 0 {
+        let chain = vm.get(filters)?.items.clone()
+        let dest = vm.buffer(h)?
+        for cb in chain {
+            let source = vm.string(insertion.clone())?
+            let replacement = call(apk,mut vm,"",INPUT_FILTER,[cb,source,0,units(insertion),dest,start,start+count])?.bits
+            if replacement != 0 { insertion = object_text(apk,mut vm,replacement)? }
+        }
+    }
+    let key = vm.field(h,"keyListener")?
+    let flags = vm.field(h,"decimalInput")?
+    if key != 0 && vm.get(key)?.ty == "Landroid/text/method/DigitsKeyListener;" {
+        insertion = digits(insertion,vm.get(key)?.text)
+    } else if flags != 0 {
+        insertion = digits(insertion,"",flags,before[0..lo],before[old..before.len()])
+    }
+    if insertion == before[lo..old] { return }
+    let value = "${before[0..lo]}$insertion${before[old..before.len()]}"
+    change_text(apk,mut vm,h,value,false,start,count,units(insertion))?
+}
+
+test "minimal UTF-8 edits retain common text around Unicode scalars and numeric filters respect surrounding digits" {
+    let (a,b,c) = edit_range("α🙂α","α😉α")
+    assert a == 2 && b == 6 && c == 6
+    let (l,r,s) = edit_range("éΩ","éûΩ")
+    assert l == 2 && r == 2 && s == 4
+    assert digits("-1,2.3.4","",12290) == "-12.34"
+    assert digits("+.34","",12290,"1",".2") == "34"
+    assert digits("९.२z","०१२३४५६७८९") == "९२"
+}
+
+fn change_text(apk: Apk, mut vm: Vm, h: u64, text: str, append: bool = false,
+    offset: u64 = 0, removed: u64 = 0, inserted: u64 = 0) needs { Platform } fails { Error } {
     let i = vm.view_id(h)?
     let before = vm.views[i].text.clone()
-    let start = if append { units(before) } else { 0u64 }
-    let count = if append { 0u64 } else { units(before) }
-    let after = units(text)
+    let editing = removed+inserted > 0
+    let start = if append { units(before) } else { offset }
+    let count = if editing { removed } else if append { 0u64 } else { units(before) }
+    let after = if editing { inserted } else { units(text) }
     if text.len() + (if append { before.len() } else { 0u64 }) > MIB { fail problem("TextView length limit") }
     let observers = vm.field(h, "watchers")?
     let listeners: Vec<u64> = []
@@ -40,10 +121,15 @@ fn change_text(apk: Apk, mut vm: Vm, h: u64, text: str, append: bool = false) ne
         }
     } else {
         vm.views[i].text = text.clone()
-        if buffer != 0 {
+        if editing && buffer != 0 { vm.set_text(buffer,text.clone())? }
+        else if buffer != 0 {
             vm.set(buffer,"editor",0)?
             vm.set(h,"buffer",0)?
         }
+    }
+    if editing {
+        vm.set(h,"selection",start+after)?
+        vm.set(h,"selectionEnd",start+after)?
     }
     if hooked || !listeners.is_empty() {
         let current = vm.buffer(h)?

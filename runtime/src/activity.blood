@@ -144,6 +144,7 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
         "getApplication()Landroid/app/Application;" => return .Some(single(vm.application))
         "getWindowManager()Landroid/view/WindowManager;" => return .Some(single(service_object(mut vm, h, "window")?))
         "finish()V" | "onBackPressed()V" => finish_activity(apk, mut vm, h)?
+        "isDestroyed()Z" => return .Some(single(vm.field(h,"destroyed")?))
         "isFinishing()Z" => return .Some(single(vm.field(h, "finishing")?))
         _ => return .None
     }
@@ -173,6 +174,12 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
         if graphics_api(apk, mut vm, owner, sig, args)? is .Some(v) { return .Some(v) }
     }
     if owner == THEME { return style_api(apk, mut vm, owner, sig, args)? }
+    if sig == "getString(I[Ljava/lang/Object;)Ljava/lang/String;" &&
+        (owner == RESOURCES || apk.is_a(owner,"Landroid/content/Context;")) {
+        let template = apk.resources.string(reg(args,1)?)?
+        let text = format_text(apk,mut vm,template,reg(args,2)?)?
+        return vm_reply(mut vm,move text)?
+    }
     if owner == RESOURCES { return resource_api(apk, mut vm, sig, args)? }
     if owner == TYPED_VALUE { return typed_value_api(mut vm, sig, args)? }
     if owner == TYPED_ARRAY { return typed_api(apk, mut vm, sig, args)? }

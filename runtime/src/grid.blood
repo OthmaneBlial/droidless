@@ -9,6 +9,11 @@ fn change_focus(apk: Apk, mut vm: Vm, next: u64) needs { Platform } fails { Erro
         let _ = call(apk, mut vm, "", "onFocusChanged(ZILandroid/graphics/Rect;)V", [prev, 0, 0, 0])?
     }
     if next != 0 && vm.focus == next {
+        if vm.field(next,"selectAllFocus")? != 0 {
+            vm.set(next,"selection",0)?
+            let end = units(vm.view(next)?.text)
+            vm.set(next,"selectionEnd",end)?
+        }
         let _ = call(apk, mut vm, "", "onFocusChanged(ZILandroid/graphics/Rect;)V", [next, 1, 0, 0])?
     }
 }

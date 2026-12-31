@@ -77,6 +77,18 @@ fn array_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> 
     let i = vm.id(h)?
     let n = vm.heap[i].items.len()
     match sig {
+        "copyOf([Ljava/lang/Object;I)[Ljava/lang/Object;" | "copyOfRange([Ljava/lang/Object;II)[Ljava/lang/Object;" => {
+            let range = sig.starts_with("copyOfRange")
+            let from = if range { b } else { 0u64 }
+            let end = if range { reg(args,2)? } else { b }
+            if range && from.to_i32() > end.to_i32() { fail thrown("IllegalArgumentException","reversed range") }
+            if from > n { fail thrown("ArrayIndexOutOfBoundsException","copy start") }
+            let ty = vm.heap[i].ty.clone()
+            if !is_ref(component(ty)?) { fail problem("expected object array") }
+            let dest = vm.array(ty,(end-from).to_i32())?
+            array_copy(apk,mut vm,[h,from,dest,0,std.num.min(n,end)-from])?
+            return .Some(single(dest))
+        }
         "clone()Ljava/lang/Object;" => {
             let ty = vm.heap[i].ty.clone()
             let copy = vm.array(ty, n.to_i32())?

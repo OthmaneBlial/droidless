@@ -1,5 +1,15 @@
 namespace droidless
 
+const TYPEFACE: str = "Landroid/graphics/Typeface;"
+
+fn face(mut vm: Vm, bits: u64) -> u64 fails { Error } {
+    let key = "typeface:$bits"
+    if vm.statics.lookup(key) is .Some(h) { return h }
+    let h = boxed(mut vm,TYPEFACE,bits)?
+    vm.statics.insert(key,h)
+    h
+}
+
 fn text_appearance(apk: Apk, mut vm: Vm, h: u64, context: u64, style: u64) needs { Platform } fails { Error } {
     let theme = call(apk, mut vm, "", GET_THEME, [context])?.bits
     let base = vm.get(theme)?.items.clone()
@@ -29,6 +39,58 @@ fn text_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
     let b = reg(args, 1) ?? 0
     let i = vm.view_id(h)?
     match sig {
+        "setInputType(I)V" | "setRawInputType(I)V" => {
+            let kind = b & 15
+            let variation = b & 4080
+            if (kind == 1 && (variation == 128 || variation == 144 || variation == 224)) || (kind == 2 && variation == 16) {
+                fail problem("unsupported password input")
+            }
+            if sig == "setInputType(I)V" {
+                vm.set(h,"keyListener",0)?
+                vm.set(h,"decimalInput",if kind == 2 { b } else { 0u64 })?
+            }
+            vm.set(h,"inputType",b)?
+        }
+        "getInputType()I" => return .Some(single(vm.field(h,"inputType")?))
+        "setImeOptions(I)V" => vm.set(h,"ime",b)?
+        "getImeOptions()I" => return .Some(single(vm.field(h,"ime")?))
+        "setSelectAllOnFocus(Z)V" => vm.set(h,"selectAllFocus",b)?
+        "setHighlightColor(I)V" => vm.set(h,"highlightColor",b)?
+        "getHighlightColor()I" => return .Some(single(vm.field(h,"highlightColor")?))
+        "getFilters()[Landroid/text/InputFilter;" => {
+            let filters = vm.field(h,"filters")?
+            if filters != 0 { return .Some(single(filters)) }
+            return .Some(single(vm.array("[Landroid/text/InputFilter;",0)?))
+        }
+        "setFilters([Landroid/text/InputFilter;)V" => {
+            if b == 0 || vm.get(b)?.ty != "[Landroid/text/InputFilter;" || vm.get(b)?.items.len() > 64 {
+                fail thrown("IllegalArgumentException","invalid filters")
+            }
+            vm.set(h,"filters",b)?
+        }
+        "setAllCaps(Z)V" => vm.text_option(h,"allCaps",b)?
+        "isAllCaps()Z" => return .Some(single(vm.field(h,"allCaps")?))
+        "setIncludeFontPadding(Z)V" => vm.text_option(h,"includeFontPadding",b)?
+        "getIncludeFontPadding()Z" => return .Some(single(vm.default_field(h,"includeFontPadding",1)?))
+        "setLines(I)V" => {
+            vm.text_option(h,"minLines",b)?
+            vm.text_option(h,"maxLines",b)?
+        }
+        "setTypeface(Landroid/graphics/Typeface;)V" | "setTypeface(Landroid/graphics/Typeface;I)V" => {
+            if b != 0 && vm.get(b)?.ty != TYPEFACE { fail problem("expected Typeface") }
+            let bits = if b == 0 { 0u64 } else { vm.get(b)?.bits }
+            vm.views[i].font_family = bits >> 2
+            vm.views[i].font_style = (reg(args,2) ?? bits) & 3
+            vm.invalidate_text(h)?
+        }
+        "getTypeface()Landroid/graphics/Typeface;" => {
+            let bits = vm.views[i].font_family*4+vm.views[i].font_style
+            return .Some(single(face(mut vm,bits)?))
+        }
+        "setHintTextColor(I)V" => {
+            let list = boxed(mut vm,COLORS,b)?
+            vm.set(h,"hintColors",list)?
+        }
         "setHintTextColor(Landroid/content/res/ColorStateList;)V" => vm.set(h, "hintColors", b)?
         "setLinkTextColor(Landroid/content/res/ColorStateList;)V" => vm.set(h, "linkColors", b)?
         "getHintTextColors()Landroid/content/res/ColorStateList;" => return .Some(single(vm.field(h, "hintColors")?))

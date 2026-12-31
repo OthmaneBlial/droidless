@@ -53,7 +53,7 @@ priv fn text_lines(chars: [u16], capacity: u64, single_line: bool) -> Vec<u64> {
 }
 
 fn wrapped_height(vm: Vm, h: u64, v: View, font: f64) -> f64 fails { Error } {
-    let count = 1u64
+    let count = std.num.max(1u64,vm.field(h,"minLines")?)
     if v.height == -2.0 && vm.field(h,"singleLine")? == 0 && (v.width > 0.0 || v.text.contains("\n")) {
         let w = positive(v.width-v.padding[0]-v.padding[2])
         let capacity = if v.width < 0.0 { MIB } else { std.num.max(1u64,(w/(font*0.6)).to_u64()) }
@@ -61,7 +61,8 @@ fn wrapped_height(vm: Vm, h: u64, v: View, font: f64) -> f64 fails { Error } {
         let lines = text_lines(chars.view_of(),capacity,false)
         count = std.num.max(vm.field(h,"minLines")?,std.num.min(lines.len()-1,vm.default_field(h,"maxLines",0x7fffffff)?))
     }
-    font + 16.0 + (std.num.max(count,1u64)-1).to_f64()*font*1.2
+    let extra = if vm.default_field(h,"includeFontPadding",1)? == 0 { font*0.2 } else { 16.0 }
+    font + extra + (std.num.max(count,1u64)-1).to_f64()*font*1.2
 }
 
 priv fn ellipsis(mut vm: Vm, layout: u64, mut chars: [u16], start: u64, end: u64, mode: u64, capacity: u64, hidden: bool) fails { Error } {
@@ -115,7 +116,9 @@ fn text_measure(mut vm: Vm, h: u64, width: u64) -> f64 fails { Error } {
         vm.set(next,"width",inner)?
         vm.set(h,"textLayout",next)?
     }
-    std.num.max(44.0,24.0 + padding + font * std.num.max(min,std.num.min(count,max)).to_f64())
+    let lines = std.num.max(min,std.num.min(count,max)).to_f64()
+    if vm.default_field(h,"includeFontPadding",1)? == 0 { return padding + font * 1.2 * lines }
+    std.num.max(44.0,24.0 + padding + font * lines)
 }
 
 fn text_layout_api(vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
@@ -134,6 +137,14 @@ fn text_layout_api(vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { 
         _ => return .None
     }
     .Some(single(value))
+}
+
+test "caps affect display only, typeface shares style and family identity" {
+    let v = View { kind:"Button",text:"Tea" }
+    assert view_json(v,1,true).contains("\"TEA\"") && v.text == "Tea"
+    let vm = Vm {}
+    let h = face(mut vm,9)?
+    assert h == face(mut vm,9)? && vm.get(h)?.bits == 9
 }
 
 test "fixed width captions reserve room for wrapped words unless single line" {

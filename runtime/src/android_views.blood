@@ -120,6 +120,10 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
             vm.views[i].editable = b != 0
             vm.set(a, "keyListener", b)?
         }
+        "selectAll()V" => {
+            vm.set(a,"selection",0)?
+            vm.set(a,"selectionEnd",units(vm.views[i].text))?
+        }
         "setSelection(I)V" | "setSelection(II)V" => {
             let end = if args.len() < 3 { b } else { c }
             if std.num.max(b,end) > units(vm.views[i].text) { fail thrown("IndexOutOfBoundsException","selection outside text") }
@@ -186,13 +190,22 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
         "checkLayoutParams(Landroid/view/ViewGroup$$LayoutParams;)Z" => return .Some(truth(b != 0 && apk.is_a(vm.get(b)?.ty, LAYOUT_PARAMS)))
         "getLayoutParams()Landroid/view/ViewGroup$$LayoutParams;" => return .Some(single(vm.params(a)?))
         "getParent()Landroid/view/ViewParent;" => return .Some(single(vm.field(a, "parent")?))
-        "addView(Landroid/view/View;)V" => vm.attach(apk,a, b, -1)?
+        "addView(Landroid/view/View;)V" | "addView(Landroid/view/View;I)V" => {
+            // A vertical LinearLayout gives children without LayoutParams the full row width.
+            if vm.field(b,"params")? == 0 {
+                let child = vm.view_id(b)?
+                let kind = vm.views[i].kind
+                if (kind == "LinearLayout" && vm.views[i].orientation == 1) || kind == "ScrollView" {
+                    vm.views[child].width = -1.0
+                }
+            }
+            vm.attach(apk,a,b,if args.len() == 2 { -1 } else { c.to_i32() })?
+        }
         "addView(Landroid/view/View;Landroid/view/ViewGroup$$LayoutParams;)V" |
         "addView(Landroid/view/View;ILandroid/view/ViewGroup$$LayoutParams;)V" => {
             vm.set_params(b, args[args.len()-1])?
             vm.attach(apk,a, b, if args.len() == 3 { -1 } else { c.to_i32() })?
         }
-        "addView(Landroid/view/View;I)V" => vm.attach(apk,a, b, c.to_i32())?
         "addView(Landroid/view/View;II)V" => {
             let child = vm.view_id(b)?
             vm.views[child].width = c.to_i32().to_f64()

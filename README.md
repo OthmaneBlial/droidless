@@ -60,6 +60,8 @@ Drop that same file into the [browser player](https://othmaneblial.github.io/dro
 | [Shopt](compatibility/README.md) | Price an item, tag it and check it off a shopping list | ✓ | ✓ |
 | [Rule of Three](compatibility/README.md) | Price 5 kg at 6 USD per 2 kg and get 15.00 USD | ✓ | ✓ |
 | [Bander Notepad and Trolly](compatibility/README.md) | Reopen a saved note, check out Milk and find it again through autocomplete | ✓ | ✓ |
+| [Diary and Hayago](compatibility/README.md) | Reopen a leap day entry, pause two clocks and reset them | ✓ | ✓ |
+| [Shopping List Calculator](compatibility/README.md) | Check off two items at $3.25 each and reopen at $6.50 | ✓ | ✓ |
 | [Counter](examples/counter/) · fixture | Increment and copy an edited string | ✓ | ✓ |
 
 Compatibility is per interaction. Use trusted APKs. Droidless implements a small subset of Android and does not provide an Android security sandbox. [Check the version, evidence and first blocker for each app →](compatibility/README.md)

@@ -26,12 +26,13 @@ These results are for the Blood runtime. Each pass requires the interaction and 
 | [Trolly 1.4](https://archive.softwareheritage.org/browse/origin/http://trolly.googlecode.com/svn//directory/) | Add Milk and Apples → strike Milk → Checkout → restore Milk from suggestions → cancel then confirm Clear List | Pass | Pass | Pass | List sharing untested |
 | [Diary 1.0](https://git.savannah.gnu.org/cgit/diary.git) | Enter Café → choose Feb 29, 2024 → enter Leap day → Today, Previous, Next → reopen both entries | Pass | Pass | Pass | UTC calendar, private UTF-8 files |
 | [Hayago 1.09](https://archive.softwareheritage.org/browse/origin/https://gitlab.com/biotstoiq/hayago/directory/) | Save the one-minute preset → start → switch → pause at 00:59 each → reset → reopen | Pass | Pass | Pass | Short MP3 effects only, external links unsupported |
+| [Shopping List Calculator 2.5](https://github.com/buildsbyben/shopping-list-calc) | Add Tea → enter $3.25 → increase quantity → check off → reopen at $6.50 → uncheck | Pass | Pass | Pass | Default price input, tax and budget untested |
 
 The [Counter sample](../examples/counter/) and [other fixtures](../fixtures/generated/) are maintained here and counted separately. A pass refers to the path in that row. This is a compatibility experiment. Only use trusted APKs and isolated test data.
 
 ## Other public APKs
 
-Across 43 third-party binaries, 22 have a verified multi-action path. [SmallestAPK](https://github.com/krossovochkin/SmallestAPK/tree/c6e1063d8b6c3b3ad852db534a8ccd63b877e92e) displays **OK** headless, in AppKit and Chrome. It has no interactive path. The 20 cases below check the first failure on all three targets. A rejection during native startup happens before AppKit draws a window.
+Across 43 third-party binaries, 23 have a verified multi-action path. [SmallestAPK](https://github.com/krossovochkin/SmallestAPK/tree/c6e1063d8b6c3b3ad852db534a8ccd63b877e92e) displays **OK** headless, in AppKit and Chrome. It has no interactive path. The 19 cases below check the first failure on all three targets. A rejection during native startup happens before AppKit draws a window.
 
 The file stem in the second column is accepted by both commands. The [catalog](catalog.json) records the source, artifact URL, digest, full signature and first guest program counter when execution reached a DEX call.
 
@@ -60,7 +61,6 @@ python3 tools/check-contract.py --binary target/blood/droidless --corpus Scribbl
 | Quizz'n World Capitals 1.0 | `WorldCapitals` | Open | Blocked | Blocked | Blocked | `Random.<init>` |
 | RPN 2.0.4 | `Rpn` | Refuse | Blocked | Blocked | Blocked | `ObjectOutputStream.<init>` |
 | Scribbler 0.1.8 | `Scribbler` | Start | Blocked | Blocked | Blocked | `Binder.<init>` |
-| Shopping List Calculator 2.5 | `Shopping` | Open | Blocked | Blocked | Blocked | `JSONArray.<init>` |
 | Simple Deadlines 2.3.2 | `Deadlines` | Open | Blocked | Blocked | Blocked | `ActionBar.setNavigationMode` |
 
 ## Check the evidence

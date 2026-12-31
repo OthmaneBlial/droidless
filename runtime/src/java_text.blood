@@ -83,9 +83,17 @@ fn text_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<R
         let text = primitive_text(sig[8..9], args)?
         return .Some(single(vm.string(move text)?))
     }
-    if sig.starts_with("append(") && (sig.ends_with(")Ljava/lang/StringBuilder;") || sig.ends_with(")Ljava/lang/StringBuffer;")) {
+    if sig.starts_with("append(") && (sig.ends_with(")Ljava/lang/StringBuilder;") || sig.ends_with(")Ljava/lang/StringBuffer;") ||
+        sig == "append(Ljava/lang/CharSequence;II)Ljava/lang/Appendable;" ||
+        sig == "append(C)Ljava/lang/Appendable;" || sig == "append(Ljava/lang/CharSequence;)Ljava/lang/Appendable;") {
         let tail = match sig[7..sig.find(")") ?? 7] {
             "Ljava/lang/Object;" | "Ljava/lang/String;" | "Ljava/lang/CharSequence;" => object_text(apk, mut vm, b)?
+            "Ljava/lang/CharSequence;II" => {
+                let chars = std.utf16.utf8_to_utf16(object_text(apk,mut vm,b)?)
+                let end = reg(args,3)?
+                if c > end || end > chars.len() { fail thrown("IndexOutOfBoundsException","append range") }
+                utf16(chars[c..end])?
+            }
             "C" | "I" | "J" | "D" | "F" | "Z" => primitive_text(sig[7..8], args[1..args.len()])?
             _ => fail problem("unsupported API $owner->$sig")
         }
@@ -126,6 +134,16 @@ fn text_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<R
         "endsWith(Ljava/lang/String;)Z" => return .Some(truth(text.ends_with(vm.get(b)?.text)))
         "replaceFirst(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" => replace_all(text, vm.get(b)?.text, vm.get(c)?.text,true)?
         "replaceAll(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" => replace_all(text, vm.get(b)?.text, vm.get(c)?.text)?
+        "replace(CC)Ljava/lang/String;" => {
+            if b == c { return .Some(single(a)) }
+            let chars = std.utf16.utf8_to_utf16(text)
+            let changed = false
+            for n in 0u64..chars.len() {
+                if chars[n] == b.to_u16() { chars[n] = c.to_u16(); changed = true }
+            }
+            if !changed { return .Some(single(a)) }
+            utf16(chars.view_of())?
+        }
         "replace(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Ljava/lang/String;" => text.replace(vm.get(b)?.text, vm.get(c)?.text)
         "charAt(I)C" => {
             let chars = std.utf16.utf8_to_utf16(text)

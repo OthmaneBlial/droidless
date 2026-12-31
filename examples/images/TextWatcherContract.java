@@ -3,6 +3,8 @@ package org.droidless.images;
 import android.app.Activity;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.text.InputFilter;
+import android.text.Spanned;
 import android.widget.EditText;
 
 /** Real guest callbacks, UTF-16 deltas, mutable buffers, GC and failure recovery. */
@@ -56,8 +58,32 @@ public final class TextWatcherContract {
         check(events.equals("H")); editor.addTextChangedListener(watcher); events="";
         return editor;
     }
+    static Editable current;
     public static void hostCheck() {
-        check(events.equals("B0:5:4;OHA") && editor.getText().toString().equals("host"));
+        // A whole-field snapshot from the host retains the common final "t".
+        check(events.equals("B0:4:3;OHA") && editor.getText().toString().equals("host"));
+        events=""; current=editor.getText();
+        editor.setFilters(new InputFilter[] {
+            new InputFilter() {
+                public CharSequence filter(CharSequence s,int start,int end,Spanned dest,int lo,int hi) {
+                    check(start==0 && end==2 && s.toString().equals("\uD83D\uDE80"));
+                    check(dest==current && lo==2 && hi==2);
+                    return "12x";
+                }
+            },
+            new InputFilter() {
+                public CharSequence filter(CharSequence s,int start,int end,Spanned dest,int lo,int hi) {
+                    check(start==0 && end==3 && s.toString().equals("12x"));
+                    return null;
+                }
+            }
+        });
+        editor.setKeyListener(android.text.method.DigitsKeyListener.getInstance("0123456789"));
+    }
+    public static void filtered() {
+        check(current==editor.getText() && current.toString().equals("ho12st"));
+        check(events.equals("B2:0:2;OHA"));
+        current=null;
         editor=null;
     }
 }

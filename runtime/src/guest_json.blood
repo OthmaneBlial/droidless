@@ -1,0 +1,243 @@
+namespace droidless
+
+const JSON_ARRAY: str = "Lorg/json/JSONArray;"
+const JSON_OBJECT: str = "Lorg/json/JSONObject;"
+const JSON_NULL: str = "Lorg/json/JSONObject$$1;"
+
+fn json_error(move message: str) -> Error { Error { exception: "Lorg/json/JSONException;", message } }
+
+// Preserve insertion order while retaining the actual Java values for opt() and nested mutations.
+fn json_put(mut vm: Vm, h: u64, key: str, value: u64) fails { Error } {
+    let i = vm.id(h)?
+    let name = "json:$key"
+    if vm.heap[i].fields.contains(name) {
+        if value == 0 {
+            let _ = vm.heap[i].fields.remove(name)
+            for n in 0..vm.heap[i].items.len() {
+                if vm.get(vm.heap[i].items[n])?.text == key {
+                    let _ = vm.heap[i].items.remove(n) ?? fail problem("invalid JSON key table")
+                    break
+                }
+            }
+            return
+        }
+    } else {
+        if value == 0 { return }
+        if vm.heap[i].items.len() >= 16384 { fail json_error("object member limit") }
+        let label = vm.string(key.clone())?
+        vm.heap[i].items.push(label)
+    }
+    vm.set(h,name,value)?
+}
+
+fn parse_json_value(mut vm: Vm, input: std.json.Cursor, root: u64, depth: u64, mut count: u64) -> u64 fails { Error, std.json.Bad } {
+    if depth > 32 || count >= 65536 { fail json_error("JSON nesting or size limit") }
+    count += 1
+    let doc = input
+    match doc.kind()? {
+        .Null => { doc.as_null()?; return shared_object(mut vm,JSON_NULL)? }
+        .Bool => return boxed(mut vm,"Ljava/lang/Boolean;",truth(doc.as_bool()?).bits)?
+        .Number => {
+            if (try doc.as_i64()) is .Ok(n) {
+                if n >= -2147483648 && n <= 2147483647 { return boxed(mut vm,"Ljava/lang/Integer;",integer(n.to_i32()).bits)? }
+                return boxed(mut vm,"Ljava/lang/Long;",n.to_u64())?
+            }
+            let number = doc.as_f64()?
+            if !number.is_finite() { fail json_error("non-finite JSON number") }
+            return boxed(mut vm,"Ljava/lang/Double;",number.to_bits())?
+        }
+        .Str => return vm.string(doc.as_str()?)?
+        .Array => {
+            let a = if root == 0 { vm.alloc(JSON_ARRAY)? } else { root }
+            let i = vm.id(a)?
+            while true {
+                let .Some(child) = doc.next_elem()? else { break }
+                let val = parse_json_value(mut vm,child,0,depth+1,mut count)?
+                vm.heap[i].items.push(val)
+            }
+            return a
+        }
+        .Object => {
+            let h = if root == 0 { vm.alloc(JSON_OBJECT)? } else { root }
+            while true {
+                let .Some(entry) = doc.next_field()? else { break }
+                let value = parse_json_value(mut vm,entry.value,0,depth+1,mut count)?
+                json_put(mut vm,h,entry.key_str()?,value)?
+            }
+            return h
+        }
+    }
+}
+
+fn init_json(mut vm: Vm, h: u64, text: str) fails { Error, std.json.Bad } {
+    let source = std.json.Cursor.new(text)
+    let doc = source.next_doc()? ?? fail json_error("empty JSON input")
+    if !source.at_end() { fail json_error("trailing data after JSON") }
+    let kind = doc.kind()?
+    if !(if vm.get(h)?.ty == JSON_OBJECT { kind is .Object } else { kind is .Array }) {
+        fail json_error("unexpected JSON root type")
+    }
+    let count = 0u64
+    let _ = parse_json_value(mut vm,doc,h,0,mut count)?
+}
+
+fn append_json(vm: Vm, h: u64, mut out: str, depth: u64, mut count: u64) fails { Error } {
+    if depth > 32 || count >= 65536 || out.len() > MIB { fail json_error("JSON nesting or size limit") }
+    count += 1
+    if h == 0 { out.push("null"); return }
+    let obj = vm.get(h)?
+    if obj.ty == JSON_OBJECT || obj.ty == JSON_ARRAY {
+        let map = obj.ty == JSON_OBJECT
+        out.push(if map { "{" } else { "[" })
+        for i in 0..obj.items.len() {
+            if i != 0 { out.push(",") }
+            let item = obj.items[i]
+            if map {
+                let key = vm.get(item)?.text
+                out.push(std.json.encode(key))
+                out.push(":")
+                item = vm.field(h,"json:$key")?
+            }
+            append_json(vm,item,mut out,depth+1,mut count)?
+        }
+        out.push(if map { "}" } else { "]" })
+    } else if obj.ty == JSON_NULL { out.push("null") }
+    else if obj.ty == "Ljava/lang/String;" { out.push(std.json.encode(obj.text)) }
+    else if obj.ty == "Ljava/lang/Boolean;" || obj.ty == "Ljava/lang/Integer;" || obj.ty == "Ljava/lang/Long;" {
+        out.push(vm.text(h)?)
+    } else if obj.ty == "Ljava/lang/Double;" {
+        let x = std.f64.from_bits(obj.bits)
+        if !x.is_finite() { fail json_error("non-finite JSON number") }
+        out.push(std.json.encode(x))
+    } else { fail problem("unsupported JSON value ${obj.ty}") }
+    if out.len() > MIB { fail json_error("JSON output exceeds 1 MiB") }
+}
+
+fn json_text(vm: Vm, h: u64) -> str fails { Error } {
+    let out = ""
+    let count = 0u64
+    append_json(vm,h,mut out,0,mut count)?
+    out
+}
+
+fn json_option(vm: Vm, value: u64) -> Option<f64> fails { Error } {
+    if value == 0 { return .None }
+    let obj = vm.get(value)?
+    match obj.ty {
+        "Ljava/lang/Integer;" => .Some(obj.bits.to_i32().to_f64())
+        "Ljava/lang/Long;" => .Some(obj.bits.to_i64().to_f64())
+        "Ljava/lang/Double;" => .Some(std.f64.from_bits(obj.bits))
+        "Ljava/lang/String;" => .Some(std.num.parse_f64(obj.text) ?? return .None)
+        _ => return .None
+    }
+}
+
+fn json_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+    let a = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    let i = vm.id(a)?
+    if sig == "<init>()V" { return .Some(ResultWord {}) }
+    if sig == "<init>(Ljava/lang/String;)V" {
+        let text = vm.get(b)?.text.clone()
+        try { init_json(mut vm,a,text)? } catch { _ => fail json_error("invalid JSON or nesting limit exceeded") }
+        return .Some(ResultWord {})
+    }
+    if sig == "length()I" { return .Some(single(vm.heap[i].items.len())) }
+    if sig == "toString()Ljava/lang/String;" {
+        let s = json_text(vm,a)?
+        return vm_reply(mut vm,move s)?
+    }
+    if owner == JSON_ARRAY {
+        if sig == "put(Ljava/lang/Object;)Lorg/json/JSONArray;" {
+            if vm.heap[i].items.len() >= 65536 { fail json_error("array length limit") }
+            if b != 0 { let _ = vm.id(b)? }
+            vm.heap[i].items.push(b)
+            return .Some(single(a))
+        }
+        let value = if b < vm.heap[i].items.len() { vm.heap[i].items[b] } else { 0u64 }
+        if sig == "opt(I)Ljava/lang/Object;" { return .Some(single(value)) }
+        if sig == "getJSONObject(I)Lorg/json/JSONObject;" {
+            if value == 0 || vm.get(value)?.ty != JSON_OBJECT { fail json_error("missing object at index $b") }
+            return .Some(single(value))
+        }
+        return .None
+    }
+    if owner != JSON_OBJECT { return .None }
+    if sig.starts_with("put(") {
+        if b == 0 { fail json_error("null key") }
+        let key = vm.get(b)?.text.clone()
+        let value = match sig {
+            "put(Ljava/lang/String;Ljava/lang/Object;)Lorg/json/JSONObject;" => reg(args,2)?
+            "put(Ljava/lang/String;I)Lorg/json/JSONObject;" => boxed(mut vm,wrapper_class("I"),reg(args,2)?)?
+            "put(Ljava/lang/String;Z)Lorg/json/JSONObject;" => boxed(mut vm,wrapper_class("Z"),reg(args,2)?)?
+            "put(Ljava/lang/String;D)Lorg/json/JSONObject;" => boxed(mut vm,wrapper_class("D"),pair(args,2)?)?
+            _ => return .None
+        }
+        if value != 0 && vm.get(value)?.ty == wrapper_class("D") && !std.f64.from_bits(vm.get(value)?.bits).is_finite() {
+            fail json_error("non-finite JSON number")
+        }
+        json_put(mut vm,a,key,value)?
+        return .Some(single(a))
+    }
+    if !sig.starts_with("opt") { return .None }
+    let value = if b == 0 { 0u64 } else { vm.field(a,"json:${vm.get(b)?.text}")? }
+    match sig {
+        "opt(Ljava/lang/String;)Ljava/lang/Object;" => .Some(single(value))
+        "optJSONArray(Ljava/lang/String;)Lorg/json/JSONArray;" =>
+            .Some(single(if value != 0 && vm.get(value)?.ty == JSON_ARRAY { value } else { 0u64 }))
+        "optString(Ljava/lang/String;)Ljava/lang/String;" => {
+            if value != 0 && vm.get(value)?.ty == "Ljava/lang/String;" { return .Some(single(value)) }
+            let s = if value == 0 { "" } else { json_text(vm,value)? }
+            vm_reply(mut vm,move s)?
+        }
+        "optBoolean(Ljava/lang/String;Z)Z" => {
+            let text = std.text.ascii_lower_str(vm.text(value)?)
+            .Some(if text == "true" || text == "false" { truth(text == "true") } else { single(reg(args,2)?) })
+        }
+        "optInt(Ljava/lang/String;I)I" => {
+            if value != 0 && vm.get(value)?.ty == wrapper_class("J") { return .Some(integer(vm.get(value)?.bits.to_i32())) }
+            if json_option(vm,value)? is .Some(n) { return .Some(integer(n.to_i32())) }
+            .Some(single(reg(args,2)?))
+        }
+        "optDouble(Ljava/lang/String;D)D" => {
+            if json_option(vm,value)? is .Some(n) { return .Some(float64(n)) }
+            .Some(wide(pair(args,2)?))
+        }
+        _ => .None
+    }
+}
+
+
+test "Android JSON preserves guest references, Unicode, duplicate keys and typed defaults" {
+    let vm = Vm {}
+    let array = vm.alloc(JSON_ARRAY)?
+    let raw = vm.intern("[{\"name\":\"Tea\",\"name\":\"Café\",\"tax\":2.5,\"rows\":[true,null]}]")?
+    let _ = json_api(mut vm,JSON_ARRAY,"<init>(Ljava/lang/String;)V",[array,raw])?
+    let .Some(child) = json_api(mut vm,JSON_ARRAY,"getJSONObject(I)Lorg/json/JSONObject;",[array,0])? else { fail problem("no JSONObject") }
+    let h = child.bits
+    assert vm.get(h)?.items.len() == 3
+    let name = vm.intern("name")?
+    let tax = vm.intern("tax")?
+    let .Some(title) = json_api(mut vm,JSON_OBJECT,"optString(Ljava/lang/String;)Ljava/lang/String;",[h,name])? else { fail problem("no JSON label") }
+    assert vm.text(title.bits)? == "Café"
+    let .Some(number) = json_api(mut vm,JSON_OBJECT,"optDouble(Ljava/lang/String;D)D",[h,tax,0,0])? else { fail problem("no tax") }
+    assert number.bits == 2.5f64.to_bits()
+    let .Some(fallback) = json_api(mut vm,JSON_OBJECT,"optInt(Ljava/lang/String;I)I",[h,name,12])? else { fail problem("no fallback") }
+    assert fallback.bits == 12
+    let _ = json_api(mut vm,JSON_OBJECT,"put(Ljava/lang/String;Ljava/lang/Object;)Lorg/json/JSONObject;",[h,tax,0])?
+    assert json_text(vm,array)? == "[{\"name\":\"Café\",\"rows\":[true,null]}]"
+    assert (try json_api(mut vm,JSON_ARRAY,"getJSONObject(I)Lorg/json/JSONObject;",[array,1])) is .Err(_)
+}
+
+test "malformed JSON raises a guest exception and cyclic output is bounded" {
+    let vm = Vm {}
+    let array = vm.alloc(JSON_ARRAY)?
+    for invalid in ["{}","[1,","[] 1",""] {
+        let text = vm.intern(invalid)?
+        let result = try json_api(mut vm,JSON_ARRAY,"<init>(Ljava/lang/String;)V",[array,text])
+        let .Err(e) = result else { fail problem("malformed array accepted") }
+        assert e.exception == "Lorg/json/JSONException;"
+    }
+    let _ = json_api(mut vm,JSON_ARRAY,"put(Ljava/lang/Object;)Lorg/json/JSONArray;",[array,array])?
+    assert (try json_text(vm,array)) is .Err(_)
+}

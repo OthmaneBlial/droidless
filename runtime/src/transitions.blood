@@ -99,6 +99,7 @@ fn lifecycle(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> ResultWord needs { 
 }
 
 fn phase(apk: Apk, mut vm: Vm, h: u64, stage: str) needs { Platform } fails { Error } {
+    if stage == "Destroy" { vm.set(h,"destroyed",1)? }
     let _ = lifecycle(apk, mut vm, "on$stage()V", [h])?
     match stage {
         "Start" => fragment_phase(apk, mut vm, h, 3)?
@@ -209,7 +210,12 @@ test "window shutdown destroys both Activities top down and leaves no pending in
         let vm = Vm {}
         launch(apk, mut vm)?
         event(apk, mut vm, "--click", 0, "Open detail")?
+        let detail = vm.foreground()?
+        vm.roots.push(detail) // Keep a guest reference across shutdown collection.
+        assert call(apk,mut vm,"","isDestroyed()Z",[detail])?.bits == 0
         shutdown(apk, mut vm)?
+        assert call(apk,mut vm,"","isDestroyed()Z",[detail])?.bits == 1
+        vm.roots.clear()
         assert vm.activities.is_empty() && vm.jobs.is_empty() && vm.content()? == 0
         let name = descriptor(apk.manifest.main_activity)
         let log = call(apk, mut vm, name, "eventLog()Ljava/lang/String;", [])?.bits

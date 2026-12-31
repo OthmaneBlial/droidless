@@ -121,6 +121,16 @@ fn pattern_api(mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<ResultWo
         vm.set_text(m, move text)?
         return .Some(single(m))
     }
+    if owner == MATCHER && (sig == "replaceAll(Ljava/lang/String;)Ljava/lang/String;" || sig == "replaceFirst(Ljava/lang/String;)Ljava/lang/String;") {
+        let p = vm.field(h,"pattern")?
+        let first = sig.starts_with("replaceFirst")
+        let result = replace_all(vm.get(h)?.text, vm.get(p)?.text, vm.get(reg(args,1)?)?.text, first)?
+        let i = vm.id(h)?
+        vm.heap[i].bits = if first { 0u64 } else { vm.heap[i].text.len()+1 }
+        vm.set(h,"found",0)?
+        if first { let _ = pattern_api(mut vm,MATCHER,"find()Z",[h])? }
+        return .Some(single(vm.string(move result)?))
+    }
     if owner == MATCHER && (sig == "find()Z" || sig == "matches()Z") {
         let p = vm.field(h, "pattern")?
         let i = vm.id(h)?

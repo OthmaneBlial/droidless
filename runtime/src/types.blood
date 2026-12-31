@@ -33,6 +33,7 @@ fn platform_parent(ty: str) -> str {
         | "Lorg/xml/sax/SAXException;"
         | "Ljava/lang/RuntimeException;"
         | "Ljava/lang/ReflectiveOperationException;"
+        | "Lorg/json/JSONException;"
         | "Ljava/io/IOException;" => "Ljava/lang/Exception;"
         "Ljava/lang/ArrayIndexOutOfBoundsException;"
         | "Ljava/lang/StringIndexOutOfBoundsException;" => "Ljava/lang/IndexOutOfBoundsException;"
@@ -214,6 +215,7 @@ fn platform_interface(ty: str, goal: str) -> bool {
         "Ljava/nio/channels/SeekableByteChannel;" | "Ljava/nio/channels/ReadableByteChannel;" |
         "Ljava/nio/channels/WritableByteChannel;" | "Ljava/nio/channels/ByteChannel;" |
         "Ljava/nio/channels/GatheringByteChannel;" | "Ljava/nio/channels/ScatteringByteChannel;" => ty == CHANNEL
+        "Ljava/lang/Appendable;" => ty == "Ljava/lang/StringBuilder;" || ty == "Ljava/lang/StringBuffer;"
         "Ljava/lang/CharSequence;" => ty == "Ljava/lang/String;" || ty == "Ljava/lang/StringBuilder;" || ty == "Ljava/lang/StringBuffer;"
         "Ljava/lang/Comparable;" => ty == "Ljava/lang/String;" || ty == "Ljava/lang/Number;" || ty == CALENDAR
         "Ljava/lang/Cloneable;" => ty == "Ljava/util/ArrayList;" || ty == "Ljava/util/HashMap;" || ty == "Ljava/util/HashSet;" ||

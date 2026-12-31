@@ -606,6 +606,9 @@ test "mutable text, UTF-16 ranges, nested watcher callbacks and callback failure
             vm.collect()
             set_input(apk, mut vm, editor,"host")?
             let _ = call(apk, mut vm,name,"hostCheck()V",[])?
+            set_input(apk, mut vm, editor,"ho🚀st")?
+            let _ = call(apk, mut vm,name,"filtered()V",[])?
+            assert vm.field(editor,"selection")? == 4 && vm.field(editor,"selectionEnd")? == 4
             let text = vm.buffer(editor)?
             let span = vm.alloc("Ljava/lang/Object;")?
             let ty = vm.class_object("Ljava/lang/Object;")?

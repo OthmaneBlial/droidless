@@ -678,9 +678,66 @@
       "origin": "third-party",
       "artifact_url": "https://f-droid.org/repo/io.github.buildsbyben.shoppinglistcalc_34.apk",
       "file": "Shopping.apk",
-      "status": "blocked",
-      "blocker": "unsupported API Lorg/json/JSONArray;-><init>(Ljava/lang/String;)V",
-      "location": "Lio/github/buildsbyben/shoppinglistcalc/MainActivity;->w()V (DEX 1, pc 0x006d)"
+      "status": "interactive-subset",
+      "notes": "Add Tea at $3.25, raise quantity to two, check it off, then reopen the JSON-backed list at $6.50.",
+      "actions": [
+        {
+          "click": "+ Item"
+        },
+        {
+          "focus": 0
+        },
+        {
+          "type": "Tea"
+        },
+        {
+          "focus": 1
+        },
+        {
+          "type": "3.25"
+        },
+        {
+          "expect": "$3.25",
+          "font": 26
+        },
+        {
+          "click": "+"
+        },
+        {
+          "expect": "$6.50",
+          "font": 26
+        },
+        {
+          "click": "☐"
+        },
+        {
+          "expect": "Tea"
+        },
+        {
+          "expect": "2 × $3.25 = $6.50"
+        }
+      ],
+      "callbacks": [
+        "La/q;->filter(Ljava/lang/CharSequence;IILandroid/text/Spanned;II)Ljava/lang/CharSequence;",
+        "La/j0;->afterTextChanged(Landroid/text/Editable;)V",
+        "La/w;->onClick(Landroid/view/View;)V",
+        "La/E;->onClick(Landroid/view/View;)V",
+        "La/J;->onClick(Landroid/view/View;)V"
+      ],
+      "reopen": [
+        {
+          "expect": "Tea"
+        },
+        {
+          "expect": "2 × $3.25 = $6.50"
+        },
+        {
+          "click": "☑"
+        },
+        {
+          "expect": "☐"
+        }
+      ]
     },
     {
       "package": "dubrowgn.microtimer",
