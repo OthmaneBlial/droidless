@@ -75,6 +75,8 @@ fn finish_activity(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Erro
         vm.heap[dest].items.push(snapshot)
     }
     vm.set(h, "finishing", 1)?
+    let mode = vm.field(h,"actionMode")?
+    if mode != 0 { finish_mode(apk,mut vm,mode)? }
 }
 
 fn deliver_results(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Error } {

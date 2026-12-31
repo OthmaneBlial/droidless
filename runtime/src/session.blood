@@ -19,10 +19,11 @@ fn describe(err: Error) -> str {
 fn render(app: Apk, vm: Vm) -> str fails { Error } {
     let host = if vm.activities.is_empty() { 0u64 } else { vm.foreground()? }
     let activity = if host == 0 { "" } else { vm.get(host)?.ty.clone() }
-    let label = if host == 0 { "" } else { vm.text(vm.field(host,"title")?)? }
+    let mode = if host == 0 { 0u64 } else { vm.field(host,"actionMode")? }
+    let label = if host == 0 { "" } else { vm.text(vm.field(if mode != 0 { mode } else { host },"title")?)? }
     if label.is_empty() { label = app.manifest.label.clone() }
     let options = !activity.is_empty() && vm.top_dialog()? == 0 &&
-        (!vm.notices()?.is_empty() || app.resolve(activity,"onCreateOptionsMenu(Landroid/view/Menu;)Z").is_some())
+        (mode != 0 || !vm.notices()?.is_empty() || app.resolve(activity,"onCreateOptionsMenu(Landroid/view/Menu;)Z").is_some())
     let menu = menu_choices(vm)?
     let tree = snapshot(vm)?
     let layer = ""

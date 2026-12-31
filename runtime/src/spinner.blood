@@ -104,6 +104,11 @@ fn spinner_selection(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Er
     let old = vm.field(h,"selectedView")?
     let view = call(apk,mut vm,"","getView(ILandroid/view/View;Landroid/view/ViewGroup;)Landroid/view/View;",[adapter,n,old,h])?.bits
     vm.set(h,"selectedView",view)?
+    let nav = vm.field(h,"navigation")?
+    if nav != 0 {
+        let id = call(apk,mut vm,"","getItemId(I)J",[adapter,n])?.bits
+        let _ = call(apk,mut vm,"","onNavigationItemSelected(IJ)Z",[nav,n,id & NONE,id >> 32])?
+    }
     if cb != 0 {
         let id = call(apk,mut vm,"","getItemId(I)J",[adapter,n])?.bits
         let _ = call(apk,mut vm,"","onItemSelected(Landroid/widget/AdapterView;Landroid/view/View;IJ)V",[cb,h,view,n,id & NONE,id >> 32])?

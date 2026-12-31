@@ -9,6 +9,7 @@ fn view_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Option<
         sig == "<init>(Landroid/content/Context;Landroid/util/AttributeSet;I)V" ||
         sig == "<init>(Landroid/content/Context;Landroid/util/AttributeSet;II)V" {
         let _ = add_view(apk, mut vm, a, b)?
+        if owner == DATE_PICKER { inline_date(apk,mut vm,a)? }
         return .Some(ResultWord {})
     }
     if sig == "mergeDrawableStates([I[I)[I" {

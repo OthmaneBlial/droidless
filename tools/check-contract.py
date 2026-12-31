@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 
@@ -164,7 +165,15 @@ def replay_steps(name, cmd, actions, persist_after=None):
             if persist_after and step == len(actions):
                 pos = cmd.index("--ephemeral")
                 cmd[pos:pos + 1] = ["--data-dir", persist_after]
-            p = subprocess.run(cmd, capture_output=True, timeout=30, text=True)
+            if "--data-dir" in cmd and not persist_after:
+                # Replay each prefix on the original saved state, including after a destructive edit.
+                with tempfile.TemporaryDirectory(prefix="droidless-reopen-") as scratch:
+                    probe = cmd.copy()
+                    index = probe.index("--data-dir") + 1
+                    probe[index] = shutil.copytree(cmd[index], Path(scratch) / "data")
+                    p = subprocess.run(probe, capture_output=True, timeout=30, text=True)
+            else:
+                p = subprocess.run(cmd, capture_output=True, timeout=30, text=True)
             if p.returncode:
                 raise ValueError(f"step {step} exited {p.returncode}: {p.stderr[-600:]}")
             tree = json.loads(p.stdout)

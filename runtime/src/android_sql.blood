@@ -52,6 +52,62 @@ fn statement_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs 
     }
 }
 
+fn db_utils(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let a = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    if sig == "cursorRowToContentValues(Landroid/database/Cursor;Landroid/content/ContentValues;)V" {
+        if vm.get(a)?.ty != DB_CURSOR || vm.get(b)?.ty != CONTENT_VALUES { fail problem("expected Cursor and ContentValues") }
+        let pos = vm.get(a)?.bits
+        let width = vm.field(a,"width")?
+        if vm.field(a,"closed")? != 0 { fail thrown("IllegalStateException","closed cursor") }
+        if pos >= vm.field(a,"count")? { fail thrown("IndexOutOfBoundsException","invalid cursor row") }
+        for j in 0..width {
+            let key = vm.field(a,"col:$j")?
+            let value = reg(vm.get(a)?.items.view_of(),pos*width+j)?
+            let blob = value != 0 && vm.get(value)?.ty == "[B"
+            let data = if value == 0 || blob { value } else { vm.string(vm.text(value)?)? }
+            let put = if blob { "put(Ljava/lang/String;[B)V" } else { "put(Ljava/lang/String;Ljava/lang/String;)V" }
+            let _ = values_api(mut vm,put,[b,key,data])?
+        }
+        return .Some(ResultWord {})
+    }
+    if sig == "sqlEscapeString(Ljava/lang/String;)Ljava/lang/String;" {
+        let text = vm.get(a)?.text.replace("'","''")
+        return vm_reply(mut vm,"'$text'")?
+    }
+    if sig == "longForQuery(Landroid/database/sqlite/SQLiteStatement;[Ljava/lang/String;)J" {
+        if vm.get(a)?.ty != DB_STMT { fail problem("expected SQLiteStatement") }
+        if b != 0 {
+            let bindings = vm.get(b)?.items.clone()
+            if vm.get(b)?.ty != "[Ljava/lang/String;" || bindings.len() > 1024 { fail sql_fault("invalid query bindings") }
+            for index in 0..bindings.len() {
+                let _ = statement_api(mut vm,"bindString(ILjava/lang/String;)V",[a,index+1,bindings[index]])?
+            }
+        }
+        return statement_api(mut vm,"simpleQueryForLong()J",[a])?
+    }
+    .None
+}
+
+test "DatabaseUtils copies the current row, with blobs and nulls, only while the cursor is valid" {
+    provide { std.sys.Host, Platform } {
+        let vm = Vm {}
+        let table = SqlResult { columns:["id","asset","other"],rows:[[.Int(17),.Blob([9,2]),.Null]] }
+        let c = vm.sql_cursor(table)?
+        let values = vm.alloc(CONTENT_VALUES)?
+        let copy = "cursorRowToContentValues(Landroid/database/Cursor;Landroid/content/ContentValues;)V"
+        assert (try db_utils(mut vm,copy,[c,values])).is_err()
+        let _ = cursor_api(mut vm,"moveToFirst()Z",[c])?
+        let _ = db_utils(mut vm,copy,[c,values])?
+        assert vm.text(vm.field(values,"id")?)? == "17"
+        let blob = vm.field(values,"asset")?
+        assert vm.get(blob)?.ty == "[B" && vm.get(blob)?.items[1] == 2
+        assert vm.get(values)?.fields.contains("other") && vm.field(values,"other")? == 0
+        let _ = cursor_api(mut vm,"close()V",[c])?
+        assert (try db_utils(mut vm,copy,[c,values])).is_err()
+    }
+}
+
 fn values_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
     let h = reg(args, 0)?
     let i = vm.id(h)?
@@ -63,6 +119,15 @@ fn values_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { E
             vm.heap[i].fields = src.fields.clone()
         }
         "containsKey(Ljava/lang/String;)Z" => return .Some(truth(vm.heap[i].fields.contains(vm.get(reg(args,1)?)?.text)))
+        "getAsLong(Ljava/lang/String;)Ljava/lang/Long;" | "getAsInteger(Ljava/lang/String;)Ljava/lang/Integer;" => {
+            let item = vm.field(h,vm.get(reg(args,1)?)?.text)?
+            if item == 0 { return .Some(single(0)) }
+            let number = match try sql_long(vm.sql_value(item)?) { .Ok(n) => n, .Err(_) => return .Some(single(0)) }
+            if sig.starts_with("getAsLong") { return .Some(single(boxed(mut vm,"Ljava/lang/Long;",number.to_u64())?)) }
+            let short = number.to_i32()
+            if vm.get(item)?.ty == "Ljava/lang/String;" && short.to_i64() != number { return .Some(single(0)) }
+            return .Some(single(boxed(mut vm,"Ljava/lang/Integer;",integer(short).bits)?))
+        }
         "getAsString(Ljava/lang/String;)Ljava/lang/String;" | "get(Ljava/lang/String;)Ljava/lang/Object;" => {
             let item = vm.field(h,vm.get(reg(args,1)?)?.text)?
             if item == 0 || !sig.starts_with("getAs") || vm.get(item)?.ty == "Ljava/lang/String;" { return .Some(single(item)) }

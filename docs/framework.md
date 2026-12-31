@@ -49,6 +49,8 @@ Anstop supplies its own [gesture library](https://developer.android.com/referenc
 
 The [decimal bridge](../runtime/src/decimal_math.blood) uses Blood's decimal package with a 96-bit coefficient and scale from 0 to 28. The tested BigDecimal path multiplies, divides with DECIMAL64 rounding and removes trailing zeros. [NumberFormat](../runtime/src/number_format.blood) covers a subset of English decimal and currency formatting up to 18 fractional digits.
 
+[ActionBar list navigation](../runtime/src/windows.blood) uses the guest adapter above the content view. A long press can start [contextual selection](../runtime/src/action_mode.blood) on a list row. Options then shows the contextual menu. Back calls the guest's destruction callback and clears the selection. The list stores selection on the current rows, so selection across a full adapter replacement is unsupported. Inline and dialog date pickers share year, month and day controls. Calendar grid presentation uses the same fields.
+
 ## Dialogs
 
 [AlertDialog and its builder](../runtime/src/alerts.blood) support titles, messages, embedded views and up to three action buttons. A press queues the original listener before dismissal. The Activity dialog registry reuses the same instance and prepares it on every presentation. Trolly tests the negative and positive callbacks by cancelling and reopening **Clear List**. List-style alerts are outside this path.

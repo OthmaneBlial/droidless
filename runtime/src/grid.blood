@@ -37,6 +37,12 @@ fn check_rows(apk: Apk, mut vm: Vm, list: u64, pos: u64, checked: bool) needs { 
     }
 }
 
+fn clear_choices(apk: Apk, mut vm: Vm, list: u64) needs { Platform } fails { Error } {
+    let mode = vm.field(list,"actionMode")?
+    if mode != 0 { finish_mode(apk,mut vm,mode)? }
+    else { check_rows(apk,mut vm,list,NONE,false)? }
+}
+
 fn grid_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     let h = reg(args, 0)?
     let b = reg(args, 1) ?? 0
@@ -54,15 +60,20 @@ fn grid_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> n
         }
         "getEmptyView()Landroid/view/View;" => return .Some(single(vm.field(h,"emptyView")?))
         "setChoiceMode(I)V" => {
-            if b > 2 { fail problem("unsupported ListView choice mode $b") }
-            if vm.field(h,"choiceMode")? != b { check_rows(apk,mut vm,h,NONE,false)? }
+            if b > 3 { fail problem("unsupported ListView choice mode $b") }
+            if vm.field(h,"choiceMode")? != b { clear_choices(apk,mut vm,h)? }
             vm.set(h,"choiceMode",b)?
         }
+        "setMultiChoiceModeListener(Landroid/widget/AbsListView$$MultiChoiceModeListener;)V" => vm.set(h,"multiChoice",b)?
         "getChoiceMode()I" => return .Some(single(vm.field(h,"choiceMode")?))
         "setItemsCanFocus(Z)V" => vm.set(h,"itemsCanFocus",b)?
         "getItemsCanFocus()Z" => return .Some(single(vm.field(h,"itemsCanFocus")?))
-        "clearChoices()V" => check_rows(apk,mut vm,h,NONE,false)?
-        "setItemChecked(IZ)V" => check_rows(apk,mut vm,h,b,reg(args,2)? != 0)?
+        "clearChoices()V" => clear_choices(apk,mut vm,h)?
+        "setItemChecked(IZ)V" => {
+            let checked = reg(args,2)? != 0
+            if vm.field(h,"choiceMode")? == 3 { modal_check(apk,mut vm,h,b,checked)? }
+            else { check_rows(apk,mut vm,h,b,checked)? }
+        }
         "isItemChecked(I)Z" => {
             let row = vm.get(h)?.items.get(b) ?? 0
             return .Some(truth(row != 0 && vm.field(row,"chosen")? != 0))

@@ -42,6 +42,12 @@ fn view_geometry(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
         "isLaidOut()Z" => return .Some(single(vm.field(h, "laidOut")?))
         "offsetLeftAndRight(I)V" => vm.offset_rect(h,b.to_i32(),0)?
         "offsetTopAndBottom(I)V" => vm.offset_rect(h,0,b.to_i32())?
+        "getWindowVisibleDisplayFrame(Landroid/graphics/Rect;)V" => {
+            if vm.get(b)?.ty != RECT { fail problem("expected window Rect") }
+            let width = vm.width
+            let height = vm.height
+            vm.edges(b,[0,0,width,height])?
+        }
         "getLocalVisibleRect(Landroid/graphics/Rect;)Z" => return .Some(truth(local_visible(mut vm,h,b)?))
         "getDrawingRect(Landroid/graphics/Rect;)V" => {
             if vm.get(b)?.ty != RECT { fail problem("expected drawing Rect") }

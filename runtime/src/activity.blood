@@ -100,7 +100,9 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
         "getActionBar()Landroid/app/ActionBar;" => {
             let win = vm.window(h)?
             if vm.field(win,"features")? & 2 != 0 { return .Some(single(0)) }
-            return .Some(single(vm.child(h,"actionBar",ACTION_BAR)?))
+            let bar = vm.child(h,"actionBar",ACTION_BAR)?
+            vm.set(bar,"context",h)?
+            return .Some(single(bar))
         }
         "getWindow()Landroid/view/Window;" => return .Some(single(vm.window(h)?))
         "getComponentName()Landroid/content/ComponentName;" => {
@@ -141,7 +143,7 @@ fn activity_call(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWo
         "setContentView(I)V" | "setContentView(Landroid/view/View;)V" => {
             let content = if sig == "setContentView(I)V" { inflate(apk, mut vm, h, b, 0)? } else { b }
             let _ = vm.view_id(content)?
-            vm.set(h, "content", content)?
+            set_activity_content(apk,mut vm,h,content,false)?
             let _ = call(apk, mut vm, "", "onContentChanged()V", [h])?
         }
         "findViewById(I)Landroid/view/View;" => return .Some(single(find_window_view(apk,mut vm,h,b)?))
@@ -175,6 +177,7 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     if owner == VELOCITY { return velocity_api(mut vm, sig, args)? }
     if owner == "Landroid/view/Gravity;" { return gravity_api(mut vm, sig, args)? }
     if owner == "Landroid/view/View$$MeasureSpec;" { return measure_spec(sig, args)? }
+    if owner == ACTION_MODE { return action_mode_api(apk,mut vm,sig,args)? }
     if owner == MENU || owner == MENU_ITEM || owner == MENU_INFLATER { return menu_api(apk,mut vm,owner,sig,args)? }
     if owner == TOAST { return toast_api(apk,mut vm,sig,args)? }
     if owner == TEXT_LAYOUT { return text_layout_api(vm,sig,args)? }
@@ -210,6 +213,7 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
         }
     }
     if owner == PACKAGES { return package_api(apk, mut vm, sig, args)? }
+    if owner == "Landroid/database/DatabaseUtils;" { return db_utils(mut vm,sig,args)? }
     if owner == DB_HELPER { return database_helper(apk, mut vm, sig, args)? }
     if owner == DB { return database_api(mut vm, sig, args)? }
     if owner == DB_STMT { return statement_api(mut vm, sig, args)? }
@@ -256,7 +260,7 @@ fn android_call(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
         if uri != 0 && vm.get(uri)?.ty != URI { fail problem("invalid ringtone Uri") }
         return .Some(single(0))
     }
-    if owner == ACTION_BAR { return bar_api(mut vm,sig,args)? }
+    if owner == ACTION_BAR { return bar_api(apk,mut vm,sig,args)? }
     if owner.starts_with("Landroid/preference/") && settings_api(apk,mut vm,owner,sig,args)? is .Some(v) { return .Some(v) }
     if owner == WINDOW { return window_api(apk, mut vm, sig, args)? }
     if owner == INFLATER { return inflater_api(apk, mut vm, sig, args)? }

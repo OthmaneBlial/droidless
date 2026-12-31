@@ -2,13 +2,92 @@ namespace droidless
 
 const ACTION_BAR: str = "Landroid/app/ActionBar;"
 
-fn bar_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
+fn set_activity_content(apk: Apk, mut vm: Vm, host: u64, content: u64, append: bool) needs { Platform } fails { Error } {
+    let container = vm.field(host,"contentContainer")?
+    if container == 0 { vm.set(host,"content",content)?; return }
+    if !append {
+        let old = vm.get(container)?.items.clone()
+        for child in old { vm.detach(apk,container,child)? }
+    }
+    vm.attach(apk,container,content,-1)?
+}
+
+fn navigation_spinner(apk: Apk, mut vm: Vm, bar: u64) -> u64 needs { Platform } fails { Error } {
+    let spinner = vm.field(bar,"spinner")?
+    if spinner != 0 { return spinner }
+    let host = vm.field(bar,"context")?
+    let root = vm.field(host,"content")?
+    let outer = panel_widget(apk,mut vm,bar,0,"LinearLayout")?
+    let i = vm.view_id(outer)?
+    vm.views[i].orientation = 1
+    vm.views[i].height = -1.0
+    let list = panel_widget(apk,mut vm,bar,outer,"Spinner")?
+    vm.set(bar,"spinner",list)?
+    let main = panel_widget(apk,mut vm,bar,outer,"FrameLayout")?
+    let frame = vm.view_id(main)?
+    vm.views[frame].id = 0x01020002
+    vm.views[frame].height = -1.0
+    vm.set(host,"contentContainer",main)?
+    if root != 0 { vm.attach(apk,main,root,-1)? }
+    vm.set(host,"content",outer)?
+    vm.custom_layout = true
+    list
+}
+
+fn bar_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args,0)?
+    let b = reg(args,1) ?? 0
+    if sig == "getNavigationMode()I" { return .Some(single(vm.field(h,"mode")?)) }
+    if sig == "setNavigationMode(I)V" {
+        if b > 1 { fail problem("unsupported ActionBar navigation mode $b") }
+        vm.set(h,"mode",b)?
+    } else if sig == "setListNavigationCallbacks(Landroid/widget/SpinnerAdapter;Landroid/app/ActionBar$$OnNavigationListener;)V" {
+        let spinner = navigation_spinner(apk,mut vm,h)?
+        vm.set(spinner,"navigation",reg(args,2)?)?
+        install_adapter(apk,mut vm,spinner,b)?
+    } else if sig == "setSelectedNavigationItem(I)V" || sig == "getSelectedNavigationIndex()I" {
+        let list = vm.field(h,"spinner")?
+        if list == 0 || vm.field(h,"mode")? != 1 { fail thrown("IllegalStateException","no list navigation") }
+        if sig.starts_with("get") { return .Some(single(vm.field(list,"value")?)) }
+        control_value(apk,mut vm,list,b,false)?
+    } else if sig == "setIcon(I)V" { vm.set(h,"icon",b)? }
+    else if sig == "show()V" || sig == "hide()V" { vm.set(h,"hidden",truth(sig == "hide()V").bits)? }
+    else { return display_api(mut vm,sig,args)? }
+    let list = vm.field(h,"spinner")?
+    if list != 0 {
+        let i = vm.view_id(list)?
+        vm.views[i].visible = if vm.field(h,"hidden")? == 0 && vm.field(h,"mode")? == 1 { 0u64 } else { 8u64 }
+    }
+    .Some(ResultWord {})
+}
+
+test "ActionBar visibility and content replacement leave navigation attached" {
+    provide { std.sys.Host, Platform } {
+        let apk = load_apk(std.sys.Fs.read("../fixtures/generated/counter.apk")?)?
+        let vm = Vm { width:390, height:620 }
+        launch(apk,mut vm)?
+        let host = vm.foreground()?
+        let root = vm.field(host,"content")?
+        let bar = vm.child(host,"actionBar",ACTION_BAR)?
+        vm.set(bar,"context",host)?
+        let list = navigation_spinner(apk,mut vm,bar)?
+        let _ = bar_api(apk,mut vm,"setNavigationMode(I)V",[bar,1])?
+        assert vm.view(list)?.visible == 0
+        let _ = bar_api(apk,mut vm,"hide()V",[bar])?
+        assert vm.view(list)?.visible == 8
+        let next = panel_widget(apk,mut vm,bar,0,"TextView")?
+        set_activity_content(apk,mut vm,host,next,false)?
+        assert vm.field(root,"parent")? == 0
+        assert vm.field(next,"parent")? == find_window_view(apk,mut vm,host,0x01020002)?
+        let _ = bar_api(apk,mut vm,"show()V",[bar])?
+        assert vm.view(list)?.visible == 0
+        assert (try bar_api(apk,mut vm,"setNavigationMode(I)V",[bar,2])).is_err()
+    }
+}
+
+fn display_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Error } {
     let h = reg(args,0)?
     if sig == "isShowing()Z" { return .Some(truth(vm.field(h,"hidden")? == 0)) }
-    if sig == "show()V" || sig == "hide()V" {
-        vm.set(h,"hidden",truth(sig == "hide()V").bits)?
-        return .Some(ResultWord {})
-    }
     let bits = vm.get(h)?.fields.get("display") ?? 10
     if sig == "getDisplayOptions()I" { return .Some(single(bits)) }
     let mask = match sig {
@@ -124,7 +203,7 @@ fn window_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord>
                     for child in items { vm.detach(apk,container,child)? }
                 }
                 vm.attach(apk,container,content,-1)?
-            } else { vm.set(h, "content", content)? }
+            } else { set_activity_content(apk,mut vm,h,content,sig.starts_with("add"))? }
             let cb = vm.field(win, "callback")?
             if cb != 0 { let _ = call(apk, mut vm, "", "onContentChanged()V", [cb])? }
         }

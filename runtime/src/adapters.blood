@@ -129,10 +129,16 @@ fn click_cell(apk: Apk, mut vm: Vm, grid: u64, cell: u64) -> bool needs { Platfo
     let mode = vm.field(grid,"choiceMode")?
     if adapter == 0 || vm.field(cell, "parent")? != grid { return false }
     if vm.view(grid)?.kind == "ExpandableListView" { return expandable_click(apk,mut vm,grid,adapter,cell)? }
-    if listener == 0 && mode == 0 { return false }
+    let modal = mode == 3 && vm.field(grid,"actionMode")? != 0
+    if listener == 0 && (mode == 0 || (mode == 3 && !modal)) { return false }
     let n = vm.field(cell, "position")?
     if call(apk, mut vm, "", "isEnabled(I)Z", [adapter, n])?.bits == 0 { return false }
-    if mode != 0 {
+    if modal {
+        let active = vm.field(cell,"chosen")? == 0
+        modal_check(apk,mut vm,grid,n,active)?
+        return true
+    }
+    if mode == 1 || mode == 2 {
         let active = mode == 1 || vm.field(cell,"chosen")? == 0
         check_rows(apk,mut vm,grid,n,active)?
         if listener == 0 { return true }

@@ -222,7 +222,8 @@ fn menu_choices(vm: Vm) -> Vec<MenuChoice> fails { Error } {
     let list: Vec<MenuChoice> = []
     if vm.activities.is_empty() || vm.top_dialog()? != 0 { return list }
     let h = vm.foreground()?
-    let menu = vm.field(h,"menu")?
+    let mode = vm.field(h,"actionMode")?
+    let menu = vm.field(if mode != 0 { mode } else { h },"menu")?
     if vm.field(h,"finishing")? != 0 { return list }
     for item in vm.notices()? {
         let token = vm.field(item,"contentIntent")?
@@ -244,6 +245,7 @@ fn menu_choices(vm: Vm) -> Vec<MenuChoice> fails { Error } {
 fn prepare_menu(apk: Apk, mut vm: Vm) needs { Platform } fails { Error } {
     if vm.top_dialog()? != 0 { fail problem("options unavailable during Dialog") }
     let h = vm.foreground()?
+    if vm.field(h,"actionMode")? != 0 { return }
     if vm.field(h,"preparingMenu")? != 0 { fail problem("recursive options menu preparation") }
     let create = vm.field(h,"menu")? == 0
     let m = vm.child(h,"menu",MENU)?
@@ -278,5 +280,11 @@ fn choose_menu(apk: Apk, mut vm: Vm, item: u64, title: str) needs { Platform } f
     }
     let listener = vm.field(found,"listener")?
     if listener != 0 && call(apk,mut vm,"","onMenuItemClick(Landroid/view/MenuItem;)Z",[listener,found])?.bits != 0 { return }
+    let mode = vm.field(h,"actionMode")?
+    if mode != 0 {
+        let cb = vm.field(mode,"listener")?
+        let _ = call(apk,mut vm,"","onActionItemClicked(Landroid/view/ActionMode;Landroid/view/MenuItem;)Z",[cb,mode,found])?
+        return
+    }
     let _ = call(apk,mut vm,"","onOptionsItemSelected(Landroid/view/MenuItem;)Z",[h,found])?
 }

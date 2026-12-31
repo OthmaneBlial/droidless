@@ -65,6 +65,12 @@ fn view_properties(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<Result
             vm.set(h,"onLongClickListener",b)?
         }
         "performLongClick()Z" => {
+            if modal_row(vm,h)? {
+                let grid = vm.field(h,"cell")?
+                let pos = vm.field(h,"position")?
+                modal_check(apk,mut vm,grid,pos,true)?
+                return .Some(truth(vm.field(grid,"actionMode")? != 0))
+            }
             let client = vm.field(h,"onLongClickListener")?
             if client == 0 { return .Some(single(0)) }
             return .Some(call(apk,mut vm,"","onLongClick(Landroid/view/View;)Z",[client,h])?)

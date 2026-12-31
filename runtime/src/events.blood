@@ -74,7 +74,9 @@ fn event(apk: Apk, mut vm: Vm, action: str, id: u64, text: str) needs { Platform
                 vm.set(edit,"popup",0)?
             } else {
                 let h = vm.input_owner()?
-                let _ = call(apk, mut vm, "", "onBackPressed()V", [h])?
+                let mode = vm.field(h,"actionMode")?
+                if mode != 0 { finish_mode(apk,mut vm,mode)? }
+                else { let _ = call(apk, mut vm, "", "onBackPressed()V", [h])? }
             }
         }
         _ => fail problem("unsupported input $action")

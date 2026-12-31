@@ -48,6 +48,20 @@ fn set_date(apk: Apk, mut vm: Vm, h: u64, year: u64, month: u64, day: u64, notif
     date_changed(apk,mut vm,h,notify)?
 }
 
+// Both Android picker presentations use the host's year, month and day
+// controls. Keep the requested modes observable to the guest.
+fn inline_date(apk: Apk, mut vm: Vm, h: u64) needs { Platform } fails { Error } {
+    if vm.field(h,"Year")? == 0 {
+        let current = civil((vm.epoch+vm.now).to_i64())?.date
+        set_date(apk,mut vm,h,current.year.to_u64(),current.month.to_u64()-1,current.day.to_u64(),false)?
+    }
+    let shown = vm.default_field(h,"spinnersShown",1)? != 0 || vm.default_field(h,"calendarViewShown",1)? != 0
+    for key in ["Year","Month","Day"] {
+        let i = vm.view_id(vm.field(h,key)?)?
+        vm.views[i].visible = if shown { 0u64 } else { 8u64 }
+    }
+}
+
 fn picker_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
     let h = reg(args,0)?
     match sig {
@@ -55,6 +69,12 @@ fn picker_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord>
             if args.len() == 5 { vm.set(h,"dateChanged",reg(args,4)?)? }
             set_date(apk,mut vm,h,reg(args,1)?,reg(args,2)?,reg(args,3)?,args.len() == 4)?
         }
+        "setCalendarViewShown(Z)V" | "setSpinnersShown(Z)V" => {
+            vm.set(h,if sig.starts_with("setCalendar") { "calendarViewShown" } else { "spinnersShown" },reg(args,1)?)?
+            inline_date(apk,mut vm,h)?
+        }
+        "getCalendarViewShown()Z" => return .Some(truth(vm.default_field(h,"calendarViewShown",1)? != 0))
+        "getSpinnersShown()Z" => return .Some(truth(vm.default_field(h,"spinnersShown",1)? != 0))
         "getYear()I" => return .Some(single(date_part(vm,h,"Year")?))
         "getMonth()I" => return .Some(single(date_part(vm,h,"Month")?-1))
         "getDayOfMonth()I" => return .Some(single(date_part(vm,h,"Day")?))
@@ -125,5 +145,11 @@ test "DatePicker keeps a leap day in 2024 and clamps it in 2025" {
         assert date_part(vm,picker,"Day")? == 28 && vm.field(day,"max")? == 28
         assert (try control_value(apk,mut vm,day,29,true)) is .Err(_)
         assert (try set_date(apk,mut vm,picker,2025,12,1,true)) is .Err(_)
+        let _ = picker_api(apk,mut vm,"setCalendarViewShown(Z)V",[picker,0])?
+        assert vm.view(day)?.visible == 0
+        let _ = picker_api(apk,mut vm,"setSpinnersShown(Z)V",[picker,0])?
+        assert vm.view(day)?.visible == 8
+        let _ = picker_api(apk,mut vm,"setCalendarViewShown(Z)V",[picker,1])?
+        assert vm.view(day)?.visible == 0 && date_part(vm,picker,"Day")? == 28
     }
 }

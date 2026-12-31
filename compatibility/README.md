@@ -33,12 +33,13 @@ These results are for the Blood runtime. Each pass requires the interaction and 
 | [Anstop 1.5](https://github.com/jdmonin/anstop) | Swipe to countdown → set 15 s → Refresh → swipe back → start, lap, stop | Pass | Pass | Pass | Single-stroke gestures, no motion sensors |
 | [Geological Time Scale 0.7.1](https://github.com/tengel/GeologicalTimescale) | Cenozoic → Holocene → Meghalayan → Back to eons | Pass | Pass | Pass | Table typography and column sizing are approximate |
 | [Mathdroid 2.9.3](https://archive.softwareheritage.org/browse/origin/http://enh.googlecode.com/svn//directory/) | Switch keypads, run 7 + 5 × 3, 9 ÷ 3, 2^10 and 1.5 + 2.25, check history | Pass | Pass | Pass | Bounded number precision, plotting untested |
+| [Simple Deadlines 2.3.2](https://github.com/chibibi/simpleDeadlines) | Create a leap-day task, complete it, switch filters, cancel a long press, reopen and delete it | Pass | Pass | Pass | Three date fields, French labels |
 
 The [Counter sample](../examples/counter/) and [other fixtures](../fixtures/generated/) are maintained here and counted separately. A pass refers to the path in that row. This is a compatibility experiment. Only use trusted APKs and isolated test data.
 
 ## Other public APKs
 
-Across 43 third-party binaries, 29 have a verified multi-action path. [SmallestAPK](https://github.com/krossovochkin/SmallestAPK/tree/c6e1063d8b6c3b3ad852db534a8ccd63b877e92e) displays **OK** headless, in AppKit and Chrome. [Quizz’n World Capitals 1.0](https://github.com/xenotropic/quizzn) displays the license agreement with both buttons on all three targets. Choosing **Refuse** closes the activity. No terms are accepted. Neither screen counts as an interactive path. The 12 cases below check the first failure on all three targets. A rejection during native startup happens before AppKit draws a window.
+Across 43 third-party binaries, 30 have a verified multi-action path. [SmallestAPK](https://github.com/krossovochkin/SmallestAPK/tree/c6e1063d8b6c3b3ad852db534a8ccd63b877e92e) displays **OK** headless, in AppKit and Chrome. [Quizz’n World Capitals 1.0](https://github.com/xenotropic/quizzn) displays the license agreement with both buttons on all three targets. Choosing **Refuse** closes the activity. No terms are accepted. Neither screen counts as an interactive path. The 11 cases below check the first failure on all three targets. A rejection during native startup happens before AppKit draws a window.
 
 The file stem in the second column is accepted by both commands. The [catalog](catalog.json) records the source, artifact URL, digest, full signature and first guest program counter when execution reached a DEX call.
 
@@ -60,7 +61,6 @@ python3 tools/check-contract.py --binary target/blood/droidless --corpus Scribbl
 | Pizza Cost 1.05-12 | `PizzaCost` | Open | Blocked | Blocked | Blocked | `classes.dex: format: DEX SHA-1 mismatch` |
 | RPN 2.0.4 | `Rpn` | Refuse | Blocked | Blocked | Blocked | `ObjectOutputStream.<init>` |
 | Scribbler 0.1.8 | `Scribbler` | Start → Notification · Scribbler · Tap to start scribbling | Blocked | Blocked | Blocked | `Paint.setAntiAlias` |
-| Simple Deadlines 2.3.2 | `Deadlines` | Open | Blocked | Blocked | Blocked | `ActionBar.setNavigationMode` |
 
 ## Check the evidence
 

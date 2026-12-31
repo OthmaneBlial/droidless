@@ -2331,9 +2331,160 @@
       "origin": "third-party",
       "artifact_url": "https://f-droid.org/archive/com.casimirlab.simpleDeadlines_10.apk",
       "file": "Deadlines.apk",
-      "status": "blocked",
-      "blocker": "unsupported API Landroid/app/ActionBar;->setNavigationMode(I)V",
-      "location": "Lcom/casimirlab/simpleDeadlines/Deadlines;->onCreate(Landroid/os/Bundle;)V (DEX 1, pc 0x0018)"
+      "status": "interactive-subset",
+      "notes": "Create Review in Home for February 29, 2028. Check it, change the ActionBar filter, switch back and reopen to verify completion. Long press, cancel with Back, then delete through the contextual menu after restart.",
+      "actions": [
+        {
+          "menu": "Nouveau"
+        },
+        {
+          "focus": 0
+        },
+        {
+          "type": "Review"
+        },
+        {
+          "focus": 1
+        },
+        {
+          "type": "Home"
+        },
+        {
+          "choose": [
+            0,
+            2028
+          ]
+        },
+        {
+          "choose": [
+            1,
+            2
+          ]
+        },
+        {
+          "choose": [
+            2,
+            29
+          ]
+        },
+        {
+          "menu": "OK"
+        },
+        {
+          "expect": "Review",
+          "strike": false
+        },
+        {
+          "expect": "Home"
+        },
+        {
+          "expect": "2/29/28"
+        },
+        {
+          "hold": [
+            357,
+            72,
+            66
+          ]
+        },
+        {
+          "expect": "Review",
+          "strike": true
+        },
+        {
+          "expect": "",
+          "checked": true
+        },
+        {
+          "choose": [
+            0,
+            1
+          ]
+        },
+        {
+          "expect": "Review",
+          "count": 0
+        },
+        {
+          "choose": [
+            0,
+            0
+          ]
+        },
+        {
+          "expect": "Review",
+          "strike": true
+        },
+        {
+          "hold": [
+            121,
+            58,
+            660
+          ]
+        },
+        {
+          "expect": "Review",
+          "title": "1 selected items"
+        },
+        {
+          "back": true
+        },
+        {
+          "expect": "Review",
+          "strike": true
+        }
+      ],
+      "reopen": [
+        {
+          "expect": "Review",
+          "strike": true
+        },
+        {
+          "expect": "2/29/28"
+        },
+        {
+          "hold": [
+            357,
+            72,
+            66
+          ]
+        },
+        {
+          "expect": "Review",
+          "strike": false
+        },
+        {
+          "hold": [
+            121,
+            58,
+            660
+          ]
+        },
+        {
+          "expect": "Review",
+          "title": "1 selected items"
+        },
+        {
+          "menu": "Supprimer"
+        },
+        {
+          "expect": "Review",
+          "count": 0
+        },
+        {
+          "expect": "Pour commencer appuyer sur le bouton"
+        }
+      ],
+      "callbacks": [
+        "Lcom/casimirlab/simpleDeadlines/Deadlines;->onOptionsItemSelected(Landroid/view/MenuItem;)Z",
+        "Lcom/casimirlab/simpleDeadlines/DeadlineEditor;->onOptionsItemSelected(Landroid/view/MenuItem;)Z",
+        "Lcom/casimirlab/simpleDeadlines/Deadlines$1;->onNavigationItemSelected(IJ)Z",
+        "Lcom/casimirlab/simpleDeadlines/data/DeadlineAdapter$1;->onCheckedChanged(Landroid/widget/CompoundButton;Z)V",
+        "Lcom/casimirlab/simpleDeadlines/data/DataHelper;->update(Lcom/casimirlab/simpleDeadlines/data/DeadlineModel;)V",
+        "Lcom/casimirlab/simpleDeadlines/Deadlines$5;->onCreateActionMode(Landroid/view/ActionMode;Landroid/view/Menu;)Z",
+        "Lcom/casimirlab/simpleDeadlines/Deadlines$5;->onItemCheckedStateChanged(Landroid/view/ActionMode;IJZ)V",
+        "Lcom/casimirlab/simpleDeadlines/Deadlines$5;->onDestroyActionMode(Landroid/view/ActionMode;)V"
+      ]
     }
   ]
 }

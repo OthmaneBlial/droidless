@@ -151,7 +151,7 @@ fn app_service(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Optio
             _ => {}
         }
     }
-    if owner == "Landroid/widget/OverScroller;" { return scroll_api(apk,mut vm,sig,args)? }
+    if owner == "Landroid/widget/OverScroller;" || owner == "Landroid/widget/Scroller;" { return scroll_api(apk,mut vm,sig,args)? }
     if owner == "Landroid/text/TextUtils;" && sig == "replace(Ljava/lang/CharSequence;[Ljava/lang/String;[Ljava/lang/CharSequence;)Ljava/lang/CharSequence;" {
         return .Some(single(replace_plain(mut vm,h,b,reg(args,2)?)?))
     }

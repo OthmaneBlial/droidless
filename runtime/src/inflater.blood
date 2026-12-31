@@ -73,6 +73,13 @@ fn inflate_element(apk: Apk, mut vm: Vm, inflater: u64, parent: u64, tree: [Elem
         let .Some(a) = adapter else { fail problem("invalid spinner entries") }
         install_adapter(apk,mut vm,h,a.bits)?
     }
+    if vm.view(h)?.kind == "DatePicker" {
+        for key in ["calendarViewShown","spinnersShown"] {
+            let item = e.attr(key)
+            if item.kind != 0 { vm.set(h,key,item.data)? }
+        }
+        inline_date(apk,mut vm,h)?
+    }
     if vm.view(h)?.kind == "SeekBar" {
         for key in ["min","max","progress"] {
             let raw = apk.resources.resolved([],e.attr(key),true)?.value

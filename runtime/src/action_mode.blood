@@ -1,0 +1,80 @@
+namespace droidless
+
+const ACTION_MODE: str = "Landroid/view/ActionMode;"
+
+fn modal_row(vm: Vm, row: u64) -> bool fails { Error } {
+    let list = vm.field(row,"cell")?
+    list != 0 && vm.field(list,"choiceMode")? == 3 && vm.field(list,"multiChoice")? != 0
+}
+
+fn finish_mode(apk: Apk, mut vm: Vm, mode: u64) needs { Platform } fails { Error } {
+    if mode == 0 || vm.field(mode,"finished")? != 0 { return }
+    vm.set(mode,"finished",1)?
+    let list = vm.field(mode,"list")?
+    let host = vm.field(mode,"activity")?
+    let cb = vm.field(mode,"listener")?
+    vm.set(host,"actionMode",0)?
+    vm.set(list,"actionMode",0)?
+    let _ = call(apk,mut vm,"","onDestroyActionMode(Landroid/view/ActionMode;)V",[cb,mode])?
+    check_rows(apk,mut vm,list,NONE,false)?
+}
+
+fn prepare_mode(apk: Apk, mut vm: Vm, mode: u64) needs { Platform } fails { Error } {
+    let menu = vm.field(mode,"menu")?
+    let cb = vm.field(mode,"listener")?
+    let _ = call(apk,mut vm,"","onPrepareActionMode(Landroid/view/ActionMode;Landroid/view/Menu;)Z",[cb,mode,menu])?
+    vm.set(menu,"ready",1)?
+}
+
+fn start_mode(apk: Apk, mut vm: Vm, list: u64) -> u64 needs { Platform } fails { Error } {
+    let host = vm.foreground()?
+    let previous = vm.field(host,"actionMode")?
+    let cb = vm.field(list,"multiChoice")?
+    if cb == 0 { fail thrown("IllegalStateException","missing MultiChoiceModeListener") }
+    if previous != 0 { finish_mode(apk,mut vm,previous)? }
+    let mode = vm.alloc(ACTION_MODE)?
+    let menu = vm.child(mode,"menu",MENU)?
+    vm.set(mode,"list",list)?
+    vm.set(mode,"activity",host)?
+    vm.set(mode,"listener",cb)?
+    let accept = call(apk,mut vm,"","onCreateActionMode(Landroid/view/ActionMode;Landroid/view/Menu;)Z",[cb,mode,menu])?
+    if accept.bits == 0 || vm.field(mode,"finished")? != 0 { return 0 }
+    vm.set(list,"actionMode",mode)?
+    vm.set(host,"actionMode",mode)?
+    prepare_mode(apk,mut vm,mode)?
+    mode
+}
+
+fn modal_check(apk: Apk, mut vm: Vm, list: u64, pos: u64, select: bool) needs { Platform } fails { Error } {
+    let row = vm.get(list)?.items.get(pos) ?? 0
+    if row == 0 || (vm.field(row,"chosen")? != 0) == select { return }
+    let mode = vm.field(list,"actionMode")?
+    if mode == 0 && select { mode = start_mode(apk,mut vm,list)? }
+    if mode == 0 || vm.field(list,"actionMode")? != mode { return }
+    let cb = vm.field(mode,"listener")?
+    let adapter = vm.field(list,"adapter")?
+    let id = call(apk,mut vm,"","getItemId(I)J",[adapter,pos])?.bits
+    check_rows(apk,mut vm,list,pos,select)?
+    let _ = call(apk,mut vm,"","onItemCheckedStateChanged(Landroid/view/ActionMode;IJZ)V",
+        [cb,mode,pos,id & NONE,id >> 32,truth(select).bits])?
+    if !select && call(apk,mut vm,"","getCheckedItemCount()I",[list])?.bits == 0 { finish_mode(apk,mut vm,mode)? }
+}
+
+fn action_mode_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> needs { Platform } fails { Error } {
+    let h = reg(args,0)?
+    match sig {
+        "finish()V" => finish_mode(apk,mut vm,h)?
+        "invalidate()V" => if vm.field(h,"finished")? == 0 { prepare_mode(apk,mut vm,h)? }
+        "getMenu()Landroid/view/Menu;" => return .Some(single(vm.field(h,"menu")?))
+        "getMenuInflater()Landroid/view/MenuInflater;" => {
+            let inflater = vm.child(h,"inflater",MENU_INFLATER)?
+            let host = vm.field(h,"activity")?
+            vm.set(inflater,"context",host)?
+            return .Some(single(inflater))
+        }
+        "setTitle(Ljava/lang/CharSequence;)V" => vm.set(h,"title",reg(args,1)?)?
+        "getTitle()Ljava/lang/CharSequence;" => return .Some(single(vm.field(h,"title")?))
+        _ => return .None
+    }
+    .Some(ResultWord {})
+}

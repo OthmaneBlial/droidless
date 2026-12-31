@@ -10,13 +10,17 @@ struct Touch {
     down: u64 = 0
 }
 
+fn accepts_hold(vm: Vm, h: u64) -> bool fails { Error } {
+    modal_row(vm,h)? || (vm.field(h,"longClickable")? != 0 && vm.field(h,"onLongClickListener")? != 0)
+}
+
 fn has_touch(apk: Apk, vm: Vm) -> bool fails { Error } {
     if vm.activities.is_empty() { return false }
     let ty = vm.get(vm.input_owner()?)?.ty
     if apk.resolve(ty, DETECT).is_some() || apk.resolve(ty, DISPATCH_TOUCH).is_some() { return true }
     for h in vm.reachable()? {
         if vm.field(h, "onTouchListener")? != 0 || vm.field(h,"gestureListener")? != 0 ||
-            (vm.field(h,"longClickable")? != 0 && vm.field(h,"onLongClickListener")? != 0) { return true }
+            accepts_hold(vm,h)? { return true }
         let view = vm.get(h)?.ty
         if apk.classes.contains(view) && (apk.resolve(view, DETECT).is_some() ||
             apk.resolve(view, DISPATCH_TOUCH).is_some() || apk.resolve(view, INTERCEPT).is_some()) { return true }
@@ -42,7 +46,7 @@ fn inside(m: Motion, box: Rect, slop: f64 = 0.0) -> bool {
 fn view_touch(apk: Apk, mut vm: Vm, h: u64, id: u64) -> bool needs { Platform } fails { Error } {
     let m = vm.motion_at(id)?
     let i = vm.view_id(h)?
-    let long = vm.field(h,"longClickable")? != 0 && vm.field(h,"onLongClickListener")? != 0
+    let long = accepts_hold(vm,h)?
     let clickable = long || vm.views[i].editable || vm.field(h, "clickable")? != 0 || vm.field(h, "cell")? != 0 || !vm.views[i].xml_click.is_empty()
     let enabled = vm.views[i].enabled
     let pressed = vm.field(h, "pressed")? != 0

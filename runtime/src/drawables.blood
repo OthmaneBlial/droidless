@@ -34,6 +34,13 @@ fn drawable_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWor
     let i = vm.id(h)?
     match sig {
         "<init>()V" | "onBoundsChange(Landroid/graphics/Rect;)V" | "jumpToCurrentState()V" => {}
+        "<init>(Landroid/graphics/drawable/GradientDrawable$$Orientation;[I)V" => {
+            if vm.get(b)?.ty != "Landroid/graphics/drawable/GradientDrawable$$Orientation;" { fail problem("expected gradient orientation") }
+            let colors = vm.get(reg(args,2)?)?
+            if colors.ty != "[I" || colors.items.len() < 2 { fail problem("expected gradient colors") }
+            vm.heap[i].items = colors.items.clone()
+            vm.set(h,"orientation",b)?
+        }
         "<init>(I)V" | "setColor(I)V" => {
             vm.heap[i].bits = b
             if apk.is_a(vm.heap[i].ty,"Landroid/graphics/drawable/GradientDrawable;") { vm.set(h,"solid",b)? }
@@ -169,6 +176,19 @@ fn graphics_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
     if owner == "Landroid/graphics/Color;" {
         let c = reg(args,0)?
         match sig {
+            "parseColor(Ljava/lang/String;)I" => {
+                if c == 0 { fail null_error() }
+                let s = vm.text(c)?
+                if !s.starts_with("#") { fail problem("named colors unsupported") }
+                if s.len() != 7 && s.len() != 9 { fail thrown("IllegalArgumentException","invalid color") }
+                let color = if s.len() == 7 { 255u64 } else { 0u64 }
+                for j in 1..s.len() {
+                    let v = s.byte(j).to_u64()
+                    if !std.text.is_ascii_hexdigit(v.to_u8()) { fail thrown("IllegalArgumentException","invalid color") }
+                    color = color*16 + if v < 58 { v-48 } else { (v | 32)-87 }
+                }
+                return .Some(single(color))
+            }
             "alpha(I)I" => return .Some(single((c >> 24) & 255))
             "red(I)I" => return .Some(single((c >> 16) & 255))
             "green(I)I" => return .Some(single((c >> 8) & 255))
