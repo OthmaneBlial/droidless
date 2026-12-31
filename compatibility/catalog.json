@@ -1600,7 +1600,7 @@
       "artifact_url": "https://f-droid.org/archive/de.delusions.measure_17.apk",
       "file": "DroidWeight.apk",
       "status": "interactive-subset",
-      "notes": "Adjust a value, open Statistics, enter 200 and 80 in the calculator, redraw the History grid for two weeks and all dates, then return to Tracking.",
+      "notes": "Adjust a value, open Statistics, enter 200 and 80 in the calculator, redraw History, then save an example of 78 kg and reopen the entry.",
       "actions": [
         {
           "expect": "Weight"
@@ -1691,6 +1691,39 @@
         },
         {
           "expect": "Weight"
+        },
+        {
+          "tap": [
+            174,
+            94
+          ]
+        },
+        {
+          "focus": 0
+        },
+        {
+          "type": "78"
+        },
+        {
+          "click": "Go"
+        },
+        {
+          "click": "Set Current Weight in kg"
+        },
+        {
+          "expect": "78 kg"
+        },
+        {
+          "click": "History"
+        },
+        {
+          "expect": "2 weeks"
+        },
+        {
+          "click": "Tracking"
+        },
+        {
+          "expect": "78 kg"
         }
       ],
       "callbacks": [
@@ -1702,7 +1735,29 @@
         "Lde/delusions/measure/activities/chart/WeightChartActivity$2;->onClick(Landroid/view/View;)V",
         "Lde/delusions/measure/activities/chart/WeightChartActivity$3;->onClick(Landroid/view/View;)V",
         "Lde/delusions/measure/activities/chart/WeightChartImage;->drawGridLine(Landroid/graphics/Canvas;Landroid/graphics/Paint;IZ)V",
-        "Lde/delusions/measure/activities/chart/WeightChartImage;->drawGridLabel(Landroid/graphics/Canvas;Landroid/graphics/Paint;IZLjava/lang/String;)V"
+        "Lde/delusions/measure/activities/chart/WeightChartImage;->drawGridLabel(Landroid/graphics/Canvas;Landroid/graphics/Paint;IZLjava/lang/String;)V",
+        "Lde/delusions/measure/MeasureActivity;->createEntry()V",
+        "Lde/delusions/measure/MeasureCursorAdapter;->bindView(Landroid/view/View;Landroid/content/Context;Landroid/database/Cursor;)V"
+      ],
+      "reopen": [
+        {
+          "expect": "78 kg"
+        },
+        {
+          "expect": "Weight:"
+        },
+        {
+          "click": "History"
+        },
+        {
+          "expect": "2 weeks"
+        },
+        {
+          "click": "Tracking"
+        },
+        {
+          "expect": "78 kg"
+        }
       ]
     },
     {
@@ -2535,7 +2590,7 @@
       "artifact_url": "https://f-droid.org/archive/com.gmail.altakey.effy_9.apk",
       "file": "Scribbler.apk",
       "status": "interactive-subset",
-      "notes": "Start the foreground service, open its notification, draw two crossing strokes and return to the notification. Drawing stays in the guest window.",
+      "notes": "Open the service notification, draw a cross, select Extra Bold in Preferences, draw again and check the new width after restart. Ink stays in the guest window.",
       "actions": [
         {
           "expect": "Start"
@@ -2582,6 +2637,11 @@
               true
             ],
             [
+              80,
+              159,
+              false
+            ],
+            [
               145,
               100,
               false
@@ -2618,6 +2678,61 @@
           ]
         },
         {
+          "menu": "Preferences"
+        },
+        {
+          "expect": "Regular"
+        },
+        {
+          "expect": "0.1.8"
+        },
+        {
+          "choose": [
+            0,
+            4
+          ]
+        },
+        {
+          "expect": "Extra Bold"
+        },
+        {
+          "back": true
+        },
+        {
+          "swipe": [
+            40,
+            305,
+            340,
+            305
+          ]
+        },
+        {
+          "images": 1,
+          "changed": true,
+          "pixels": [
+            [
+              80,
+              155,
+              true
+            ],
+            [
+              145,
+              100,
+              true
+            ],
+            [
+              80,
+              301,
+              true
+            ],
+            [
+              80,
+              297,
+              false
+            ]
+          ]
+        },
+        {
           "back": true
         },
         {
@@ -2631,7 +2746,54 @@
         "Lcom/gmail/altakey/effy/ScribbleView;->onTouchEvent(Landroid/view/MotionEvent;)Z",
         "Lcom/gmail/altakey/effy/ScribbleView;->touch_move(FF)V",
         "Lcom/gmail/altakey/effy/ScribbleView;->touch_up()V",
-        "Lcom/gmail/altakey/effy/ScribbleView;->onDraw(Landroid/graphics/Canvas;)V"
+        "Lcom/gmail/altakey/effy/ScribbleView;->onDraw(Landroid/graphics/Canvas;)V",
+        "Lcom/gmail/altakey/effy/ConfigActivity;->onSharedPreferenceChanged(Landroid/content/SharedPreferences;Ljava/lang/String;)V",
+        "Lcom/gmail/altakey/effy/ConfigActivity;->setSummary(Landroid/preference/ListPreference;Ljava/lang/CharSequence;)V"
+      ],
+      "reopen": [
+        {
+          "click": "Start"
+        },
+        {
+          "click": "Notification · Scribbler · Tap to start scribbling"
+        },
+        {
+          "menu": "Preferences"
+        },
+        {
+          "expect": "Extra Bold"
+        },
+        {
+          "back": true
+        },
+        {
+          "swipe": [
+            40,
+            305,
+            340,
+            305
+          ]
+        },
+        {
+          "images": 1,
+          "pixels": [
+            [
+              80,
+              301,
+              true
+            ],
+            [
+              80,
+              297,
+              false
+            ],
+            [
+              80,
+              155,
+              false
+            ]
+          ]
+        }
       ]
     },
     {

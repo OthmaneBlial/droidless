@@ -96,7 +96,8 @@ fn resource_api(apk: Apk, mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWor
     }
     let resolve = sig != "getValue(ILandroid/util/TypedValue;Z)V" || reg(args, 3)? != 0
     let v = apk.resources.resolved([], Value { kind: 1, data: b }, resolve)?
-    if v.value.kind == 0 || (v.value.kind == 1 && !apk.resources.entries.contains(v.id)) { fail resource_fault(b) }
+    if v.value.kind == 0 || (v.value.kind == 1 && !apk.resources.entries.contains(v.id) &&
+        !(sig.starts_with("getDrawable(") && system_icon(v.id).is_some())) { fail resource_fault(b) }
     match sig {
         "getValue(ILandroid/util/TypedValue;Z)V" => {
             let _ = vm.record_value(c, v)?

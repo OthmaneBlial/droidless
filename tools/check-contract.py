@@ -129,6 +129,7 @@ def replay_public(name, data):
 def replay_steps(name, cmd, actions, persist_after=None):
     focus = 0
     last_images = []
+    checkpoints = {"expect", "background", "icons", "images"}
     for step, action in enumerate(actions, 1):
         if "choose" in action:
             cmd.extend(["--choose-at", *map(str, action["choose"])])
@@ -163,7 +164,7 @@ def replay_steps(name, cmd, actions, persist_after=None):
                 return p
         elif "menu" in action:
             cmd.extend(["--menu-item", action["menu"]])
-        elif "expect" in action or "background" in action or "icons" in action or "images" in action:
+        elif checkpoints.intersection(action):
             # Commit exactly one complete run. Prefix checks start from the same empty state.
             if persist_after and step == len(actions):
                 pos = cmd.index("--ephemeral")
@@ -182,7 +183,7 @@ def replay_steps(name, cmd, actions, persist_after=None):
             tree = json.loads(p.stdout)
             if "images" in action:
                 images = [v["image"] for v in views(tree) if v["image"] and v["kind"] in ("View", "ImageView")]
-                if len(images) != action["images"] or action.get("changed") and images == last_images:
+                if len(images) != action["images"] or action.get("changed") and (not last_images or images == last_images):
                     raise ValueError(f"step {step} expected {action}, saw image handles {images}")
                 last_images = images
             elif "icons" in action:
@@ -212,7 +213,7 @@ def replay_steps(name, cmd, actions, persist_after=None):
             raise ValueError(f"unknown action {action}")
         if action.get("wait_ms"):
             cmd.extend(["--advance-ms", str(action["wait_ms"])])
-    if not ("expect" in action or "background" in action):
+    if not checkpoints.intersection(action):
         raise ValueError(f"{name} needs a final checkpoint")
     return p
 

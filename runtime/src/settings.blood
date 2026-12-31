@@ -55,6 +55,7 @@ fn parse_settings(apk: Apk, mut vm: Vm, host: u64, id: u64) -> u64 needs { Platf
             "CheckBoxPreference" => PREF_CHECK
             "ListPreference" => PREF_LIST
             "EditTextPreference" => PREF_EDIT
+            "Preference" => "Landroid/preference/Preference;"
             "PreferenceCategory" => "Landroid/preference/PreferenceCategory;"
             _ => fail problem("unsupported preference widget ${el.name}")
         }
@@ -70,8 +71,10 @@ fn parse_settings(apk: Apk, mut vm: Vm, host: u64, id: u64) -> u64 needs { Platf
         if el.name == "PreferenceCategory" { continue }
         if !el.children.is_empty() { fail format_error("preference with nested children") }
         let key = vm.text(vm.field(pref,"key")?)?
+        if el.name == "Preference" && key.is_empty() { continue }
         if key.is_empty() || keys.contains(key) { fail format_error("empty or duplicate preference key") }
         keys.insert(key.clone(),pref)
+        if el.name == "Preference" { continue }
         let current = vm.field(store,key)?
         if ty == PREF_LIST {
             let labels = resource_array(apk,mut vm,el.attr("entries").data)?
@@ -230,6 +233,17 @@ fn settings_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
             return .Some(ResultWord {})
         }
     }
+    if (owner == PREF_ACTIVITY || owner == PREF_SCREEN) && sig == "findPreference(Ljava/lang/CharSequence;)Landroid/preference/Preference;" {
+        let screen = if owner == PREF_SCREEN { a } else { vm.field(a,"screen")? }
+        if screen != 0 && b != 0 {
+            let key = vm.text(b)?
+            for pref in vm.get(screen)?.items {
+                let name = vm.field(pref,"key")?
+                if name != 0 && vm.text(name)? == key { return .Some(single(pref)) }
+            }
+        }
+        return .Some(single(0))
+    }
     if owner == PREF_ACTIVITY {
         match sig {
             "addPreferencesFromResource(I)V" => {
@@ -237,15 +251,6 @@ fn settings_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
                 mount_settings(apk,mut vm,a,screen)?
             }
             "getPreferenceScreen()Landroid/preference/PreferenceScreen;" => return .Some(single(vm.field(a,"screen")?))
-            "findPreference(Ljava/lang/CharSequence;)Landroid/preference/Preference;" => {
-                let screen = vm.field(a,"screen")?
-                if screen != 0 {
-                    for pref in vm.get(screen)?.items {
-                        if vm.text(vm.field(pref,"key")?)? == vm.text(b)? { return .Some(single(pref)) }
-                    }
-                }
-                return .Some(single(0))
-            }
             _ => return .None
         }
         return .Some(ResultWord {})
@@ -259,6 +264,13 @@ fn settings_api(apk: Apk, mut vm: Vm, owner: str, sig: str, args: [u64]) -> Opti
             return .Some(single(new_editor(mut vm,store)?))
         }
         "setOnPreferenceChangeListener(Landroid/preference/Preference$$OnPreferenceChangeListener;)V" => vm.set(a,"listener",b)?
+        "getSummary()Ljava/lang/CharSequence;" => return .Some(single(vm.field(a,"summary")?))
+        "getEntry()Ljava/lang/CharSequence;" => {
+            let store = vm.field(a,"store")?
+            let key = vm.text(vm.field(a,"key")?)?
+            let index = entry_index(vm,a,vm.field(store,key)?)?
+            return .Some(single(vm.get(vm.field(a,"labels")?)?.items.get(index) ?? 0))
+        }
         "getEntries()[Ljava/lang/CharSequence;" => return .Some(single(vm.field(a,"labels")?))
         "findIndexOfValue(Ljava/lang/String;)I" => return .Some(single(entry_index(vm,a,b)?))
         "setSummary(Ljava/lang/CharSequence;)V" => {
@@ -300,6 +312,13 @@ test "a PreferenceActivity persists XML defaults, allows a guest veto, and updat
                     if vm.view(h)?.kind == "TextView" && vm.view(h)?.text == "Gamma" { updated = true }
                 }
                 assert updated
+                let screen = vm.field(vm.foreground()?,"screen")?
+                let key = vm.string("letter")?
+                let item = call(apk,mut vm,"","findPreference(Ljava/lang/CharSequence;)Landroid/preference/Preference;",[screen,key])?.bits
+                for query in ["getEntry()Ljava/lang/CharSequence;","getSummary()Ljava/lang/CharSequence;"] {
+                    let result = call(apk,mut vm,"",query,[item])?
+                    assert vm.text(result.bits)? == "Gamma"
+                }
                 for action in ["Cancel","Back","Veto","OK"] {
                     event(apk,mut vm,"--click",0,"Step")?
                     assert vm.top_dialog()? != 0

@@ -28,18 +28,20 @@ fn number_text(vm: Vm, h: u64, raw: str) -> str fails { Error } {
     let max = vm.default_field(h,"maximum",3)?
     let min = vm.field(h,"minimum")?
     if max > 18 || min > max { fail problem("unsupported decimal scale") }
-    let n = decimal.Decimal.parse_exact(raw) ?? fail problem("decimal outside supported precision")
-    let mode: decimal.Rounding = if vm.field(h,"roundHalfUp")? != 0 { .HalfAwayFromZero } else { .HalfEven }
-    let rounded = n.round_dp_with(max.to_u8(),mode) ?? fail problem("decimal rounding overflow")
-    let digits = rounded.abs().normalize().to_str()
-    let parts = digits.split(".")
-    let out = if n.is_negative() { "-" } else { "" }
+    if raw == "NaN" { return "NaN" }
+    let out = if raw.starts_with("-") { "-" } else { "" }
     if vm.field(h,"money")? != 0 {
         let cur = vm.field(h,"currency")?
         if cur == 0 || vm.text(cur)? == "USD" { out.push("$$") }
         else if vm.text(cur)? == "GBP" { out.push("£") }
         else { fail problem("unsupported currency") }
     }
+    if raw == "Infinity" || raw == "-Infinity" { out.push("∞"); return out }
+    let n = decimal.Decimal.parse_exact(raw) ?? fail problem("decimal outside supported precision")
+    let mode: decimal.Rounding = if vm.field(h,"roundHalfUp")? != 0 { .HalfAwayFromZero } else { .HalfEven }
+    let rounded = n.round_dp_with(max.to_u8(),mode) ?? fail problem("decimal rounding overflow")
+    let digits = rounded.abs().normalize().to_str()
+    let parts = digits.split(".")
     let group = vm.default_field(h,"group",1)? != 0
     let symbols = vm.field(h,"symbols")?
     let sep = if symbols == 0 { "." } else { utf16([vm.default_field(symbols,"point",46)?.to_u16()])? }
@@ -184,7 +186,10 @@ test "NumberFormat groups money, honors currency and rounds ties to even" {
     let vm = Vm {}
     let h = vm.alloc(DECIMAL_FORMAT)?
     format_digits(mut vm,h,2,2)?
+    assert number_text(vm,h,"Infinity")? == "∞"
+    assert number_text(vm,h,"-0.0")? == "-0.00"
     vm.set(h,"money",1)?
+    assert number_text(vm,h,"NaN")? == "NaN" && number_text(vm,h,"-Infinity")? == "-$$∞"
     assert number_text(vm,h,"-1234.125")? == "-$$1,234.12"
     assert number_text(vm,h,"1234.375")? == "$$1,234.38"
     let pound = vm.alloc(CURRENCY)?

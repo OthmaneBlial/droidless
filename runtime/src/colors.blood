@@ -97,14 +97,23 @@ fn color_api(mut vm: Vm, sig: str, args: [u64]) -> Option<ResultWord> fails { Er
     }
 }
 
+fn system_icon(id: u64) -> Option<str> {
+    match id {
+        0x01080002 => .Some("M12 4V20M5 13L12 20L19 13")
+        0x01080003 => .Some("M12 20V4M5 11L12 4L19 11")
+        0x0108005a | 0x01080038 => .Some("M6 6L18 18M6 18L18 6")
+        0x0108002b | 0x01080033 => .Some("M5 12H19M12 5V19")
+        0x0108006e => .Some("M3 12A9 9 0 1 1 21 12A9 9 0 1 1 3 12Z")
+        _ => .None
+    }
+}
+
 fn drawable(apk: Apk, mut vm: Vm, v: Resolved) -> u64 fails { Error } {
     if v.value.kind == 0 { return 0 }
     let h = if v.value.kind >= 28 && v.value.kind <= 31 {
         boxed(mut vm, COLOR_DRAWABLE, v.value.data)?
-    } else if v.id == 0x0108005a || v.id == 0x01080038 || v.id == 0x0108002b || v.id == 0x01080033 {
-        // Standard Android clear and add controls use host-neutral glyphs.
-        let path = if v.id == 0x0108005a || v.id == 0x01080038 { "M6 6L18 18M6 18L18 6" } else { "M5 12H19M12 5V19" }
-        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><path d='$path' stroke='#263241' stroke-width='2.5' stroke-linecap='round'/></svg>"
+    } else if system_icon(v.id) is .Some(path) {
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><path d='$path' fill='none' stroke='#263241' stroke-width='2.5' stroke-linecap='round'/></svg>"
         let bytes: [u8] = svg
         let image = vm.store_bitmap(bytes.to_vec(),24,24)?
         let obj = vm.alloc(BITMAP_DRAWABLE)?

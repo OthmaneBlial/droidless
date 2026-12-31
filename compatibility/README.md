@@ -35,8 +35,8 @@ These results are for the Blood runtime. Each pass requires the interaction and 
 | [Mathdroid 2.9.3](https://archive.softwareheritage.org/browse/origin/http://enh.googlecode.com/svn//directory/) | Switch keypads, run 7 + 5 × 3, 9 ÷ 3, 2^10 and 1.5 + 2.25, check history | Pass | Pass | Pass | Bounded number precision, plotting untested |
 | [Simple Deadlines 2.3.2](https://github.com/chibibi/simpleDeadlines) | Create a leap-day task, complete it, switch filters, cancel a long press, reopen and delete it | Pass | Pass | Pass | Three date fields, French labels |
 | [Budget 3.0](https://github.com/notriddle/budget-envelopes) | Create Travel, return to the envelope grid, open it and check it again after restarting | Pass | Pass | Pass | Transfers and charting outside this test |
-| [DroidWeight 1.5.4](https://github.com/yashima/droidweight) | Check 200 and 80 → `bmi = 20.00`, open History, redraw the grid for 2 weeks and All, return to Tracking | Pass | Pass | Pass | Empty chart, estimated glyph advances |
-| [Scribbler 0.1.8](https://github.com/taky/effy) | Start → open its notification → draw a horizontal stroke, then a vertical one → Back to the notification | Pass | Pass | Pass | Guest surface only. Color selector unsupported |
+| [DroidWeight 1.5.4](https://github.com/yashima/droidweight) | Check 200 and 80 → `bmi = 20.00`, redraw History for 2 weeks and All, enter 78 kg and reopen the saved row | Pass | Pass | Pass | Estimated chart glyph widths. Saved height is unset in this test |
+| [Scribbler 0.1.8](https://github.com/taky/effy) | Start → open its notification → draw a cross → change the pen to Extra Bold → reopen and check its new width | Pass | Pass | Pass | Guest surface only. Color selector unsupported |
 
 The [Counter sample](../examples/counter/) and [other fixtures](../fixtures/generated/) are maintained here and counted separately. A pass refers to the path in that row. This is a compatibility experiment. Only use trusted APKs and isolated test data.
 
@@ -77,7 +77,7 @@ python3 tools/check-native.py --binary target/blood/droidless --corpus
 
 Run `python3 tools/catalog.py` to fetch every public input, or pass one or more file stems, e.g. `python3 tools/catalog.py SimpleCalculator notepad-v1.0.0`. The existing `sh tools/fetch-*.sh` helpers select individual files. The extra corpus uses the same [catalog](catalog.json) for all three targets. The download script checks file hashes against the pinned [F-Droid repository and archive](https://f-droid.org/en/docs/All_our_APIs/) releases. The repository includes the [licensed SmallestAPK sample](../fixtures/third-party/). The other public APKs are fetched locally. Use `python3 tools/catalog.py --offline` to recheck cached files.
 
-For Scribbler and DroidWeight, headless checks follow image handles and DEX entries. The AppKit and Chrome drivers also decode the rendered images. They sample clear and painted pixels, verify that both strokes survive in the same frame and check that changing a chart interval changes its pixels.
+For Scribbler and DroidWeight, headless checks follow image handles and DEX entries. The AppKit and Chrome drivers also decode the rendered images. They sample clear and painted pixels, verify that both strokes survive in the same frame, compare two pen widths across a restart and check that changing a chart interval changes its pixels.
 
 The AppKit driver uses background windows. In a locked session it sends button actions and edits through the native field editor. The swipe test posts mouse events to the window queue. The native gallery check supplies the folder through the CLI and compares each visible image with a separate AppKit decode of the expected file after every swipe. These are automated interactions. The Chrome tests use the browser's file chooser, pointer and keyboard. All three hosts check DEX method entry traces for the extra corpus and the complete instruction hashes for Simple Calculator.
 
